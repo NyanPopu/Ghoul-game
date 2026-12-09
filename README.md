@@ -2,9 +2,19 @@
 
 **BITGHOUL** — двумерная пиксель-артовая RPG с открытым миром и симулятором жизни в современном японском городе. Одна жизнь — два пути: остаться человеком или стать гулом.
 
+> ▶ **Играть онлайн:** https://nyanpopu.github.io/Ghoul-game/
+
 ![BITGHOUL](https://img.shields.io/badge/жанр-2D%20RPG%20%C2%B7%20life%20sim-e0243c) ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6) ![Vite](https://img.shields.io/badge/Vite-5-646cff)
 
-## Запуск
+## Играть онлайн
+
+Игра публикуется на **GitHub Pages**: https://nyanpopu.github.io/Ghoul-game/
+
+Онлайн-версия собирается автоматически из ветки `arena/71396879-ghoul-game` (workflow `.github/workflows/pages.yml`).
+Если страница ещё не открылась, включите Pages один раз в настройках репозитория:
+**Settings → Pages → Source: «GitHub Actions» → Save** — после этого деплой запустится сам.
+
+## Запуск локально
 
 ```bash
 npm install
