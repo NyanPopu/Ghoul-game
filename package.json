@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "tsc --noEmit && vite build",
+    "dev": "vite --host 0.0.0.0 --open /dev.html",
+    "build": "tsc --noEmit && vite build && node scripts/postbuild.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test:smoke": "esbuild test/smoke.ts --bundle --platform=node --format=cjs --outfile=/tmp/bitghoul-smoke.cjs --log-level=error && node /tmp/bitghoul-smoke.cjs",

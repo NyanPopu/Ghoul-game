@@ -18,4 +18,6 @@ out = out.replace('</body>', `<script>\n${js}\n</script>\n</body>`);
 
 fs.mkdirSync('release', { recursive: true });
 fs.writeFileSync('release/bitghoul.html', out);
+// корень репозитория — стартовая страница GitHub Pages
+fs.writeFileSync('index.html', out);
 console.log(`release/bitghoul.html — ${(out.length / 1024).toFixed(1)} KB, внешних ссылок: ${(out.match(/(href|src)="(?!data:)[^"]*"/g) || []).length}`);
