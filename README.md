@@ -6,6 +6,14 @@
 
 ![BITGHOUL](https://img.shields.io/badge/жанр-2D%20RPG%20%C2%B7%20life%20sim-e0243c) ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6) ![Vite](https://img.shields.io/badge/Vite-5-646cff)
 
+## Скачать и играть (без интернета)
+
+**Один файл — вся игра:** [release/bitghoul.html](release/bitghoul.html)
+
+Скачайте файл (кнопка **Download raw file** на странице файла) и откройте его двойным кликом в Chrome, Firefox или Edge. Интернет не нужен: графика, звук и сохранения уже внутри файла.
+
+Пересобрать файл: `npm run build:single`.
+
 ## Играть онлайн
 
 Игра публикуется на **GitHub Pages**: https://nyanpopu.github.io/Ghoul-game/
