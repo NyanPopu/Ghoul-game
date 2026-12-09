@@ -1,0 +1,20 @@
+node_modules/
+dist/
+shots/
+citymap.png
+test/.headless.mjs
+test/.render.mjs
+test/.ui.mjs
+test/.overview.mjs
+test/.dbg.mjs
+test/.dbg2.mjs
+test/.menu.mjs
+test/.names.mjs
+test/.tiletest.mjs
+test/.tiletest2.mjs
+*.log
+.DS_Store
+
+# temporary test bundles
+test/*.mjs
+!test/*.ts
