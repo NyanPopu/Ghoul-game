@@ -292,8 +292,9 @@ function drawPlayer(ctx: CanvasRenderingContext2D, v: RenderView): void {
     drawKagune(ctx, k, x, y, dir, v.time + (v.attackAnim > 0 ? 0.2 : 0), v.attackAnim > 0 ? 1 : 0);
   }
   const sprite = characterCanvas(p.look, dir, v.moving ? (Math.floor(v.walkT) % 3) + 1 : 0);
+  const breathe = v.moving ? 0 : Math.sin(v.time * 1.6) > 0.6 ? -1 : 0;
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
+  ctx.translate(Math.round(x), Math.round(y + breathe));
   if (v.invulnT > 0 && Math.floor(v.time * 20) % 2 === 0) ctx.globalAlpha = 0.5;
   ctx.drawImage(sprite, -14, -38);
   ctx.restore();

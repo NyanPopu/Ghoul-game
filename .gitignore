@@ -14,3 +14,7 @@ test/.tiletest.mjs
 test/.tiletest2.mjs
 *.log
 .DS_Store
+
+# temporary test bundles
+test/*.mjs
+!test/*.ts

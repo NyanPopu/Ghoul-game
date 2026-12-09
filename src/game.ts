@@ -552,6 +552,10 @@ export class Game {
       if (this.lastStep > 0.32) {
         this.lastStep = 0;
         this.audio.sfx('step');
+        // дождь: брызги из-под ног
+        if (this.rain > 0.2 && this.map.outdoor) {
+          this.spawnParticles(p.x, p.y, 2, 'rgba(170,210,235,0.55)', 'spark');
+        }
       }
     } else {
       this.moving = false;

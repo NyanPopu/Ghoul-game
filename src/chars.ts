@@ -5,275 +5,515 @@ const cache = new Map<string, HTMLCanvasElement>();
 
 const OUTLINE = '#17131a';
 
-function r(x: CanvasRenderingContext2D, px0: number, py: number, w: number, h: number, c: string): void {
-  x.fillStyle = c;
-  x.fillRect(px0, py, w, h);
-}
-
-function skinOf(look: Look): string {
-  return look.skin || '#e8b48c';
-}
-
-function hairStyleRects(look: Look, x: CanvasRenderingContext2D, hx: number, hy: number, hw: number, hh: number, back: boolean): void {
-  const hc = look.hairColor;
-  const style = look.hair;
-  // base cap
-  r(x, hx - 1, hy - 1, hw + 2, 5, OUTLINE);
-  r(x, hx, hy, hw, 4, hc);
-  r(x, hx + 1, hy, hw - 2, 1, lighten(hc, 34));
-  if (back) {
-    r(x, hx - 1, hy + 3, hw + 2, hh - 2, OUTLINE);
-    r(x, hx, hy + 3, hw, hh - 3, hc);
-    if (style === 3 || style === 5 || style === 6) {
-      // long hair / ponytail behind
-      r(x, hx + 2, hy + hh - 2, hw - 4, 6, hc);
-      r(x, hx + 3, hy + hh + 3, hw - 6, 4, hc);
-    }
-    if (style === 3) {
-      r(x, hx + hw - 3, hy + 4, 3, 9, hc);
-    }
-    return;
-  }
-  // fringe
-  if (style === 1) {
-    for (let i = 0; i < 5; i++) r(x, hx + i * 2 + 1, hy + 2 - (i % 2), 2, 4, hc);
-  } else if (style === 4) {
-    r(x, hx + 4, hy - 3, 5, 6, hc);
-    r(x, hx + 5, hy - 4, 3, 2, lighten(hc, 40));
-  } else if (style === 7) {
-    r(x, hx + 4, hy - 4, 5, 5, hc);
-  } else if (style === 6) {
-    r(x, hx + 1, hy + 2, 4, 7, hc);
-    r(x, hx + hw - 5, hy + 2, 4, 7, hc);
-  } else if (style === 5) {
-    r(x, hx + 1, hy + 3, 3, 8, hc);
-    r(x, hx + hw - 4, hy + 3, 3, 8, hc);
-  } else {
-    r(x, hx + 1, hy + 3, hw - 2, 2, hc);
-  }
-}
-
-function lighten(hex: string, amt: number): string {
+function shade(hex: string, amt: number): string {
   const h = hex.replace('#', '');
   const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
   const num = parseInt(full, 16);
-  const rr = Math.min(255, ((num >> 16) & 255) + amt);
-  const gg = Math.min(255, ((num >> 8) & 255) + amt);
-  const bb = Math.min(255, (num & 255) + amt);
+  const rr = Math.max(0, Math.min(255, ((num >> 16) & 255) + amt));
+  const gg = Math.max(0, Math.min(255, ((num >> 8) & 255) + amt));
+  const bb = Math.max(0, Math.min(255, (num & 255) + amt));
   return `rgb(${rr},${gg},${bb})`;
 }
 
+type Ctx = CanvasRenderingContext2D;
+
+/**
+ * Детализированный пиксельный персонаж 28×42.
+ * Пропорции: голова 12×12, торс 12, ноги 11; якорь — ступни (y = 39).
+ * Направления: 0 — вперёд, 1 — влево, 2 — вправо, 3 — назад.
+ * Кадры: 0 — стойка, 1/2/3 — шаг.
+ */
 export function characterCanvas(look: Look, dir: Dir, frame: number): HTMLCanvasElement {
   const key = `${look.gender}|${look.hair}|${look.hairColor}|${look.eyeColor}|${look.outfit}|${look.outfitColor}|${look.accessory}|${look.build}|${look.height}|${look.skin}|${dir}|${frame}`;
-  let c = cache.get(key);
-  if (c) return c;
-  const [cv, x] = mkCanvas(28, 42);
-  const feetY = 39;
-  const heightAdj = [1, 0, 0, -1][look.height] || 0;
-  const headW = 13;
-  const headH = 13;
-  const headX = 7;
-  const headY = 4 + heightAdj;
-  const torsoTop = headY + headH - 3;
-  const torsoH = 13;
-  const torsoBottom = torsoTop + torsoH;
-  const legH = feetY - torsoBottom;
-  const bw = 11 + look.build;
-  const bx = Math.round(14 - bw / 2);
-  const skin = skinOf(look);
-  const cloth = look.outfitColor;
-  const isWalk = frame > 0;
-  const phase = frame === 0 ? 0 : frame === 2 ? 1 : frame === 1 ? -1 : 1;
-  const legOff = isWalk ? phase * 2 : 0;
-  const bob = isWalk && frame === 2 ? -1 : 0;
+  let cached = cache.get(key);
+  if (cached) return cached;
 
-  // shadow
-  x.fillStyle = 'rgba(0,0,0,0.3)';
+  const [cv, x] = mkCanvas(28, 42);
+  const skin = look.skin || '#e8b48c';
+  const skinHi = shade(skin, 16);
+  const skinLo = shade(skin, -22);
+  const hair = look.hairColor;
+  const hairHi = shade(hair, 34);
+  const hairLo = shade(hair, -26);
+  const cloth = look.outfitColor;
+  const clothHi = shade(cloth, 24);
+  const clothLo = shade(cloth, -24);
+  const pants = '#262a34';
+  const pantsHi = '#343947';
+  const shoe = '#12151c';
+  const female = look.gender === 'f';
+
+  const heightAdj = look.height === 3 ? 1 : look.height === 0 ? -1 : 0;
+  const legH = 11 + heightAdj;
+  const torsoH = 12;
+  const headH = 12;
+  const feetY = 39;
+  const legTop = feetY - legH;
+  const torsoTop = legTop - torsoH;
+  const headY = torsoTop - headH + 1;
+  const shoulderW = 10 + look.build * 2;
+  const bx = Math.round(14 - shoulderW / 2);
+
+  const walk = frame > 0;
+  const phase = frame === 1 ? 1 : frame === 3 ? -1 : 0;
+  const bob = frame === 2 ? -1 : 0;
+
+  const flip = dir === 2;
+  const side = dir === 1 || dir === 2;
+  const back = dir === 3;
+
+  const P = (x0: number, y0: number, w = 1, h = 1, c = '#000'): void => {
+    x.fillStyle = c;
+    x.fillRect(flip ? 28 - x0 - w : x0, y0, w, h);
+  };
+
+  // ---------- тень ----------
+  x.fillStyle = 'rgba(0,0,0,0.32)';
   x.beginPath();
-  x.ellipse(14, feetY + 1, 8, 2.6, 0, 0, Math.PI * 2);
+  x.ellipse(14, feetY + 1.5, 9, 2.4, 0, 0, Math.PI * 2);
   x.fill();
 
-  const ty = torsoTop + bob;
-  const by = torsoBottom + bob;
+  // ---------- задняя масса волос (длинные причёски) ----------
+  const longHair = look.hair === 3 || look.hair === 5 || look.hair === 6;
+  if (longHair && !back) {
+    P(7, headY + 8, 14, 10, OUTLINE);
+    P(8, headY + 9, 12, 9, hair);
+    P(9, headY + 12, 2, 5, hairLo);
+    P(17, headY + 11, 2, 6, hairLo);
+    P(10, headY + 9, 4, 1, hairHi);
+  }
 
-  if (dir === 3) {
-    // back: hair covers head
-    r(x, bx - 1, ty, bw + 2, torsoH, OUTLINE);
-    r(x, bx, ty, bw, torsoH - 1, cloth);
-    // hood / back detail
-    if (look.outfit === 0) r(x, bx + 1, ty, bw - 2, 3, lighten(cloth, -18));
-    if (look.outfit === 3) r(x, bx, by - 2, bw, 4, lighten(cloth, -12));
-    // arms
-    r(x, bx - 2, ty + 2, 3, torsoH - 4 + (isWalk ? phase : 0), OUTLINE);
-    r(x, bx - 1, ty + 2, 2, torsoH - 5 + (isWalk ? phase : 0), cloth);
-    r(x, bx + bw - 1, ty + 2, 3, torsoH - 4 - (isWalk ? phase : 0), OUTLINE);
-    r(x, bx + bw, ty + 2, 2, torsoH - 5 - (isWalk ? phase : 0), cloth);
-    // legs
-    r(x, bx + 1, by, 4, legH, OUTLINE);
-    r(x, bx + 1, by, 3, legH - 1, '#2a2e38');
-    r(x, bx + bw - 5, by, 4, legH, OUTLINE);
-    r(x, bx + bw - 4, by, 3, legH - 1, '#2a2e38');
-    r(x, bx + 1, feetY - 2, 3, 2, '#14161c');
-    r(x, bx + bw - 4, feetY - 2, 3, 2, '#14161c');
-    // head back
-    hairStyleRects(look, x, headX, headY + bob, headW, headH, true);
-    // neck
-    r(x, 12, ty - 2, 4, 3, OUTLINE);
-    r(x, 12, ty - 2, 3, 2, skin);
-  } else if (dir === 1 || dir === 2) {
-    const flip = dir === 2;
-    // legs
-    const l1 = isWalk ? legOff : 0;
-    r(x, bx + 2 + l1, by, 4, legH, OUTLINE);
-    r(x, bx + 3 + l1, by, 2, legH - 1, '#2a2e38');
-    r(x, bx + bw - 6 - l1, by, 4, legH, OUTLINE);
-    r(x, bx + bw - 5 - l1, by, 2, legH - 1, '#2a2e38');
-    // torso
-    r(x, bx - 1, ty, bw + 2, torsoH, OUTLINE);
-    r(x, bx, ty, bw, torsoH - 1, cloth);
-    r(x, bx + 1, ty, bw - 2, 2, lighten(cloth, 26));
-    if (look.outfit === 0) {
-      r(x, bx + 2, ty + 4, bw - 4, 6, lighten(cloth, -16));
-      r(x, bx + 3, ty + 6, 1, 4, lighten(cloth, 40));
-    } else if (look.outfit === 3) {
-      r(x, bx, by - 3, bw, 3, lighten(cloth, -14));
-    } else if (look.outfit === 5) {
-      r(x, bx + 2, ty + 2, bw - 4, 1, lighten(cloth, 50));
-      r(x, bx + 1, ty + 5, bw - 2, 1, lighten(cloth, -20));
-    }
-    // arm
-    const ax = flip ? bx + bw - 2 : bx - 1;
-    r(x, ax, ty + 2, 3, torsoH - 5 + (isWalk ? -phase : 0), OUTLINE);
-    r(x, ax + 1, ty + 2, 1, torsoH - 6 + (isWalk ? -phase : 0), look.outfit === 4 ? skin : cloth);
-    // head
-    r(x, headX - 1, headY - 1 + bob, headW + 2, headH + 2, OUTLINE);
-    r(x, headX + 1, headY + bob, headW - 1, headH, skin);
-    // nose
-    r(x, flip ? headX + headW - 1 : headX, headY + 7 + bob, 1, 2, skin);
-    // hair
-    hairStyleRects(look, x, headX, headY + bob, headW, headH, false);
-    if (flip) {
-      r(x, headX + 1, headY + 3 + bob, 3, 5, look.hairColor);
-    } else {
-      r(x, headX + headW - 4, headY + 3 + bob, 3, 5, look.hairColor);
-    }
-    // eye
-    const ex = flip ? headX + headW - 5 : headX + 3;
-    r(x, ex, headY + 7 + bob, 2, 2, OUTLINE);
-    r(x, ex, headY + 7 + bob, 1, 1, look.eyeColor);
-    // accessories
-    if (look.accessory === 1) {
-      x.strokeStyle = '#cfd6e0';
-      x.lineWidth = 1;
-      x.strokeRect(flip ? headX + headW - 7 : headX + 2, headY + 6.5 + bob, 5, 4);
-    }
-    if (look.accessory === 2) {
-      r(x, headX + 2, headY + 9 + bob, headW - 3, 4, '#1a1a22');
-      r(x, headX + 3, headY + 10 + bob, 3, 1, '#e0e0e0');
-    }
-    if (look.accessory === 3) r(x, flip ? headX + headW : headX - 1, headY + 8 + bob, 1, 2, '#ffd24a');
-    if (look.accessory === 4) r(x, bx - 1, ty - 1, bw + 2, 3, '#c83a4a');
-    if (look.accessory === 5) {
-      r(x, headX - 1, headY + 4 + bob, headW + 2, 1, '#2a2e38');
-      r(x, headX - 1, headY + 5 + bob, 1, 3, '#2a2e38');
-      r(x, headX + headW, headY + 5 + bob, 1, 3, '#2a2e38');
-    }
+  // ---------- ноги ----------
+  const legA = phase > 0 ? -1 : 0;
+  const legB = phase < 0 ? -1 : 0;
+  if (!side) {
+    const spread = walk ? 1 : 0;
+    P(bx + 1 - spread, legTop + legA, 4, legH - legA, OUTLINE);
+    P(bx + 1 - spread, legTop + legA, 3, legH - legA - 2, pants);
+    P(bx + 1 - spread, legTop + legA, 1, legH - legA - 2, pantsHi);
+    P(bx + 1 - spread, feetY - 2, 4, 2, shoe);
+    P(bx + shoulderW - 5 + spread, legTop + legB, 4, legH - legB, OUTLINE);
+    P(bx + shoulderW - 5 + spread, legTop + legB, 3, legH - legB - 2, pants);
+    P(bx + shoulderW - 5 + spread, legTop + legB, 1, legH - legB - 2, pantsHi);
+    P(bx + shoulderW - 5 + spread, feetY - 2, 4, 2, shoe);
   } else {
-    // front
-    // legs
-    r(x, bx + 1, by + Math.max(0, legOff), 4, legH - Math.max(0, legOff), OUTLINE);
-    r(x, bx + 1, by + Math.max(0, legOff), 3, legH - Math.max(0, legOff) - 1, '#2a2e38');
-    r(x, bx + bw - 5, by + Math.max(0, -legOff), 4, legH - Math.max(0, -legOff), OUTLINE);
-    r(x, bx + bw - 5, by + Math.max(0, -legOff), 3, legH - Math.max(0, -legOff) - 1, '#2a2e38');
-    r(x, bx + 1, feetY - 2, 4, 2, '#14161c');
-    r(x, bx + bw - 5, feetY - 2, 4, 2, '#14161c');
-    // torso
-    r(x, bx - 1, ty, bw + 2, torsoH, OUTLINE);
-    r(x, bx, ty, bw, torsoH - 1, cloth);
-    r(x, bx + 1, ty, bw - 2, 2, lighten(cloth, 26));
-    // skirt for school uniform
-    if (look.outfit === 2 && look.gender === 'f') {
-      r(x, bx - 1, by - 4, bw + 2, 5, '#2a3a5a');
-      r(x, bx - 1, by - 4, bw + 2, 1, '#4a6a9a');
+    // профиль: одна нога впереди, другая сзади
+    const front = phase >= 0 ? 1 : 0;
+    const backOff = phase > 0 ? 2 : 0;
+    P(11, legTop + legA, 4, legH - legA, OUTLINE);
+    P(11, legTop + legA, 3, legH - legA - 2, pants);
+    P(11, feetY - 2, 5, 2, shoe);
+    P(15 - backOff, legTop + legB + 1, 4, legH - legB - 1, OUTLINE);
+    P(15 - backOff, legTop + legB + 1, 3, legH - legB - 3, pants);
+    P(15 - backOff, feetY - 2, 4, 2, shoe);
+    if (front && walk) P(11, legTop + 3, 1, 3, pantsHi);
+  }
+
+  // ---------- юбка (школьная форма) ----------
+  if (look.outfit === 2 && female) {
+    P(bx - 1, legTop - 3, shoulderW + 2, 5, OUTLINE);
+    P(bx, legTop - 3, shoulderW, 4, clothLo);
+    P(bx, legTop - 3, shoulderW, 1, cloth);
+  }
+
+  // ---------- торс ----------
+  P(bx - 1, torsoTop + bob, shoulderW + 2, torsoH, OUTLINE);
+  P(bx, torsoTop + bob, shoulderW, torsoH - 1, cloth);
+  P(bx, torsoTop + bob, shoulderW, 2, clothHi);
+  P(bx + shoulderW - 3, torsoTop + 2 + bob, 3, torsoH - 3, clothLo);
+  P(bx, torsoTop + torsoH - 2 + bob, shoulderW, 1, clothLo);
+  // складки
+  P(bx + 2, torsoTop + 5 + bob, 1, 4, clothLo);
+  P(bx + shoulderW - 3, torsoTop + 6 + bob, 1, 3, clothLo);
+
+  // ---------- детали одежды ----------
+  const collarY = torsoTop + bob;
+  if (look.outfit === 0) {
+    // худи: капюшон, карман, шнурки
+    P(bx + 1, collarY, shoulderW - 2, 2, clothLo);
+    P(bx + 2, collarY, shoulderW - 4, 1, cloth);
+    P(bx + 2, collarY + torsoH - 5, shoulderW - 4, 3, clothLo);
+    P(bx + 3, collarY + torsoH - 5, shoulderW - 6, 1, cloth);
+    P(12, collarY + 2, 1, 5, '#e8e0d0');
+    P(15, collarY + 2, 1, 5, '#e8e0d0');
+  } else if (look.outfit === 1) {
+    // куртка: воротник, молния, карманы
+    P(bx + 1, collarY, 4, 3, clothLo);
+    P(bx + shoulderW - 5, collarY, 4, 3, clothLo);
+    P(13, collarY + 2, 1, torsoH - 4, clothLo);
+    P(13, collarY + 2, 1, torsoH - 4, shade(cloth, -40));
+    P(bx + 2, collarY + 7, 3, 1, clothLo);
+    P(bx + shoulderW - 5, collarY + 7, 3, 1, clothLo);
+  } else if (look.outfit === 2) {
+    if (female) {
+      // матросский воротник
+      P(bx, collarY, shoulderW, 3, '#e9edf5');
+      P(bx + 2, collarY + 3, 2, 3, '#e9edf5');
+      P(bx + shoulderW - 4, collarY + 3, 2, 3, '#e9edf5');
+      P(13, collarY + 4, 2, 2, '#c83a4a');
+      P(bx, collarY, shoulderW, 1, '#c9d2e2');
+    } else {
+      // гакаран
+      P(bx, collarY, shoulderW, 2, '#1f2430');
+      P(bx + 1, collarY + 2, shoulderW - 2, 1, '#39404e');
+      P(13, collarY + 3, 1, torsoH - 5, '#39404e');
+      P(12, collarY + 5, 1, 1, '#c8a040');
+      P(15, collarY + 5, 1, 1, '#c8a040');
     }
-    if (look.outfit === 0) {
-      r(x, bx + 2, ty + 3, bw - 4, 8, lighten(cloth, -14));
-      r(x, bx + 3, ty + 5, 1, 4, lighten(cloth, 45));
-      r(x, bx + bw - 4, ty + 5, 1, 4, lighten(cloth, 45));
-    } else if (look.outfit === 1) {
-      r(x, bx + 1, ty + 1, bw - 2, 2, lighten(cloth, -20));
-      r(x, Math.round(14), ty + 2, 1, torsoH - 4, lighten(cloth, -28));
-    } else if (look.outfit === 2) {
-      // sailor collar
-      r(x, bx, ty, bw, 3, '#e8ecf4');
-      r(x, bx + 2, ty + 3, 2, 3, '#e8ecf4');
-      r(x, bx + bw - 4, ty + 3, 2, 3, '#e8ecf4');
-      r(x, 13, ty + 5, 2, 2, '#c83a4a');
-    } else if (look.outfit === 3) {
-      r(x, bx, by - 3, bw, 3, lighten(cloth, -16));
-      r(x, 13, ty + 4, 1, torsoH - 7, lighten(cloth, -26));
-    } else if (look.outfit === 5) {
-      r(x, bx + 1, ty + 1, bw - 2, 1, lighten(cloth, 55));
-      x.fillStyle = lighten(cloth, -25);
-      x.beginPath();
-      x.moveTo(bx + 1, ty + 1);
-      x.lineTo(14, ty + 7);
-      x.lineTo(bx + bw - 1, ty + 1);
-      x.fill();
-    }
-    // arms
-    const swing = isWalk ? phase * 2 : 0;
-    r(x, bx - 2, ty + 3, 3, torsoH - 6 + swing, OUTLINE);
-    r(x, bx - 1, ty + 3, 2, torsoH - 7 + swing, look.outfit === 4 ? skin : cloth);
-    r(x, bx + bw - 1, ty + 3, 3, torsoH - 6 - swing, OUTLINE);
-    r(x, bx + bw, ty + 3, 2, torsoH - 7 - swing, look.outfit === 4 ? skin : cloth);
-    // head
-    r(x, headX - 1, headY - 1 + bob, headW + 2, headH + 2, OUTLINE);
-    r(x, headX, headY + bob, headW, headH, skin);
-    r(x, headX + 1, headY + headH - 2 + bob, headW - 2, 1, lighten(skin, -18));
-    // hair
-    hairStyleRects(look, x, headX, headY + bob, headW, headH, false);
-    // eyes
-    const ey = headY + 6 + bob;
-    r(x, headX + 3, ey, 3, 3, OUTLINE);
-    r(x, headX + headW - 6, ey, 3, 3, OUTLINE);
-    r(x, headX + 3, ey + 1, 2, 1, look.eyeColor);
-    r(x, headX + headW - 6, ey + 1, 2, 1, look.eyeColor);
-    r(x, headX + 4, ey + 1, 1, 1, '#ffffff');
-    r(x, headX + headW - 5, ey + 1, 1, 1, '#ffffff');
-    // mouth
-    r(x, 13, headY + headH - 3 + bob, 2, 1, '#8a4a4a');
-    // accessories
-    if (look.accessory === 1) {
-      x.strokeStyle = '#cfd6e0';
-      x.lineWidth = 1;
-      x.strokeRect(headX + 2, ey - 0.5, 5, 4);
-      x.strokeRect(headX + headW - 7, ey - 0.5, 5, 4);
-      x.beginPath();
-      x.moveTo(headX + 7, ey + 1);
-      x.lineTo(headX + headW - 7, ey + 1);
-      x.stroke();
-    }
-    if (look.accessory === 2) {
-      r(x, headX + 1, headY + 9 + bob, headW - 2, 4, '#1a1a22');
-      for (let i = 0; i < 4; i++) r(x, headX + 2 + i * 3, headY + 10 + bob, 1, 2, '#d8d8e0');
-    }
-    if (look.accessory === 3) r(x, headX - 1, headY + 8 + bob, 1, 2, '#ffd24a');
-    if (look.accessory === 4) {
-      r(x, bx - 1, ty - 1, bw + 2, 3, '#c83a4a');
-      r(x, bx + 2, ty + 2, 2, 5, '#c83a4a');
-    }
-    if (look.accessory === 5) {
-      r(x, headX - 1, headY + 4 + bob, headW + 2, 1, '#2a2e38');
-      r(x, headX - 2, headY + 4 + bob, 2, 5, '#3a3f4a');
-      r(x, headX + headW, headY + 4 + bob, 2, 5, '#3a3f4a');
+  } else if (look.outfit === 3) {
+    // пальто: длинный подол, пуговицы, пояс
+    P(bx, legTop - 4, shoulderW, 4, OUTLINE);
+    P(bx, legTop - 4, shoulderW, 3, cloth);
+    P(bx + 2, legTop - 2, shoulderW - 4, 1, clothLo);
+    P(13, collarY + 2, 1, torsoH - 3, clothLo);
+    P(11, collarY + 4, 1, 1, '#c8a040');
+    P(16, collarY + 4, 1, 1, '#c8a040');
+    P(11, collarY + 8, 1, 1, '#c8a040');
+    P(16, collarY + 8, 1, 1, '#c8a040');
+  } else if (look.outfit === 4) {
+    // футболка: короткий рукав, принт
+    P(bx + 3, collarY + 4, shoulderW - 6, 5, clothLo);
+    P(bx + 4, collarY + 5, 2, 2, clothHi);
+    P(bx + shoulderW - 6, collarY + 5, 2, 2, clothHi);
+    P(bx + 1, collarY, 3, 2, clothHi);
+    P(bx + shoulderW - 4, collarY, 3, 2, clothHi);
+  } else if (look.outfit === 5) {
+    // кимоно: crossed collar + оби
+    x.fillStyle = clothHi;
+    x.beginPath();
+    x.moveTo(flip ? bx + shoulderW : bx, collarY);
+    x.lineTo(14, collarY + 6);
+    x.lineTo(flip ? bx : bx + shoulderW, collarY);
+    x.fill();
+    P(bx + 1, collarY + 1, 2, 1, clothHi);
+    P(bx + shoulderW - 3, collarY + 1, 2, 1, clothHi);
+    P(bx, collarY + 7, shoulderW, 3, '#8a2a3a');
+    P(bx, collarY + 7, shoulderW, 1, '#b84a5a');
+    P(13, collarY + 8, 2, 1, '#e8c85a');
+  }
+
+  // ---------- руки ----------
+  const armSwing = walk ? phase : 0;
+  if (!side) {
+    // левая
+    P(bx - 2, torsoTop + 2 + bob, 3, torsoH - 4 + armSwing, OUTLINE);
+    P(bx - 1, torsoTop + 2 + bob, 2, torsoH - 5 + armSwing, look.outfit === 4 ? skin : cloth);
+    if (look.outfit === 4) P(bx - 1, torsoTop + 6 + bob + armSwing, 2, 3, skinLo);
+    P(bx - 1, torsoTop + torsoH - 3 + bob + armSwing, 2, 2, skin);
+    // правая
+    P(bx + shoulderW - 1, torsoTop + 2 + bob, 3, torsoH - 4 - armSwing, OUTLINE);
+    P(bx + shoulderW, torsoTop + 2 + bob, 2, torsoH - 5 - armSwing, look.outfit === 4 ? skin : cloth);
+    if (look.outfit === 4) P(bx + shoulderW, torsoTop + 6 + bob - armSwing, 2, 3, skinLo);
+    P(bx + shoulderW, torsoTop + torsoH - 3 + bob - armSwing, 2, 2, skin);
+  } else {
+    // профиль: одна видимая рука по центру
+    const ax = 12;
+    P(ax - 1, torsoTop + 2 + bob, 4, torsoH - 5 + armSwing, OUTLINE);
+    P(ax, torsoTop + 2 + bob, 3, torsoH - 6 + armSwing, look.outfit === 4 ? skin : cloth);
+    if (look.outfit === 4) P(ax, torsoTop + 6 + bob + armSwing, 3, 3, skinLo);
+    P(ax, torsoTop + torsoH - 3 + bob + armSwing, 3, 2, skin);
+  }
+
+  // ---------- шея и голова ----------
+  P(12, headY + headH - 2, 4, 3, OUTLINE);
+  P(12, headY + headH - 2, 3, 2, skinLo);
+
+  const hx = 8;
+  const hy = headY + bob;
+  if (!back) {
+    // контур головы со скруглёнными углами
+    P(hx + 2, hy - 1, headH - 4, 1, OUTLINE);
+    P(hx + 1, hy, headH - 2, 1, OUTLINE);
+    P(hx, hy + 1, headH, headH - 2, OUTLINE);
+    P(hx + 1, hy + headH - 1, headH - 2, 1, OUTLINE);
+    P(hx + 2, hy + headH, headH - 4, 1, OUTLINE);
+    // кожа
+    P(hx + 2, hy, headH - 4, 1, skinHi);
+    P(hx + 1, hy + 1, headH - 2, headH - 2, skin);
+    P(hx + 2, hy + headH - 1, headH - 4, 1, skinLo);
+    P(hx + headH - 3, hy + 2, 2, headH - 4, skinLo);
+    P(hx + 2, hy + headH - 3, headH - 4, 2, skinLo);
+    // уши
+    P(hx - 1, hy + 6, 1, 3, OUTLINE);
+    P(hx - 1, hy + 6, 1, 2, skin);
+    P(hx + headH, hy + 6, 1, 3, OUTLINE);
+    P(hx + headH, hy + 6, 1, 2, skin);
+  }
+
+  // ---------- лицо ----------
+  if (!back) {
+    const ey = hy + 6;
+    if (!side) {
+      // глаза
+      P(hx + 2, ey, 3, 3, OUTLINE);
+      P(hx + 2, ey + 1, 2, 2, '#f7f7fb');
+      P(hx + 3, ey + 1, 1, 2, look.eyeColor);
+      P(hx + 3, ey + 2, 1, 1, '#141018');
+      P(hx + 3, ey + 1, 1, 1, '#ffffff');
+      P(hx + headH - 5, ey, 3, 3, OUTLINE);
+      P(hx + headH - 5, ey + 1, 2, 2, '#f7f7fb');
+      P(hx + headH - 4, ey + 1, 1, 2, look.eyeColor);
+      P(hx + headH - 4, ey + 2, 1, 1, '#141018');
+      P(hx + headH - 4, ey + 1, 1, 1, '#ffffff');
+      // брови
+      P(hx + 2, ey - 2, 3, 1, hairLo);
+      P(hx + headH - 5, ey - 2, 3, 1, hairLo);
+      if (female) {
+        P(hx + 1, ey - 1, 1, 1, OUTLINE);
+        P(hx + headH - 3, ey - 1, 1, 1, OUTLINE);
+      }
+      // нос и рот
+      P(13, ey + 3, 2, 1, skinLo);
+      P(12, ey + 5, 4, 1, '#9a4a4a');
+      if (female) P(12, ey + 5, 4, 1, '#c85a6a');
+      // румянец
+      P(hx + 1, ey + 3, 2, 1, 'rgba(224,110,120,0.28)');
+      P(hx + headH - 3, ey + 3, 2, 1, 'rgba(224,110,120,0.28)');
+    } else {
+      // профиль: один глаз, нос, губы
+      const fx = flip ? hx + headH - 3 : hx + 1;
+      P(fx, ey, 3, 3, OUTLINE);
+      P(fx, ey + 1, 2, 2, '#f7f7fb');
+      P(flip ? fx : fx + 1, ey + 1, 1, 2, look.eyeColor);
+      P(flip ? fx : fx + 1, ey + 2, 1, 1, '#141018');
+      P(flip ? fx : fx + 1, ey + 1, 1, 1, '#ffffff');
+      P(flip ? fx + 1 : fx - 1, ey - 2, 2, 1, hairLo);
+      // нос
+      P(flip ? hx + headH - 1 : hx, ey + 2, 1, 2, skinLo);
+      P(flip ? hx + headH - 1 : hx, ey + 3, 1, 1, skinHi);
+      // губы
+      P(flip ? hx + headH - 2 : hx + 1, ey + 5, 2, 1, '#9a4a4a');
     }
   }
 
-  // ghoul eye glow overlay handled by renderer (needs animation)
-  c = cv;
-  cache.set(key, c);
-  return c;
+  // ---------- волосы ----------
+  drawHair(P, look, hx, hy, headH, back, side, flip, hair, hairHi, hairLo);
+
+  if (back) {
+    // уши и шея видны сзади
+    P(7, hy + 7, 1, 3, OUTLINE);
+    P(7, hy + 7, 1, 2, skin);
+    P(20, hy + 7, 1, 3, OUTLINE);
+    P(20, hy + 7, 1, 2, skin);
+    P(12, hy + headH - 1, 4, 2, OUTLINE);
+    P(12, hy + headH - 1, 3, 1, skinLo);
+  }
+
+  // ---------- аксессуары ----------
+  if (!back) {
+    const ey = hy + 6;
+    if (look.accessory === 1) {
+      // очки
+      if (!side) {
+        x.strokeStyle = '#d8dee8';
+        x.lineWidth = 1;
+        x.strokeRect(flip ? hx + headH - 6 : hx + 1.5, ey - 0.5, 4, 4);
+        x.strokeRect(flip ? hx + 2 : hx + headH - 5.5, ey - 0.5, 4, 4);
+        P(hx + 5, ey + 1, 2, 1, '#d8dee8');
+      } else {
+        x.strokeStyle = '#d8dee8';
+        x.strokeRect(flip ? hx + headH - 5 : hx + 1.5, ey - 0.5, 4, 4);
+      }
+    }
+    if (look.accessory === 2) {
+      // маска на нижнюю часть лица
+      P(hx + 1, ey + 3, headH - 2, 4, '#1a1a22');
+      P(hx + 1, ey + 3, headH - 2, 1, '#2e2e3a');
+      P(hx + 3, ey + 5, 1, 1, '#8a8a96');
+      P(hx + headH - 4, ey + 5, 1, 1, '#8a8a96');
+      P(hx + 2, ey + 4, headH - 4, 1, '#3a3a48');
+    }
+    if (look.accessory === 3) {
+      P(flip ? hx + headH : hx - 1, ey + 3, 1, 2, '#ffd24a');
+      P(flip ? hx + headH : hx - 1, ey + 4, 1, 1, '#fff0b0');
+    }
+    if (look.accessory === 4) {
+      // шарф
+      P(bx + 1, torsoTop - 1 + bob, shoulderW - 2, 3, '#b8364a');
+      P(bx + 1, torsoTop - 1 + bob, shoulderW - 2, 1, '#d95a6a');
+      P(bx + shoulderW - 5, torsoTop + 2 + bob, 3, 5, '#b8364a');
+      P(bx + shoulderW - 4, torsoTop + 3 + bob, 1, 3, '#d95a6a');
+    }
+    if (look.accessory === 5) {
+      // наушники
+      P(hx + 1, hy + 1, headH - 2, 1, '#2a2e38');
+      P(hx, hy + 2, 2, 1, '#2a2e38');
+      P(hx + headH - 2, hy + 2, 2, 1, '#2a2e38');
+      P(hx - 1, hy + 4, 2, 4, '#3a3f4a');
+      P(hx - 1, hy + 5, 1, 2, '#5a6070');
+      P(hx + headH - 1, hy + 4, 2, 4, '#3a3f4a');
+      P(hx + headH, hy + 5, 1, 2, '#5a6070');
+    }
+  } else {
+    // назад: шарф/наушники видны сзади
+    if (look.accessory === 5) {
+      P(hx + 1, hy + 1, headH - 2, 1, '#2a2e38');
+      P(hx - 1, hy + 4, 2, 4, '#3a3f4a');
+      P(hx + headH - 1, hy + 4, 2, 4, '#3a3f4a');
+    }
+    if (look.accessory === 4) {
+      P(bx + 1, torsoTop - 1 + bob, shoulderW - 2, 3, '#b8364a');
+    }
+  }
+
+  cached = cv;
+  cache.set(key, cached);
+  return cached;
+}
+
+type Px = (x0: number, y0: number, w: number, h: number, c: string) => void;
+
+/** Волосы: 8 стилей, фронт/профиль/зад. */
+function drawHair(
+  P: Px,
+  look: Look,
+  hx: number,
+  hy: number,
+  headH: number,
+  back: boolean,
+  side: boolean,
+  flip: boolean,
+  hair: string,
+  hairHi: string,
+  hairLo: string,
+): void {
+  const style = look.hair;
+  const capTop = hy - 2;
+
+  if (back) {
+    // затылок полностью закрыт волосами (скруглённые углы + объём)
+    P(hx + 2, capTop, headH - 4, 1, OUTLINE);
+    P(hx + 1, capTop + 1, headH - 2, 1, OUTLINE);
+    P(hx, capTop + 2, headH, headH - 2, OUTLINE);
+    P(hx + 1, capTop + headH - 1, headH - 2, 1, OUTLINE);
+    P(hx + 2, capTop + headH, headH - 4, 1, OUTLINE);
+    P(hx + 2, capTop + 1, headH - 4, 1, hair);
+    P(hx + 1, capTop + 2, headH - 2, headH - 2, hair);
+    P(hx + 2, capTop + headH - 1, headH - 4, 1, hairLo);
+    // объём и блики
+    P(hx + 3, capTop + 2, headH - 6, 1, hairHi);
+    P(hx + 2, capTop + 3, 2, 1, hairHi);
+    P(hx + headH - 4, capTop + 3, 2, 2, hairLo);
+    P(hx + 3, capTop + 6, headH - 6, 1, hairLo);
+    P(hx + 2, capTop + 8, 2, 1, hairHi);
+    P(hx + headH - 5, capTop + 8, 3, 1, hairHi);
+    P(hx + 1, capTop + headH - 3, headH - 2, 2, hairLo);
+    if (style === 3 || style === 5) {
+      P(hx + 1, capTop + headH, headH - 2, 5, OUTLINE);
+      P(hx + 2, capTop + headH, headH - 4, 4, hair);
+      P(hx + 3, capTop + headH + 1, 2, 2, hairLo);
+    }
+    if (style === 4) {
+      // хвост
+      P(12, capTop - 3, 4, 4, OUTLINE);
+      P(13, capTop - 2, 2, 3, hair);
+      P(12, capTop + 1, 4, 9, OUTLINE);
+      P(13, capTop + 1, 2, 8, hair);
+      P(13, capTop + 2, 1, 4, hairHi);
+    }
+    if (style === 6) {
+      // косички
+      P(hx - 2, capTop + 6, 3, 9, OUTLINE);
+      P(hx - 1, capTop + 7, 2, 8, hair);
+      P(hx + headH - 1, capTop + 6, 3, 9, OUTLINE);
+      P(hx + headH, capTop + 7, 2, 8, hair);
+    }
+    return;
+  }
+
+  // ---------- фронт/профиль ----------
+  // верхняя кромка
+  P(hx + 1, capTop, headH - 2, 2, OUTLINE);
+  P(hx + 2, capTop, headH - 4, 1, hair);
+  P(hx + 1, capTop + 1, headH - 2, 2, hair);
+  P(hx + 2, capTop + 1, 3, 1, hairHi);
+  P(hx + headH - 4, capTop + 1, 2, 1, hairHi);
+
+  const styleDraw = (): void => {
+    if (style === 0) {
+      // короткая: ровная чёлка
+      P(hx + 1, capTop + 2, headH - 2, 2, hair);
+      for (let i = 0; i < 5; i++) P(hx + 1 + i * 2, capTop + 3 - (i % 2), 2, 2, hair);
+      P(hx + 1, capTop + 4, 2, 2, hairLo);
+      P(hx + headH - 3, capTop + 4, 2, 2, hairLo);
+    } else if (style === 1) {
+      // растрёпанная: рваные пряди
+      P(hx + 1, capTop + 2, headH - 2, 2, hair);
+      const spikes = [3, 5, 4, 6, 3, 5];
+      for (let i = 0; i < 6; i++) P(hx + 1 + i * 2, capTop + 3, 2, spikes[i] - 3, hair);
+      P(hx + 2, capTop + 5, 2, 2, hairLo);
+      P(hx + headH - 5, capTop + 4, 2, 3, hairLo);
+      P(hx + 4, capTop + 2, 3, 1, hairHi);
+    } else if (style === 2) {
+      // боб: объём по бокам
+      P(hx + 1, capTop + 2, headH - 2, 3, hair);
+      P(hx, capTop + 3, 2, 8, hair);
+      P(hx + headH - 2, capTop + 3, 2, 8, hair);
+      P(hx, capTop + 10, 2, 2, hairLo);
+      P(hx + headH - 2, capTop + 10, 2, 2, hairLo);
+      P(hx + 3, capTop + 2, 3, 2, hair);
+      P(hx + 4, capTop + 2, 2, 1, hairHi);
+      P(hx + 1, capTop + 5, 2, 3, hairLo);
+    } else if (style === 3) {
+      // хвост: гладкий верх + пряди у лица
+      P(hx + 1, capTop + 2, headH - 2, 2, hair);
+      P(hx + 1, capTop + 4, 2, 5, hair);
+      P(hx + headH - 3, capTop + 4, 2, 5, hair);
+      P(hx + 3, capTop + 2, 4, 1, hairHi);
+      P(hx + 4, capTop + 3, 3, 1, hair);
+      P(13, capTop - 1, 3, 2, hairLo);
+    } else if (style === 4) {
+      // ирокез
+      P(hx + 1, capTop + 2, headH - 2, 2, hair);
+      P(hx + 4, capTop - 3, 4, 4, hair);
+      P(hx + 5, capTop - 3, 2, 1, hairHi);
+      P(hx + 1, capTop + 3, 2, 2, hairLo);
+      P(hx + headH - 3, capTop + 3, 2, 2, hairLo);
+    } else if (style === 5) {
+      // длинная: прямые пряди до плеч
+      P(hx + 1, capTop + 2, headH - 2, 2, hair);
+      P(hx + 1, capTop + 4, 2, 7, hair);
+      P(hx + headH - 3, capTop + 4, 2, 7, hair);
+      P(hx + 2, capTop + 4, 1, 5, hairHi);
+      P(hx + headH - 4, capTop + 5, 1, 4, hairLo);
+      P(hx + 4, capTop + 2, 4, 1, hairHi);
+    } else if (style === 6) {
+      // косички
+      P(hx + 1, capTop + 2, headH - 2, 2, hair);
+      P(hx + 2, capTop + 3, 3, 2, hair);
+      P(hx + headH - 5, capTop + 3, 3, 2, hair);
+      P(hx - 2, capTop + 5, 3, 8, OUTLINE);
+      P(hx - 1, capTop + 6, 2, 7, hair);
+      P(hx + headH - 1, capTop + 5, 3, 8, OUTLINE);
+      P(hx + headH, capTop + 6, 2, 7, hair);
+      P(hx - 1, capTop + 8, 1, 2, hairHi);
+      P(hx + headH, capTop + 8, 1, 2, hairHi);
+    } else {
+      // пучок
+      P(hx + 1, capTop + 2, headH - 2, 2, hair);
+      P(hx + 2, capTop + 3, headH - 4, 2, hair);
+      P(hx + 4, capTop - 3, 4, 4, OUTLINE);
+      P(hx + 5, capTop - 2, 2, 3, hair);
+      P(hx + 5, capTop - 2, 1, 1, hairHi);
+      P(hx + 2, capTop + 4, 2, 1, hairLo);
+    }
+  };
+
+  styleDraw();
+
+  // боковые пряди у лица
+  if (!side) {
+    P(hx - 1, capTop + 4, 1, 5, OUTLINE);
+    P(hx, capTop + 4, 1, 4, hair);
+    P(hx + headH, capTop + 4, 1, 5, OUTLINE);
+    P(hx + headH - 1, capTop + 4, 1, 4, hair);
+  } else {
+    // в профиль волосы уходят назад
+    const backX = flip ? hx + headH - 2 : hx;
+    P(backX, capTop + 3, 2, 8, hair);
+    P(backX, capTop + 9, 2, 2, hairLo);
+    P(flip ? hx + headH - 3 : hx + 1, capTop + 2, 2, 3, hair);
+  }
 }
 
 // ---------------- KAGUNE ----------------

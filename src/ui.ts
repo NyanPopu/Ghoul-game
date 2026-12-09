@@ -577,29 +577,48 @@ export class UI {
   }
 
   private renderCreateControls(): void {
-    const mk = (id: string, items: { label: string; val: string; cls?: string }[], group: string, sel: string) => {
+    const mk = (
+      id: string,
+      items: { label: string; val: string; cls?: string }[],
+      group: string,
+      sel: string,
+      preview?: 'head' | 'torso',
+    ) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.innerHTML = items
-        .map(
-          (it) =>
-            `<button class="sw ${it.cls || ''} ${it.val === sel ? 'on' : ''}" data-sw data-group="${group}" data-val="${it.val}" title="${it.label}">${
-              it.cls === 'color' ? '' : it.label
-            }</button>`,
-        )
+        .map((it) => {
+          if (it.cls === 'color') {
+            return `<button class="sw color ${it.val === sel ? 'on' : ''}" data-sw data-group="${group}" data-val="${it.val}" title="${it.label}" style="background:${it.val}"></button>`;
+          }
+          if (preview) {
+            return `<button class="sw preview ${it.val === sel ? 'on' : ''}" data-sw data-group="${group}" data-val="${it.val}" title="${it.label}"><canvas width="28" height="28"></canvas></button>`;
+          }
+          return `<button class="sw ${it.val === sel ? 'on' : ''}" data-sw data-group="${group}" data-val="${it.val}" title="${it.label}">${it.label}</button>`;
+        })
         .join('');
-      if (group === 'hairColor' || group === 'eyeColor' || group === 'outfitColor') {
-        el.querySelectorAll<HTMLElement>('[data-sw]').forEach((b, i) => {
-          b.style.background = items[i].val;
-        });
-      }
+      if (!preview) return;
+      el.querySelectorAll<HTMLElement>('[data-sw]').forEach((b, i) => {
+        const cv = b.querySelector('canvas') as HTMLCanvasElement | null;
+        if (!cv) return;
+        const c2 = cv.getContext('2d');
+        if (!c2) return;
+        c2.imageSmoothingEnabled = false;
+        const variant = {
+          ...this.createLook,
+          [group]: parseInt(items[i].val, 10),
+        } as Look;
+        const spr = characterCanvas(variant, 0, 0);
+        if (preview === 'head') c2.drawImage(spr, 7, 2, 14, 14, 0, 0, 28, 28);
+        else c2.drawImage(spr, 7, 14, 14, 14, 0, 0, 28, 28);
+      });
     };
-    mk('sw-hair', HAIR_STYLES.map((h, i) => ({ label: h, val: String(i) })), 'hair', String(this.createLook.hair));
+    mk('sw-hair', HAIR_STYLES.map((h, i) => ({ label: h, val: String(i) })), 'hair', String(this.createLook.hair), 'head');
     mk('sw-haircolor', HAIR_COLORS.map((c) => ({ label: c, val: c, cls: 'color' })), 'hairColor', this.createLook.hairColor);
     mk('sw-eyecolor', EYE_COLORS.map((c) => ({ label: c, val: c, cls: 'color' })), 'eyeColor', this.createLook.eyeColor);
-    mk('sw-outfit', OUTFITS.map((h, i) => ({ label: h, val: String(i) })), 'outfit', String(this.createLook.outfit));
+    mk('sw-outfit', OUTFITS.map((h, i) => ({ label: h, val: String(i) })), 'outfit', String(this.createLook.outfit), 'torso');
     mk('sw-outfitcolor', OUTFIT_COLORS.map((c) => ({ label: c, val: c, cls: 'color' })), 'outfitColor', this.createLook.outfitColor);
-    mk('sw-accessory', ACCESSORIES.map((h, i) => ({ label: h, val: String(i) })), 'accessory', String(this.createLook.accessory));
+    mk('sw-accessory', ACCESSORIES.map((h, i) => ({ label: h, val: String(i) })), 'accessory', String(this.createLook.accessory), 'head');
     const g = document.getElementById('seg-gender');
     if (g) g.querySelectorAll<HTMLElement>('[data-gender]').forEach((b) => b.classList.toggle('on', b.dataset.gender === this.createLook.gender));
     const bd = document.getElementById('seg-build');
@@ -738,7 +757,7 @@ export class UI {
     ctx.fillStyle = '#10121c';
     ctx.fillRect(0, 0, 72, 72);
     const sprite = characterCanvas(this.game.state.player.look, 0, 0);
-    ctx.drawImage(sprite, 6, 2, 16, 18, 8, 6, 56, 63);
+    ctx.drawImage(sprite, 5, 1, 18, 18, 8, 6, 56, 63);
   }
 
   private renderQuestTracker(): void {
@@ -793,12 +812,20 @@ export class UI {
       ctx.fillStyle = '#7ad0ff';
       ctx.fillRect((n.x / 24) * sx - 1, (n.y / 24) * sy - 1, 3, 3);
     }
-    // player
+    // player + viewport
     const p = this.game.player;
     if (p.mapId === 'city') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(this.game.cam.x * sx, this.game.cam.y * sy, 960 * sx, 540 * sy);
+      const pulse = 4 + Math.sin(performance.now() / 220) * 1.2;
+      ctx.fillStyle = 'rgba(255,58,90,0.25)';
+      ctx.beginPath();
+      ctx.arc((p.x / 24) * sx, (p.y / 24) * sy, pulse + 3, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = '#ff3a5a';
       ctx.beginPath();
-      ctx.arc((p.x / 24) * sx, (p.y / 24) * sy, 4, 0, Math.PI * 2);
+      ctx.arc((p.x / 24) * sx, (p.y / 24) * sy, pulse, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1;
@@ -901,7 +928,7 @@ export class UI {
       return;
     }
     const sprite = characterCanvas(look, 0, 0);
-    ctx.drawImage(sprite, 7, 3, 14, 15, 8, 6, 80, 86);
+    ctx.drawImage(sprite, 5, 1, 18, 18, 8, 6, 80, 86);
   }
 
   private dialogueClick(): void {
