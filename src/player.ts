@@ -838,6 +838,31 @@ export function dynamicEvent(w: World, rng: Rng, p: Person): GameEvent | null {
   return null;
 }
 
+
+// ── достижения ─────────────────────────────────────────────────────────────
+export interface Achievement { id: string; title: string; desc: string; done: boolean; }
+
+export function achievements(w: World, p: Person): Achievement[] {
+  const age = w.year - p.born;
+  const fam = familyOf(w, p);
+  const list: Achievement[] = [
+    { id: 'a10', title: 'Первые десять лет', desc: 'Прожить десять лет', done: age >= 10 },
+    { id: 'school', title: 'Учёба', desc: 'Окончить школу', done: !!p.education?.graduated },
+    { id: 'love', title: 'Первая любовь', desc: 'Начать отношения', done: p.rels.some((r) => r.type === 'lover' || r.type === 'spouse') },
+    { id: 'family', title: 'Родитель', desc: 'Воспитать ребёнка', done: p.children.length > 0 },
+    { id: 'rich', title: 'Богач', desc: 'Накопить 100 000 ₽', done: p.money >= 100000 },
+    { id: 'art', title: 'Хранитель', desc: 'Владеть артефактом', done: p.artifacts.length > 0 },
+    { id: 'art3', title: 'Коллекционер', desc: 'Собрать три артефакта', done: p.artifacts.length >= 3 },
+    { id: 'org', title: 'Глава организации', desc: 'Возглавить организацию', done: p.orgs.some((o) => o.rank === 5) },
+    { id: 'leader', title: 'Лидер поселения', desc: 'Возглавить город', done: [...w.settlements.values()].some((s) => s.leader === p.id) },
+    { id: 'legend', title: 'Легенда при жизни', desc: 'О тебе сложили легенду', done: w.legends.some((l) => l.subject === p.id) },
+    { id: 'dyn', title: 'Влиятельный род', desc: 'Влияние рода — 50+', done: !!fam && fam.influence >= 50 },
+    { id: 'war', title: 'Ветеран', desc: 'Пережить войну', done: !!w.flags[`war_${p.id}`] },
+    { id: 'goal', title: 'Цель достигнута', desc: 'Выполнить цель жизни', done: !!w.flags[`goal_${p.id}`] },
+  ];
+  return list;
+}
+
 // ── события года ───────────────────────────────────────────────────────────
 export function yearlyEvent(w: World, rng: Rng, p: Person): GameEvent | null {
   const age = w.year - p.born;
@@ -855,6 +880,7 @@ export function resolveEvent(w: World, rng: Rng, p: Person, ev: GameEvent, idx: 
       killPerson(w, p, 'война', 9);
       return ['Ты пал(а) на фронте. Война забрала ещё одну жизнь.'];
     }
+    w.flags[`war_${p.id}`] = true;
     p.rep.public = clamp(p.rep.public + 12, 0, 100);
     p.rep.political = clamp(p.rep.political + 6, 0, 100);
     p.money += rng.range(2000, 8000);

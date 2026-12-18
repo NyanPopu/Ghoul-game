@@ -338,3 +338,15 @@ details.agroup summary::-webkit-details-marker { display: none; }
 details.agroup summary::before { content: '▾ '; color: #6a6f80; }
 details.agroup:not([open]) summary::before { content: '▸ '; }
 details.agroup .actiongrid { margin-top: 8px; }
+
+.worldmap { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); display: block; }
+.mapdetail { margin-top: 10px; }
+.mapcard { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.mapcard .mini { flex-basis: 100%; }
+
+.achgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.ach { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; opacity: 0.45; }
+.ach b { display: block; font-size: 11px; }
+.ach span { display: block; font-size: 9px; color: var(--muted); }
+.ach.done { opacity: 1; border-color: #3a5a3a; background: #101a14; }
+.ach.done b { color: #8ae0b0; }

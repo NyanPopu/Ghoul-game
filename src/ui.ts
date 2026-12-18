@@ -1,8 +1,8 @@
 // ─── Интерфейс ─────────────────────────────────────────────────────────────
-import { clamp, fmtMoney, fmtYear, roman } from './core';
+import { clamp, fmtMoney, fmtYear, hashStr, roman } from './core';
 import { ERAS, SPECIES_MAP } from './data';
 import { makeFamily, newWorld as buildWorld, randomSpecies, speciesOf } from './model';
-import { createPlayer, familyOf, goalOf, goalProgress, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
+import { achievements, createPlayer, familyOf, goalOf, goalProgress, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
 import { deleteWorld, listWorlds, loadWorld, saveWorld, worldRng } from './save';
 import { ageOf, eraOf, recordEvent, yearTick, prehistory, populationOf } from './sim';
 import type { Gender, Person, SpeciesId, World } from './types';
@@ -343,6 +343,7 @@ export class UI {
     });
     this.on('#newlife', 'click', () => this.renderWorldCreate());
     this.bindKeys();
+    if (this.tab === 'world') this.drawMap(player(w)!);
     const logEl = this.q('.log');
     if (logEl) logEl.scrollTop = logEl.scrollHeight;
     if (this.pending) this.openPending();
@@ -664,7 +665,10 @@ export class UI {
   private tabWorld(p: Person) {
     const w = this.w!;
     const towns = [...w.settlements.values()].sort((a, b) => b.population - a.population);
-    return `<div class="card"><div class="boxtitle">Города и поселения</div>
+    return `<div class="card"><div class="boxtitle">Карта мира <span class="muted">клик по городу — подробности</span></div>
+      <canvas id="worldmap" width="920" height="420" class="worldmap"></canvas>
+      <div id="mapdetail" class="mapdetail">${this.mapDetail(p.location)}</div>
+      <div class="boxtitle" style="margin-top:14px">Города и поселения</div>
       <div class="towns">${towns.map((s) => `
         <div class="townrow">
           <div><b>${esc(s.name)}</b> ${s.hidden ? '<span class="tag alt">скрытый</span>' : ''}
@@ -683,6 +687,106 @@ export class UI {
       <div class="kv"><span>Работа</span><b>${p.job || '—'}</b></div>
       <div class="kv"><span>Образование</span><b>${p.education ? (p.education.graduated ? `${p.education.stage} (окончено)` : p.education.stage) : '—'}</b></div>
     </div>`;
+  }
+
+  private mapDetail(id: string) {
+    const w = this.w!;
+    const s = w.settlements.get(id);
+    if (!s) return '';
+    const leader = s.leader != null ? w.people.get(s.leader) : null;
+    return `<div class="mapcard">
+      <div><b>${esc(s.name)}</b> ${s.hidden ? '<span class="tag alt">скрытый</span>' : ''}
+      <div class="muted">${s.kind} · ${s.government}</div></div>
+      <div class="orgstats">
+        <span>Население ${s.population.toLocaleString('ru-RU')}</span>
+        <span>Богатство ${s.wealth} · Опасность ${s.danger}</span>
+        <span>Лидер: ${leader ? esc(leader.name) : '—'}</span>
+        <span>Основан ${fmtYear(s.founded)}</span>
+      </div>
+      <div class="mini">${s.history.slice(-3).map(esc).join(' · ') || 'История пока не написана.'}</div>
+    </div>`;
+  }
+
+  private drawMap(p: Person) {
+    const cv = this.q<HTMLCanvasElement>('#worldmap');
+    if (!cv) return;
+    let c: CanvasRenderingContext2D | null = null;
+    try { c = cv.getContext('2d'); } catch { c = null; }
+    if (!c) return;
+    const w = this.w!;
+    const pos: Record<string, [number, number]> = {
+      karasu: [50, 58], londrium: [18, 28], wolfpit: [30, 76], bloodcourt: [72, 22],
+      mistcoven: [82, 56], agraat: [58, 82], crown: [86, 16], ashen: [24, 44], ruins: [66, 78],
+    };
+    const W = cv.width, H = cv.height;
+    c.clearRect(0, 0, W, H);
+    c.fillStyle = '#0a0c12';
+    c.fillRect(0, 0, W, H);
+    // сетка
+    c.strokeStyle = 'rgba(255,255,255,0.04)';
+    c.lineWidth = 1;
+    for (let x = 0; x < W; x += 40) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+    for (let y = 0; y < H; y += 40) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+    const towns = [...w.settlements.values()].filter((s) => s.population > 0);
+    const pt = (id: string) => {
+      const p0 = pos[id] || [20 + (hashStr(id) % 60), 20 + (hashStr(id + 'y') % 60)];
+      return [(p0[0] / 100) * W, (p0[1] / 100) * H] as [number, number];
+    };
+    // связи
+    c.strokeStyle = 'rgba(120,140,180,0.18)';
+    c.setLineDash([4, 4]);
+    for (const s of towns) {
+      const a = pt(s.id);
+      for (const o of towns) {
+        if (o.id <= s.id) continue;
+        const b = pt(o.id);
+        const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (d < 320) { c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
+      }
+    }
+    c.setLineDash([]);
+    // города
+    for (const s of towns) {
+      const [x, y] = pt(s.id);
+      const r = 5 + Math.min(9, Math.log10(Math.max(10, s.population)) * 2.2);
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fillStyle = s.hidden ? '#5a3a7a' : '#2a4a6a';
+      c.fill();
+      c.strokeStyle = s.hidden ? '#9a6ad8' : '#4a9ad0';
+      c.lineWidth = s.leader === p.id ? 3 : 1.5;
+      c.stroke();
+      if (s.id === p.location) {
+        c.beginPath();
+        c.arc(x, y, r + 5, 0, Math.PI * 2);
+        c.strokeStyle = '#e0243c';
+        c.lineWidth = 2;
+        c.stroke();
+      }
+      c.fillStyle = '#c9c7d0';
+      c.font = '11px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.fillText(s.name, x, y - r - 6);
+    }
+    c.fillStyle = '#6a6f80';
+    c.font = '10px system-ui, sans-serif';
+    c.textAlign = 'left';
+    c.fillText('● — ты здесь · пунктир — скрытые поселения', 12, H - 12);
+    cv.onclick = (e) => {
+      const rect = cv.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * W;
+      const my = ((e.clientY - rect.top) / rect.height) * H;
+      let best: { id: string; d: number } | null = null;
+      for (const s of towns) {
+        const [x, y] = pt(s.id);
+        const d = Math.hypot(x - mx, y - my);
+        if (!best || d < best.d) best = { id: s.id, d };
+      }
+      if (best && best.d < 40) {
+        const el = this.q('#mapdetail');
+        if (el) el.innerHTML = this.mapDetail(best.id);
+      }
+    };
   }
 
   // ── действия ─────────────────────────────────────────────────────────────
@@ -773,6 +877,8 @@ export class UI {
       <div class="kv"><span>Цель жизни</span><b>${goalDone ? 'достигнута' : 'не достигнута'}</b></div>
       <div class="kv"><span>Легенд о тебе</span><b>${legendsAbout}</b></div>
       ${legendsAbout ? '<p class="hint">О тебе будут рассказывать. Каждое десятилетие — чуть иначе, чем было.</p>' : ''}
+      <div class="boxtitle" style="margin-top:14px">Достижения</div>
+      <div class="achgrid">${achievements(w, p).filter((a) => a.done).map((a) => `<div class="ach done"><b>${esc(a.title)}</b><span>${esc(a.desc)}</span></div>`).join('') || '<div class="mini">Пока ни одного.</div>'}</div>
       <div class="modal-opts">
         ${heirs.length ? '<button class="btn primary big" data-heir>Продолжить как наследника</button>' : ''}
         <button class="btn" id="newlife">Новая жизнь</button>
