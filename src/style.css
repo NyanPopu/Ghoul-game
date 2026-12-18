@@ -307,3 +307,19 @@ p { margin: 0 0 10px; }
 .agroup-title { font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase; color: #6a6f80; margin-bottom: 6px; }
 
 .noanim * { animation: none !important; transition: none !important; }
+
+.goalbox { background: linear-gradient(135deg, #1a1420, #12141d); border: 1px solid #3a2a4a; border-radius: var(--radius); padding: 12px 14px; }
+.goalbox b { display: block; font-size: 13px; color: #e8d8ff; }
+.goalbox span { display: block; font-size: 10px; color: var(--muted); margin: 2px 0 8px; }
+.goalbox.done { border-color: #2a5a3a; background: linear-gradient(135deg, #10201a, #12141d); }
+.goalbox.done b { color: #8ae0b0; }
+.mini-bar.big { height: 6px; }
+.mini-bar.big i { background: linear-gradient(90deg, #8a4ad0, #c88aff); }
+
+.personhead { display: flex; gap: 14px; align-items: center; margin-bottom: 10px; }
+.personhead h2 { margin-bottom: 2px; }
+.personstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0; }
+.personstats div { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 10px; color: var(--muted); }
+.personstats b { display: block; color: var(--text); font-size: 13px; }
+.treenode, .personrow, .relmain { cursor: pointer; }
+.treenode:hover, .personrow:hover { background: rgba(255,255,255,0.03); border-radius: 8px; }

@@ -94,6 +94,7 @@ export interface Person {
   isPlayer: boolean;
   adopted: boolean;
   rels: Relationship[];
+  ventures: string[];
   pregnant?: number; // год родов
   lastBirth?: number;
 }

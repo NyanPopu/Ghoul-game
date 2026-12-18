@@ -2,7 +2,7 @@
 import { clamp, fmtMoney, fmtYear, roman } from './core';
 import { ERAS, SPECIES_MAP } from './data';
 import { makeFamily, newWorld as buildWorld, randomSpecies, speciesOf } from './model';
-import { createPlayer, familyOf, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
+import { createPlayer, familyOf, goalOf, goalProgress, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
 import { deleteWorld, listWorlds, loadWorld, saveWorld, worldRng } from './save';
 import { ageOf, eraOf, recordEvent, yearTick, prehistory, populationOf } from './sim';
 import type { Gender, Person, SpeciesId, World } from './types';
@@ -23,6 +23,7 @@ export class UI {
   private pending: GameEvent | null = null;
   private ap = 2;
   private eraFilter = '';
+  private famFilter = '';
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -218,6 +219,7 @@ export class UI {
       if (!w) return;
       this.w = w;
       this.rng = worldRng(w);
+      this.tab = 'life';
       this.attach();
       this.renderGame();
     });
@@ -246,7 +248,10 @@ export class UI {
             <li>События требуют выбора — последствия необратимы.</li>
             <li>Дети наследуют вид, способности и имущество. Смешанные виды дают гибридов.</li>
             <li>Организации дают власть, деньги и врагов. Династия — долгую память.</li>
-            <li>Артефакты передаются по наследству и теряются. Их история пишется веками.</li>
+            <li>Артефакты передаются по наследству, теряются и находятся. Их можно использовать, покупать и продавать — но у многих есть проклятия.</li>
+            <li>У героя есть цель жизни, связанная с амбицией. Достигни её — и род станет сильнее.</li>
+            <li>Политика: набери влияние, баллотируйся на пост лидера поселения и проводи реформы.</li>
+            <li>Клик по любому персонажу в древе открывает его полную карточку.</li>
           </ul>
           <button class="btn primary big" id="back2">Понятно</button>
         </div>
@@ -321,8 +326,14 @@ export class UI {
     this.on('#endyear', 'click', () => this.endYear());
     const ef = this.q<HTMLSelectElement>('#erafilter');
     if (ef) ef.addEventListener('change', () => { this.eraFilter = ef.value; this.renderGame(); });
+    const ff = this.q<HTMLSelectElement>('#famfilter');
+    if (ff) ff.addEventListener('change', () => { this.famFilter = ff.value; this.renderGame(); });
     this.on('#open-event', 'click', () => this.openPending());
     this.on('[data-heir]', 'click', () => this.continueHeir());
+    this.on('[data-person]', 'click', (e) => {
+      const id = parseInt((e.currentTarget as HTMLElement).dataset.person!, 10);
+      this.showPerson(id);
+    });
     this.on('#newlife', 'click', () => this.renderWorldCreate());
     const logEl = this.q('.log');
     if (logEl) logEl.scrollTop = logEl.scrollHeight;
@@ -354,6 +365,7 @@ export class UI {
       <div class="bars">
         ${bars.map(([label, v, cls]) => `<div class="bar-row"><span>${label}</span><div class="bar"><i class="${cls}" style="width:${clamp(v, 0, 100)}%"></i></div><b>${Math.round(v)}</b></div>`).join('')}
       </div>
+      ${this.goalHtml(p)}
       <div class="repbox">
         <div class="boxtitle">Репутация</div>
         ${this.repRow('Известность', p.rep.public)}
@@ -372,6 +384,20 @@ export class UI {
         <div class="mini">Хочет: ${p.desires.map(esc).join(', ')}</div>
         <div class="mini">Амбиция: ${esc(p.ambition)}</div>
       </div>`;
+  }
+
+  private goalHtml(p: Person) {
+    const w = this.w!;
+    const g = goalOf(p);
+    const pr = Math.round(goalProgress(w, p) * 100);
+    const done = !!w.flags[`goal_${p.id}`];
+    return `<div class="goalbox ${done ? 'done' : ''}">
+      <div class="boxtitle">Цель жизни</div>
+      <b>${esc(g.title)}</b>
+      <span>${esc(g.desc)}</span>
+      <div class="mini-bar big"><i style="width:${pr}%"></i></div>
+      <div class="mini">${done ? 'Достигнута' : `Прогресс: ${pr}%`}</div>
+    </div>`;
   }
 
   private repRow(label: string, v: number) {
@@ -416,8 +442,9 @@ export class UI {
   private actionGroups(acts: typeof ACTIONS) {
     const groups: [string, string[]][] = [
       ['Учёба и работа', ['study', 'read', 'work', 'enrollAcademy', 'invest', 'business']],
-      ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'parent', 'educateChild', 'giveArtifact', 'help']],
-      ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden']],
+      ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'arrangeMarriage', 'parent', 'educateChild', 'giveArtifact', 'help']],
+      ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden', 'runForLeader', 'reform']],
+      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact']],
       ['Тело и дух', ['sport', 'rest', 'magic', 'travel']],
     ];
     return groups
@@ -468,7 +495,7 @@ export class UI {
     const w = this.w!;
     const anc = [p.mother, p.father].filter((x): x is number => x != null).map((id) => w.people.get(id)).filter((x): x is Person => !!x);
     const kids = p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x);
-    const self = `<div class="treenode ${p.alive ? '' : 'dead'}">${this.avatarHtml(p, 34)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`}</span></div></div>`;
+    const self = `<div class="treenode ${p.alive ? '' : 'dead'}" data-person="${p.id}">${this.avatarHtml(p, 34)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`}</span></div></div>`;
     return `<div class="treebranch">
       ${anc.length ? `<div class="treeanc">${anc.map((a) => this.treeHtml(a, depth + 1, seen)).join('')}</div>` : ''}
       ${self}
@@ -478,7 +505,7 @@ export class UI {
 
   private personRow(p: Person) {
     const w = this.w!;
-    return `<div class="personrow">${this.avatarHtml(p, 30)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`} · ${p.job || 'без Profession'}</span></div></div>`;
+    return `<div class="personrow" data-person="${p.id}">${this.avatarHtml(p, 30)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`} · ${p.job || 'без Profession'}</span></div></div>`;
   }
 
   // ── отношения ────────────────────────────────────────────────────────────
@@ -492,7 +519,7 @@ export class UI {
       ${rows.length ? rows.map(({ r, o }) => `
         <div class="relrow">
           ${this.avatarHtml(o!, 34)}
-          <div class="relmain"><b>${esc(o!.name)} ${esc(o!.surname)}</b><span>${this.relLabel(r.type)} · ${o!.alive ? `${ageOf(w, o!)} лет` : 'мёртв'}</span></div>
+          <div class="relmain" data-person="${o!.id}"><b>${esc(o!.name)} ${esc(o!.surname)}</b><span>${this.relLabel(r.type)} · ${o!.alive ? `${ageOf(w, o!)} лет` : 'мёртв'}</span></div>
           <div class="relbars">
             <div class="mini-bar"><i class="symp" style="width:${clamp((r.sympathy + 100) / 2, 0, 100)}%"></i></div>
             <div class="mini-bar"><i class="trust" style="width:${r.trust}%"></i></div>
@@ -510,8 +537,11 @@ export class UI {
   // ── династия ─────────────────────────────────────────────────────────────
   private tabDynasty(p: Person) {
     const w = this.w!;
-    const fams = [...w.families.values()].sort((a, b) => b.influence - a.influence);
-    return `<div class="card"><div class="boxtitle">Династии мира</div>
+    const mine = familyOf(w, p);
+    const fams = [...w.families.values()]
+      .sort((a, b) => b.influence - a.influence)
+      .filter((f, i) => i < 18 || f.id === mine?.id);
+    return `<div class="card"><div class="boxtitle">Династии мира <span class="muted">топ-18 · всего ${w.families.size}</span></div>
       ${fams.map((f) => `
         <div class="dynrow">
           <div class="crest small" style="--crest:${f.crest.split('|')[0]}">${this.crestIcon(f.crest.split('|')[1])}</div>
@@ -542,6 +572,8 @@ export class UI {
             <span>Казна ${fmtMoney(o.treasury)}</span>
             <span>Членов ${o.members.length}</span>
             <span>Лидер: ${leader ? esc(leader.name) : '—'}</span>
+            ${o.allies.length ? `<span>Союзники: ${o.allies.map((id) => esc(w.orgs.get(id)?.name || '—')).join(', ')}</span>` : ''}
+            ${o.enemies.length ? `<span>Враги: ${o.enemies.map((id) => esc(w.orgs.get(id)?.name || '—')).join(', ')}</span>` : ''}
             ${my ? `<span class="you">Ты: ранг ${my.rank + 1}/6</span>` : ''}
           </div>
         </div>`;
@@ -580,13 +612,18 @@ export class UI {
   // ── история ──────────────────────────────────────────────────────────────
   private tabHistory() {
     const w = this.w!;
-    const filtered = this.eraFilter ? w.history.filter((e) => e.era === this.eraFilter) : w.history;
+    let filtered = this.eraFilter ? w.history.filter((e) => e.era === this.eraFilter) : w.history;
+    if (this.famFilter) filtered = filtered.filter((e) => e.families.includes(parseInt(this.famFilter, 10)));
     const events = filtered.slice().reverse().slice(0, 160);
     return `<div class="twocol">
       <div class="card"><div class="boxtitle">Летопись мира <span class="muted">(${w.history.length} записей)</span></div>
         <div class="row" style="margin-bottom:10px"><select id="erafilter" class="field" style="margin:0">
           <option value="">Все эпохи</option>
           ${ERAS.map((e) => `<option ${this.eraFilter === e.name ? 'selected' : ''}>${e.name}</option>`).join('')}
+        </select>
+        <select id="famfilter" class="field" style="margin:0">
+          <option value="">Все рода</option>
+          ${[...w.families.values()].sort((a, b) => b.influence - a.influence).slice(0, 20).map((f) => `<option value="${f.id}" ${this.famFilter === String(f.id) ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
         </select></div>
         <div class="histlist">${events.map((e) => `
           <div class="histrow imp-${Math.min(9, e.importance)}">
@@ -621,6 +658,7 @@ export class UI {
           <span>${s.kind} · ${s.government}</span></div>
           <div class="orgstats">
             <span>Нас. ${s.population.toLocaleString('ru-RU')}</span>
+            <span>Лидер: ${s.leader != null ? esc(w.people.get(s.leader)?.name || '—') : '—'}</span>
             <span>Богатство ${s.wealth}</span>
             <span>Опасность ${s.danger}</span>
           </div>
@@ -701,6 +739,10 @@ export class UI {
     const root = this.q('#modal-root');
     if (!root) return;
     const age = w.year - p.born;
+    const fam = familyOf(w, p);
+    const legendsAbout = w.legends.filter((l) => l.subject === p.id).length;
+    const goal = goalOf(p);
+    const goalDone = !!w.flags[`goal_${p.id}`];
     recordEvent(w, 'Смерть', `Смерть игрока: ${p.name}`, `${p.name} ${p.surname} умер(ла) в ${age} лет. ${ending.title}.`, 8, [p.id], p.familyId != null ? [p.familyId] : [], []);
     saveWorld(w);
     root.innerHTML = `<div class="modal"><div class="modalcard death">
@@ -713,6 +755,11 @@ export class UI {
       <div class="kv"><span>Деньги</span><b>${fmtMoney(p.money)}</b></div>
       <div class="kv"><span>Дети</span><b>${p.children.length}</b></div>
       <div class="kv"><span>Артефакты</span><b>${p.artifacts.length}</b></div>
+      <div class="kv"><span>Титулы</span><b>${p.titles.map(esc).join(', ') || '—'}</b></div>
+      ${fam ? `<div class="kv"><span>Род</span><b>${esc(fam.name)} · влияние ${Math.round(fam.influence)}</b></div>` : ''}
+      <div class="kv"><span>Цель жизни</span><b>${goalDone ? 'достигнута' : 'не достигнута'}</b></div>
+      <div class="kv"><span>Легенд о тебе</span><b>${legendsAbout}</b></div>
+      ${legendsAbout ? '<p class="hint">О тебе будут рассказывать. Каждое десятилетие — чуть иначе, чем было.</p>' : ''}
       <div class="modal-opts">
         ${heirs.length ? '<button class="btn primary big" data-heir>Продолжить как наследника</button>' : ''}
         <button class="btn" id="newlife">Новая жизнь</button>
@@ -753,6 +800,48 @@ export class UI {
     recordEvent(w, 'Наследие', `Наследник: ${heir.name}`, `${heir.name} ${heir.surname} продолжает род после смерти ${p.name}.`, 6, [heir.id], heir.familyId != null ? [heir.familyId] : [], []);
     this.ap = 2;
     return heir;
+  }
+
+  private showPerson(id: number) {
+    const w = this.w!;
+    const p = w.people.get(id);
+    if (!p) return;
+    const root = this.q('#modal-root');
+    if (!root) return;
+    const fam = familyOf(w, p);
+    const sp = speciesOf(p.species);
+    const rels = p.rels.map((r) => ({ r, o: w.people.get(r.with) })).filter((x) => !!x.o).slice(0, 8);
+    root.innerHTML = `<div class="modal"><div class="modalcard person-modal">
+      <div class="modal-kicker">${p.alive ? 'Персонаж' : 'Память'} · ${fmtYear(w.year)}</div>
+      <div class="personhead">${this.avatarHtml(p, 72)}
+        <div><h2>${esc(p.name)} ${esc(p.surname)}</h2>
+        <div class="muted">${sp.name} · ${p.gender === 'm' ? 'муж.' : 'жен.'} · ${p.alive ? `${ageOf(w, p)} лет` : `умер(ла) в ${p.died}`}</div>
+        ${p.hybridOf ? `<div class="muted">Гибрид: ${SPECIES_MAP[p.hybridOf[0]].name} × ${SPECIES_MAP[p.hybridOf[1]].name}</div>` : ''}</div>
+      </div>
+      <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+      <div class="mini">${p.temperament} · ценности: ${p.values.map(esc).join(', ')}</div>
+      <div class="mini">Боится: ${p.fears.map(esc).join(', ')} · хочет: ${p.desires.map(esc).join(', ')}</div>
+      <div class="mini">Амбиция: ${esc(p.ambition)}</div>
+      <div class="personstats">
+        <div>Здоровье <b>${Math.round(p.stats.health)}</b></div>
+        <div>Интеллект <b>${Math.round(p.stats.intelligence)}</b></div>
+        <div>Харизма <b>${Math.round(p.stats.charisma)}</b></div>
+        <div>Магия <b>${Math.round(p.stats.magic)}</b></div>
+        <div>Рассудок <b>${Math.round(p.stats.sanity)}</b></div>
+        <div>Деньги <b>${fmtMoney(p.money)}</b></div>
+      </div>
+      <div class="kv"><span>Работа</span><b>${esc(p.job || '—')}</b></div>
+      <div class="kv"><span>Образование</span><b>${p.education ? (p.education.graduated ? `${p.education.stage} (окончено)` : p.education.stage) : '—'}</b></div>
+      <div class="kv"><span>Род</span><b>${fam ? `${esc(fam.name)} · влияние ${Math.round(fam.influence)}` : '—'}</b></div>
+      <div class="kv"><span>Организации</span><b>${p.orgs.map((o) => esc(w.orgs.get(o.orgId)?.name || '—')).join(', ') || '—'}</b></div>
+      <div class="kv"><span>Артефакты</span><b>${p.artifacts.map((a) => esc(w.artifacts.get(a)?.name || '—')).join(', ') || '—'}</b></div>
+      <div class="kv"><span>Дети</span><b>${p.children.length}</b></div>
+      ${rels.length ? `<div class="boxtitle" style="margin-top:12px">Ближайшие связи</div>
+        ${rels.map(({ r, o }) => `<div class="mini">${esc(o!.name)} ${esc(o!.surname)} — ${this.relLabel(r.type)}, симп. ${Math.round(r.sympathy)}</div>`).join('')}` : ''}
+      ${p.memories.length ? `<div class="boxtitle" style="margin-top:12px">Помнит</div>${p.memories.slice(-4).map((m) => `<div class="mini">${esc(m)}</div>`).join('')}` : ''}
+      <div class="modal-opts"><button class="btn" id="close-person">Закрыть</button></div>
+    </div></div>`;
+    this.on('#close-person', 'click', () => { root.innerHTML = ''; });
   }
 
   // ── аватар ───────────────────────────────────────────────────────────────

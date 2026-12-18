@@ -47,6 +47,17 @@ while (years < 60) {
 }
 console.log('лет сыграно:', years, 'событий разрешено:', events);
 console.log('лог есть:', text().includes('Летопись жизни'));
+// карточка персонажа по клику в древе
+click('[data-tab="family"]');
+const node = root.querySelector('[data-person]') as HTMLElement | null;
+if (node) {
+  node.click();
+  const opened = text().includes('Персонаж') || text().includes('Память');
+  console.log('карточка персонажа:', opened);
+  const close = root.querySelector('#close-person') as HTMLElement | null;
+  if (close) close.click();
+}
+
 // сохранение -> меню -> загрузка
 click('#tomenu');
 const menuText = text();

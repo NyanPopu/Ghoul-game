@@ -114,6 +114,7 @@ export function makePerson(world: World, rng: Rng, opts: {
     isPlayer: false,
     adopted: false,
     rels: [],
+    ventures: [],
   };
   world.people.set(id, p);
   return p;
