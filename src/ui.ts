@@ -487,7 +487,7 @@ export class UI {
       ['Учёба и работа', ['study', 'read', 'work', 'enrollAcademy', 'invest', 'business']],
       ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'arrangeMarriage', 'parent', 'educateChild', 'giveArtifact', 'help']],
       ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden', 'runForLeader', 'reform']],
-      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony', 'readSpellbook', 'tradeRoute', 'startCase', 'investigateCase', 'bankDeposit', 'bankWithdraw', 'writeWill']],
+      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony', 'readSpellbook', 'tradeRoute', 'startCase', 'investigateCase', 'bankDeposit', 'bankWithdraw', 'writeWill', 'familyArchive']],
       ['Тело и дух', ['sport', 'rest', 'magic', 'travel']],
     ];
     return groups
@@ -691,6 +691,15 @@ export class UI {
         ${w.legends.slice().reverse().slice(0, 40).map((l) => `
           <div class="legendrow"><b>${esc(l.title)}</b><span>${esc(l.text)}</span>
           <div class="mini">${fmtYear(l.year)} · искажение ${l.distortion}% · ${esc(l.region)}${l.distortion > 50 ? ' · в пересказах уже не узнать правду' : l.distortion > 25 ? ' · детали постепенно меняются' : ''}</div></div>`).join('') || '<p class="hint">Легенды ещё не сложились.</p>'}
+        <div class="boxtitle" style="margin-top:14px">Легендарные личности</div>
+        <div class="legends-people">
+          ${[...w.people.values()]
+            .filter((x) => x.rep.public >= 50 || (x.died == null && w.year - x.born > 150))
+            .sort((a, b) => b.rep.public - a.rep.public)
+            .slice(0, 12)
+            .map((x) => `<div class="mini" data-person="${x.id}" style="cursor:pointer">${esc(x.name)} ${esc(x.surname)} — ${speciesOf(x.species).name}, ${x.alive ? `${ageOf(w, x)} лет` : `умер в ${x.died}`}, известность ${Math.round(x.rep.public)}</div>`)
+            .join('') || '<div class="mini">Пока никого.</div>'}
+        </div>
         <div class="boxtitle" style="margin-top:14px">Статистика</div>
         <div class="kv"><span>Население</span><b>${populationOf(w)}</b></div>
         <div class="kv"><span>Рождений</span><b>${w.stats.births}</b></div>

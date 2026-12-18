@@ -713,6 +713,32 @@ export const ACTIONS: Action[] = [
     },
   },
   {
+    id: 'familyArchive', label: 'Изучить семейный архив', hint: 'Тайны и знания рода', minAge: 20, cost: 2,
+    run: (w, rng, p) => {
+      const fam = familyOf(w, p);
+      if (!fam) return { lines: ['У твоей семьи нет архива.'] };
+      p.stats.intelligence = clamp(p.stats.intelligence + rng.range(4, 8), 1, 100);
+      p.rep.academic = clamp(p.rep.academic + 5, 0, 100);
+      const out: string[] = ['Ты изучил(а) семейный архив.'];
+      if (fam.secrets.length && rng.chance(0.6)) {
+        const sec = rng.pick(fam.secrets);
+        p.stats.sanity = clamp(p.stats.sanity - rng.range(2, 6), 0, 100);
+        out.push(`Найден секрет рода: ${sec}.`);
+      }
+      if (fam.founded < w.year - 300) out.push(`Роду ${fam.name} уже ${w.year - fam.founded} лет.`);
+      if (rng.chance(0.2)) {
+        const free = [...w.artifacts.values()].filter((a) => a.owner == null);
+        if (free.length) {
+          const a = rng.pick(free);
+          a.owner = p.id; p.artifacts.push(a.id);
+          a.history.push({ year: w.year, owner: p.id, note: `Найден в архиве рода ${fam.name}.` });
+          out.push(`В архиве найден артефакт «${a.name}».`);
+        }
+      }
+      return { lines: out };
+    },
+  },
+  {
     id: 'buyEstate', label: 'Купить поместье', hint: 'Родовое имущество', minAge: 25, cost: 2,
     run: (w, rng, p) => {
       const fam = familyOf(w, p);
