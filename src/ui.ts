@@ -457,7 +457,7 @@ export class UI {
       ['Учёба и работа', ['study', 'read', 'work', 'enrollAcademy', 'invest', 'business']],
       ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'arrangeMarriage', 'parent', 'educateChild', 'giveArtifact', 'help']],
       ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden', 'runForLeader', 'reform']],
-      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend']],
+      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony']],
       ['Тело и дух', ['sport', 'rest', 'magic', 'travel']],
     ];
     return groups
@@ -687,6 +687,11 @@ export class UI {
         </div>`).join('')}</div>
       <div class="boxtitle" style="margin-top:14px">Войны</div>
       ${w.wars.slice(-12).map((x) => `<div class="kv"><span>${esc(x.name)}</span><b>${fmtYear(x.start)} — ${x.end ? fmtYear(x.end) : 'идёт'}</b></div>`).join('') || '<p class="hint">Мир пока живёт без больших войн.</p>'}
+      ${w.eraIndex >= 6 ? `<div class="boxtitle" style="margin-top:14px">Космическая эпоха</div>
+        <div class="kv"><span>Колоний</span><b>${w.colony}</b></div>
+        <div class="kv"><span>Технологии</span><b>${Math.round(w.tech)}</b></div>
+        <div class="kv"><span>Эпоха</span><b>${eraOf(w).name}</b></div>
+        <p class="hint">Межзвёздная торговля, магические технологии и новые формы жизни — часть этого мира.</p>` : ''}
       <div class="boxtitle" style="margin-top:14px">Ты</div>
       <div class="kv"><span>Локация</span><b>${esc(w.settlements.get(p.location)?.name || p.location)}</b></div>
       <div class="kv"><span>Работа</span><b>${p.job || '—'}</b></div>

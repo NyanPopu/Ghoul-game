@@ -581,6 +581,20 @@ export const ACTIONS: Action[] = [
     },
   },
   {
+    id: 'foundColony', label: 'Основать колонию', hint: 'Космическая экспансия', minAge: 30, cost: 2,
+    run: (w, rng, p) => {
+      if (w.eraIndex < 6) return { lines: ['Человечество ещё не вышло в космос.'] };
+      if (p.money < 200000) return { lines: ['Нужно 200 000 ₽.'] };
+      p.money -= 200000;
+      w.colony += 1;
+      p.rep.political = clamp(p.rep.political + 15, 0, 100);
+      p.rep.public = clamp(p.rep.public + 10, 0, 100);
+      const name = rng.pick(['Новая Надежда', 'Заря', 'Тихая Гавань', 'Последний Рубеж', 'Колыбель']);
+      recordEvent(w, 'Космос', `Основана колония ${name}`, `${p.name} ${p.surname} основал(а) колонию «${name}». Колоний: ${w.colony}.`, 7, [p.id], p.familyId != null ? [p.familyId] : [], []);
+      return { lines: [`Колония «${name}» основана. Твой род теперь среди звёзд.`] };
+    },
+  },
+  {
     id: 'buyEstate', label: 'Купить поместье', hint: 'Родовое имущество', minAge: 25, cost: 2,
     run: (w, rng, p) => {
       const fam = familyOf(w, p);
