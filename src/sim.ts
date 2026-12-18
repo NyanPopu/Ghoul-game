@@ -134,13 +134,16 @@ export function getRel(a: Person, bId: number) {
   return a.rels.find((r) => r.with === bId);
 }
 
+const REL_RANK: Record<string, number> = { enemy: 0, rival: 0, ex: 1, friend: 2, relative: 2, sibling: 2, parent: 3, child: 3, lover: 3, spouse: 4 };
+
 export function addRel(a: Person, b: Person, type: Person['rels'][0]['type'], sym = 0, trust = 30, romance = 0): void {
   let r = getRel(a, b.id);
   if (!r) {
     a.rels.push({ with: b.id, type, sympathy: sym, trust, romance, since: 0 });
     return;
   }
-  r.type = type;
+  // не понижаем статус связи (супруг не становится «другом»)
+  if ((REL_RANK[type] || 0) > (REL_RANK[r.type] || 0)) r.type = type;
   r.sympathy = clamp(r.sympathy + sym, -100, 100);
   r.trust = clamp(r.trust + trust, 0, 100);
   r.romance = clamp(r.romance + romance, 0, 100);
