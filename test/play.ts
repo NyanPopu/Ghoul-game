@@ -47,4 +47,13 @@ while (years < 60) {
 }
 console.log('лет сыграно:', years, 'событий разрешено:', events);
 console.log('лог есть:', text().includes('Летопись жизни'));
+// сохранение -> меню -> загрузка
+click('#tomenu');
+const menuText = text();
+console.log('меню после сохранения:', menuText.includes('Загрузить мир (1)'));
+click('#btn-load');
+console.log('список миров:', text().includes('Мои миры'));
+const loadBtn = root.querySelector('[data-load]') as HTMLElement | null;
+if (loadBtn) loadBtn.click();
+console.log('загрузка мира:', text().includes('Летопись жизни'));
 console.log('PLAY ALL OK');
