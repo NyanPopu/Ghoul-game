@@ -31,6 +31,10 @@ export function createPlayer(w: World, rng: Rng, o: PlayerOpts): Person {
   w.playerId = p.id;
   w.playerDead = false;
   w.ending = null;
+  const originText = { poor: 'бедной семье', middle: 'обычной семье', rich: 'богатой семье', noble: 'древнем роде' }[o.origin];
+  const place = w.settlements.get(o.settlement);
+  w.log.push(`${w.year}|Ты родился(ась) в ${place?.name || 'неизвестном месте'} — ${speciesOf(o.species).name.toLowerCase()} в ${originText}.`);
+  w.log.push(`${w.year}|Твоя цель жизни: ${goalOf(p).title.toLowerCase()}.`);
   return p;
 }
 

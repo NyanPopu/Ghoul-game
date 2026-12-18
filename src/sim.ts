@@ -107,6 +107,8 @@ export function inherit(w: World, p: Person): void {
         if (a) { a.owner = h.id; a.history.push({ year: w.year, owner: h.id, note: `Унаследован ${h.name} ${h.surname}.` }); }
       }
       h.titles.push(...p.titles.filter((t) => !h.titles.includes(t)));
+      h.ventures.push(...p.ventures);
+      p.ventures = [];
     }
   });
   // споры о наследстве
@@ -200,6 +202,21 @@ export function yearTick(w: World, rng: Rng): void {
 
   // ── поселения
   for (const s of w.settlements.values()) settlementTick(w, rng, s);
+
+  // ── новые поселения
+  if (rng.chance(0.006) && w.settlements.size < 14) {
+    const kind = rng.pick(['деревня', 'поселение', 'форт', 'торговый пост', 'убежище', 'святилище']);
+    const sp = rng.pick(['human', 'vampire', 'werewolf', 'witch', 'fae', 'hybrid']);
+    const id = `new_${w.year}_${rng.int(999)}`;
+    const name = rng.pick(['Новый', 'Тихий', 'Старый', 'Лунный', 'Туманный', 'Красный']) + ' ' + rng.pick(['Брод', 'Холм', 'Дол', 'Град', 'Ключ', 'Лес']);
+    w.settlements.set(id, {
+      id, name, kind, population: rng.range(300, 2500), speciesMix: { [sp]: 0.8 },
+      government: (rng.pick(['Совет старейшин', 'Выборное руководство', 'Независимая коммуна', 'Клановое правление']) as Settlement['government']),
+      leader: null, wealth: rng.range(15, 45), danger: rng.range(20, 70), founded: w.year,
+      hidden: rng.chance(0.6), history: [`${w.year}: поселение основано.`],
+    });
+    recordEvent(w, 'Основание', `Основано поселение ${name}`, `В мире появился новый населённый пункт: ${name} (${kind}).`, 4, [], [], []);
+  }
 
   // ── войны
   for (const war of w.wars) {

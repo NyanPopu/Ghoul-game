@@ -281,8 +281,12 @@ export class UI {
     this.on('#back2', 'click', () => this.renderMenu());
     const fs = this.q<HTMLSelectElement>('#fs');
     const anim = this.q<HTMLSelectElement>('#anim');
-    if (fs) fs.addEventListener('change', () => { document.body.style.fontSize = fs.value === 'Крупный' ? '16px' : '14px'; });
-    if (anim) anim.addEventListener('change', () => { document.body.classList.toggle('noanim', anim.value === 'Выключены'); });
+    const savedFs = localStorage.getItem('bl_fs') || 'Обычный';
+    const savedAnim = localStorage.getItem('bl_anim') || 'Включены';
+    if (fs) { fs.value = savedFs; fs.addEventListener('change', () => { localStorage.setItem('bl_fs', fs.value); document.body.style.fontSize = fs.value === 'Крупный' ? '16px' : '14px'; }); }
+    if (anim) { anim.value = savedAnim; anim.addEventListener('change', () => { localStorage.setItem('bl_anim', anim.value); document.body.classList.toggle('noanim', anim.value === 'Выключены'); }); }
+    document.body.style.fontSize = savedFs === 'Крупный' ? '16px' : '14px';
+    document.body.classList.toggle('noanim', savedAnim === 'Выключены');
   }
 
   // ── игровой экран ────────────────────────────────────────────────────────
@@ -338,6 +342,7 @@ export class UI {
       this.showPerson(id);
     });
     this.on('#newlife', 'click', () => this.renderWorldCreate());
+    this.bindKeys();
     const logEl = this.q('.log');
     if (logEl) logEl.scrollTop = logEl.scrollHeight;
     if (this.pending) this.openPending();
@@ -433,11 +438,11 @@ export class UI {
         <div class="logbox"><div class="boxtitle">Летопись жизни</div><div class="log">${log || '<div class="muted">История только начинается…</div>'}</div></div>
         <div class="actions">
           <div class="boxtitle">Действия <span class="ap">Очки: ${this.ap}</span></div>
-          ${this.actionGroups(acts)}
           <div class="yearrow">
             <button class="btn primary big" id="endyear">Завершить год →</button>
             ${this.pending ? '<button class="btn warn" id="open-event">⚠ Событие!</button>' : ''}
           </div>
+          ${this.actionGroups(acts)}
         </div>
       </div>`;
   }
@@ -454,9 +459,9 @@ export class UI {
       .map(([name, ids]) => {
         const list = acts.filter((a) => ids.includes(a.id));
         if (!list.length) return '';
-        return `<div class="agroup"><div class="agroup-title">${name}</div><div class="actiongrid">
+        return `<details class="agroup" open><summary class="agroup-title">${name} <span class="muted">${list.length}</span></summary><div class="actiongrid">
           ${list.map((a) => `<button class="action" data-act="${a.id}" ${this.ap < a.cost ? 'disabled' : ''}><b>${a.label}</b><span>${a.hint}</span><em>${a.cost} очк.</em></button>`).join('')}
-        </div></div>`;
+        </div></details>`;
       })
       .join('');
   }
@@ -850,6 +855,24 @@ export class UI {
       <div class="modal-opts"><button class="btn" id="close-person">Закрыть</button></div>
     </div></div>`;
     this.on('#close-person', 'click', () => { root.innerHTML = ''; });
+  }
+
+  private bindKeys() {
+    if ((this as any)._keysBound) return;
+    (this as any)._keysBound = true;
+    document.addEventListener('keydown', (e) => {
+      if (!this.w) return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Enter') {
+        const btn = this.q<HTMLElement>('#endyear');
+        if (btn && !this.q('.modal')) { e.preventDefault(); this.endYear(); }
+      }
+      if (e.key === 'Escape') {
+        const root = this.q('#modal-root');
+        if (root && root.querySelector('#close-person')) root.innerHTML = '';
+      }
+    });
   }
 
   // ── аватар ───────────────────────────────────────────────────────────────

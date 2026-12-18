@@ -331,3 +331,10 @@ p { margin: 0 0 10px; }
   animation: spin 0.9s linear infinite; margin-bottom: 10px;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+details.agroup { margin-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px; }
+details.agroup summary { list-style: none; cursor: pointer; }
+details.agroup summary::-webkit-details-marker { display: none; }
+details.agroup summary::before { content: '▾ '; color: #6a6f80; }
+details.agroup:not([open]) summary::before { content: '▸ '; }
+details.agroup .actiongrid { margin-top: 8px; }
