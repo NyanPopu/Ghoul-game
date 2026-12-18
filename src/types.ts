@@ -88,6 +88,8 @@ export interface Person {
   orgs: { orgId: number; rank: Rank; joined: number }[];
   education: Education | null;
   job: string | null;
+  careerLevel: number;
+  bank: number;
   employer: number | null; // org id
   location: string;
   alive: boolean;

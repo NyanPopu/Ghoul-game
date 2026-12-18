@@ -108,6 +108,8 @@ export function makePerson(world: World, rng: Rng, opts: {
     orgs: [],
     education: null,
     job: null,
+    careerLevel: 0,
+    bank: 0,
     employer: null,
     location: opts.location || rng.pick(SETTLEMENTS).id,
     alive: true,

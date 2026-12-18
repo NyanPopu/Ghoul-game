@@ -40,7 +40,7 @@ const PERSON_DEFAULTS = {
   stats: { health: 50, happiness: 50, intelligence: 50, charisma: 50, looks: 50, magic: 10, sanity: 70 },
   rep: { public: 0, human: 30, supernatural: 30, political: 0, family: 0, criminal: 0, academic: 0 },
   traits: [], gifts: [], fears: [], desires: [], values: [], temperament: 'Флегматик', ambition: 'жить',
-  orientation: 'hetero', money: 0, orgs: [], ventures: [], education: null, job: null, employer: null,
+  orientation: 'hetero', money: 0, orgs: [], ventures: [], education: null, job: null, careerLevel: 0, bank: 0, employer: null,
   location: 'karasu', memories: [], rels: [], titles: [], artifacts: [], children: [],
 };
 

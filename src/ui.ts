@@ -2,7 +2,7 @@
 import { clamp, fmtMoney, fmtYear, hashStr, roman } from './core';
 import { ERAS, SPECIES_MAP } from './data';
 import { makeFamily, newWorld as buildWorld, randomSpecies, speciesOf } from './model';
-import { achievements, createPlayer, familyOf, goalOf, goalProgress, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
+import { achievements, careerTitle, createPlayer, familyOf, goalOf, goalProgress, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
 import { deleteWorld, listWorlds, loadWorld, saveWorld, worldRng } from './save';
 import { addRel, ageOf, eraOf, getRel, recordEvent, yearTick, prehistory, populationOf } from './sim';
 import { sound } from './audio';
@@ -487,7 +487,7 @@ export class UI {
       ['Учёба и работа', ['study', 'read', 'work', 'enrollAcademy', 'invest', 'business']],
       ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'arrangeMarriage', 'parent', 'educateChild', 'giveArtifact', 'help']],
       ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden', 'runForLeader', 'reform']],
-      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony', 'readSpellbook', 'tradeRoute', 'startCase', 'investigateCase']],
+      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony', 'readSpellbook', 'tradeRoute', 'startCase', 'investigateCase', 'bankDeposit', 'bankWithdraw']],
       ['Тело и дух', ['sport', 'rest', 'magic', 'travel']],
     ];
     return groups
@@ -730,7 +730,8 @@ export class UI {
         <p class="hint">Межзвёздная торговля, магические технологии и новые формы жизни — часть этого мира.</p>` : ''}
       <div class="boxtitle" style="margin-top:14px">Ты</div>
       <div class="kv"><span>Локация</span><b>${esc(w.settlements.get(p.location)?.name || p.location)}</b></div>
-      <div class="kv"><span>Работа</span><b>${p.job || '—'}</b></div>
+      <div class="kv"><span>Работа</span><b>${p.job ? `${careerTitle(p)}` : '—'}</b></div>
+      <div class="kv"><span>Вклад в банке</span><b>${fmtMoney(p.bank)}</b></div>
       <div class="kv"><span>Образование</span><b>${p.education ? (p.education.graduated ? `${p.education.stage} (окончено)` : p.education.stage) : '—'}</b></div>
     </div>`;
   }

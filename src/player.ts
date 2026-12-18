@@ -106,6 +106,15 @@ const AMBITION_GOAL: Record<string, string> = {
   'изменить мир': 'reform', 'стать бессмертным': 'immortal', 'уничтожить порядок': 'chaos',
 };
 
+export function careerTitle(p: Person): string {
+  const lvl = p.careerLevel;
+  const base = p.job || 'работник';
+  if (lvl <= 0) return base;
+  const prefix = ['', 'младший ', 'старший ', 'ведущий ', 'главный ', ' '] [lvl] || '';
+  if (lvl >= 4) return `директор (${base})`;
+  return `${prefix}${base}`;
+}
+
 export function goalOf(p: Person): Goal {
   return GOALS.find((g) => g.id === AMBITION_GOAL[p.ambition]) || GOALS[7];
 }
@@ -672,6 +681,26 @@ export const ACTIONS: Action[] = [
     },
   },
   {
+    id: 'bankDeposit', label: 'Положить в банк', hint: '5% годовых', minAge: 18, cost: 1,
+    run: (w, rng, p) => {
+      const amount = Math.round(p.money / 2);
+      if (amount < 1000) return { lines: ['Нужно больше свободных денег.'] };
+      p.money -= amount;
+      p.bank += amount;
+      return { lines: [`В банке теперь ${p.bank} ₽ (5% годовых).`] };
+    },
+  },
+  {
+    id: 'bankWithdraw', label: 'Снять с вклада', hint: 'Вернуть деньги', minAge: 18, cost: 1,
+    run: (w, rng, p) => {
+      if (p.bank <= 0) return { lines: ['Вклад пуст.'] };
+      p.money += p.bank;
+      const amount = p.bank;
+      p.bank = 0;
+      return { lines: [`Снято ${amount} ₽.`] };
+    },
+  },
+  {
     id: 'buyEstate', label: 'Купить поместье', hint: 'Родовое имущество', minAge: 25, cost: 2,
     run: (w, rng, p) => {
       const fam = familyOf(w, p);
@@ -1138,7 +1167,20 @@ export function playerYear(w: World, rng: Rng): { lines: string[]; event: GameEv
   p.stats.magic = clamp(p.stats.magic + (sp.magic > 0.5 ? rng.range(0, 2) : 0), 1, 100);
   p.stats.happiness = clamp(p.stats.happiness + rng.range(-1, 1), 0, 100);
   p.stats.sanity = clamp(p.stats.sanity + rng.range(-1, 1), 0, 100);
-  if (p.job) p.money += rng.range(1500, 6000) + p.stats.intelligence * 10;
+  if (p.job) {
+    p.money += Math.round((rng.range(1500, 6000) + p.stats.intelligence * 10) * (1 + p.careerLevel * 0.45));
+    if (p.careerLevel < 5 && rng.chance(0.1 + p.stats.intelligence / 900 + p.stats.charisma / 1200)) {
+      p.careerLevel++;
+      p.stats.happiness = clamp(p.stats.happiness + 4, 0, 100);
+      p.rep.public = clamp(p.rep.public + 2, 0, 100);
+      lines.push(`Повышение: теперь ты ${careerTitle(p)}.`);
+    }
+  }
+  if (p.bank > 0) {
+    const profit = Math.round(p.bank * 0.05);
+    p.bank += profit;
+    if (profit > 100) lines.push(`Банк принёс ${profit} ₽ процентов.`);
+  }
   if (p.money < 0) p.stats.happiness = clamp(p.stats.happiness - 3, 0, 100);
 
   // взросление детей
