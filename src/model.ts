@@ -1,7 +1,7 @@
 // ─── Фабрики сущностей и генетика ─────────────────────────────────────────
 import { Rng, clamp, mulberry32 } from './core';
 import {
-  AMBITIONS, ARTIFACTS, CULTURES, DESIRES, FEARS, NAMES, ORG_TEMPLATES, SECRETS, SETTLEMENTS, SPECIES,
+  AMBITIONS, ARTIFACTS, CULTURES, DESIRES, FEARS, GIFTS, NAMES, ORG_TEMPLATES, SECRETS, SETTLEMENTS, SPECIES,
   SPECIES_MAP, TEMPERAMENTS, TRAITS, VALUES, MOTTOES, ESTATES, TITLES,
 } from './data';
 import type { Artifact, Family, Gender, Org, Person, Settlement, SpeciesId, Stats, World } from './types';
@@ -90,6 +90,7 @@ export function makePerson(world: World, rng: Rng, opts: {
     children: [],
     familyId: opts.familyId ?? null,
     traits,
+    gifts: rng.chance(0.12) ? [rng.pick(GIFTS).name] : [],
     temperament,
     fears,
     desires,

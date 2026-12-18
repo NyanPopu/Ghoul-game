@@ -353,3 +353,9 @@ details.agroup .actiongrid { margin-top: 8px; }
 
 .btn.small { padding: 4px 10px; font-size: 11px; border-radius: 7px; }
 .speech { font-style: italic; color: #d8d4e8; background: var(--bg2); border-left: 2px solid var(--violet); padding: 10px 14px; border-radius: 0 8px 8px 0; }
+
+.tag.gift { border-color: #6a4a1a; color: #f0c878; background: #1a1408; }
+
+.worldnews { border-top: 1px solid rgba(255,255,255,0.06); padding-top: 6px; }
+.newsrow { font-size: 11px; color: var(--muted); padding: 3px 0; border-bottom: 1px dashed rgba(255,255,255,0.04); }
+.newsrow span { color: var(--gold); margin-right: 8px; font-size: 10px; }

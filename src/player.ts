@@ -595,6 +595,33 @@ export const ACTIONS: Action[] = [
     },
   },
   {
+    id: 'readSpellbook', label: 'Изучить книгу заклинаний', hint: 'Знание из реликвии', minAge: 14, cost: 2,
+    run: (w, rng, p) => {
+      const book = p.artifacts.map((id) => w.artifacts.get(id)).find((a) => a && a.kind === 'Книга');
+      if (!book) return { lines: ['Среди артефактов нет книг заклинаний.'] };
+      p.stats.intelligence = clamp(p.stats.intelligence + rng.range(3, 8), 1, 100);
+      p.stats.magic = clamp(p.stats.magic + rng.range(4, 12), 1, 100);
+      p.stats.sanity = clamp(p.stats.sanity - rng.range(1, 6), 0, 100);
+      book.history.push({ year: w.year, owner: p.id, note: `Изучена ${p.name} ${p.surname}.` });
+      const learned = rng.pick(['Щит рассвета', 'Шёпот теней', 'Кровавый узор', 'Зов дождя', 'Печать молчания', 'Нить судьбы']);
+      recordEvent(w, 'Магия', `${p.name} изучил(а) «${learned}»`, `Из книги «${book.name}» извлечено заклинание.`, 5, [p.id], [], []);
+      return { lines: [`Из «${book.name}» изучено заклинание «${learned}».`] };
+    },
+  },
+  {
+    id: 'tradeRoute', label: 'Открыть торговый маршрут', hint: 'Космическая торговля', minAge: 25, cost: 2,
+    run: (w, rng, p) => {
+      if (w.eraIndex < 6) return { lines: ['Межзвёздной торговли ещё нет.'] };
+      if (p.money < 50000) return { lines: ['Нужно 50 000 ₽.'] };
+      if (p.ventures.some((v) => v.includes('маршрут'))) return { lines: ['Маршрут уже открыт.'] };
+      p.money -= 50000;
+      p.ventures.push('межзвёздный маршрут');
+      p.rep.political = clamp(p.rep.political + 6, 0, 100);
+      recordEvent(w, 'Космос', `${p.name} открыл(а) торговый маршрут`, `Маршрут между колониями принадлежит роду ${p.surname}.`, 5, [p.id], [], []);
+      return { lines: ['Межзвёздный маршрут открыт: он будет приносить доход каждый год.'] };
+    },
+  },
+  {
     id: 'buyEstate', label: 'Купить поместье', hint: 'Родовое имущество', minAge: 25, cost: 2,
     run: (w, rng, p) => {
       const fam = familyOf(w, p);
@@ -810,6 +837,17 @@ export function dynamicEvent(w: World, rng: Rng, p: Person): GameEvent | null {
       ],
     };
   }
+  if (p.education && !p.education.graduated && w.year >= p.education.endYear - 1 && rng.chance(0.5)) {
+    return {
+      title: 'Экзамены',
+      text: `Завершается обучение (${p.education.stage}). Впереди экзамены.`,
+      options: [
+        { label: 'Готовиться всерьёз', effect: 'int+6,mood-4', result: 'Экзамены сданы блестяще.' },
+        { label: 'Списать', effect: 'cheat', result: 'Рискнул(а) — и не попался(ась).' },
+        { label: 'Забить на учёбу', effect: 'mood+5,int-3', result: 'Экзамены провалены, зато весело.' },
+      ],
+    };
+  }
   const war = w.wars.find((x) => x.end == null);
   if (war && age >= 18 && age <= 55 && rng.chance(0.22)) {
     return {
@@ -929,6 +967,15 @@ export function yearlyEvent(w: World, rng: Rng, p: Person): GameEvent | null {
 export function resolveEvent(w: World, rng: Rng, p: Person, ev: GameEvent, idx: number): string[] {
   const opt = ev.options[idx];
   if (!opt) return [];
+  if (opt.effect === 'cheat') {
+    if (rng.chance(0.3)) {
+      p.rep.criminal = clamp(p.rep.criminal + 8, 0, 100);
+      p.rep.academic = clamp(p.rep.academic - 10, 0, 100);
+      return ['Тебя поймали на списывании. Репутация пострадала.'];
+    }
+    p.rep.academic = clamp(p.rep.academic + 4, 0, 100);
+    return ['Списал(а) и не поймали. Экзамен сдан.'];
+  }
   if (opt.effect === 'war') {
     if (rng.chance(0.28)) {
       p.stats.health = 0;
@@ -978,6 +1025,16 @@ export function playerYear(w: World, rng: Rng): { lines: string[]; event: GameEv
     }
   }
 
+  // редкие дары действуют всю жизнь
+  for (const g of p.gifts) {
+    if (g === 'Прорицание') p.stats.magic = clamp(p.stats.magic + rng.range(0, 2), 1, 100);
+    else if (g === 'Регенерация') p.stats.health = clamp(p.stats.health + rng.range(0, 2), 1, 100);
+    else if (g === 'Красноречие') p.stats.charisma = clamp(p.stats.charisma + rng.range(0, 1), 1, 100);
+    else if (g === 'Ясный ум') p.stats.intelligence = clamp(p.stats.intelligence + rng.range(0, 2), 1, 100);
+    else if (g === 'Обаяние') p.stats.looks = clamp(p.stats.looks + rng.range(0, 1), 1, 100);
+    else if (g === 'Стойкость') p.stats.sanity = clamp(p.stats.sanity + rng.range(0, 2), 0, 100);
+  }
+
   // расходы на жизнь
   const famNow = familyOf(w, p);
   const upkeep = 1200 + p.children.filter((id) => w.people.get(id)?.alive).length * 250 + (famNow?.estates.length || 0) * 600;
@@ -990,7 +1047,7 @@ export function playerYear(w: World, rng: Rng): { lines: string[]; event: GameEv
 
   // доход с предприятий
   for (const v of p.ventures) {
-    const inc = rng.range(2500, 9000);
+    const inc = v.includes('маршрут') ? rng.range(7000, 20000) : rng.range(2500, 9000);
     p.money += inc;
     if (rng.chance(0.3)) lines.push(`${v}: +${inc} ₽ за год.`);
   }
@@ -1084,7 +1141,7 @@ export function playerYear(w: World, rng: Rng): { lines: string[]; event: GameEv
   }
 
   // смерть
-  const lifespan = sp.lifespan[0] + (sp.lifespan[1] - sp.lifespan[0]) * 0.55 + (p.stats.health - 60) * 0.8;
+  const lifespan = (sp.lifespan[0] + (sp.lifespan[1] - sp.lifespan[0]) * 0.55 + (p.stats.health - 60) * 0.8) * (p.gifts.includes('Долголетие') ? 1.25 : 1);
   if (age > lifespan || p.stats.health <= 1) {
     killPerson(w, p, age > lifespan ? 'старость' : 'болезнь', 9);
     w.playerDead = true;

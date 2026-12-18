@@ -367,9 +367,11 @@ export function findMate(w: World, rng: Rng, p: Person, pool?: Person[]): Person
 
 export function makeChild(w: World, rng: Rng, mother: Person, father?: Person | null): Person | null {
   const fSpecies = father?.species;
-  const { species, hybrid } = fSpecies
+  let { species, hybrid } = fSpecies
     ? inheritSpecies(rng, mother.species, fSpecies)
     : { species: mother.species, hybrid: null };
+  // в космическую эпоху рождаются синты
+  if (w.eraIndex >= 6 && rng.chance(0.06)) { species = 'synth'; hybrid = null; }
   const stats = father ? inheritStats(rng, mother.stats, father.stats, species) : inheritStats(rng, mother.stats, mother.stats, species);
   const gender = rng.chance(0.5) ? 'm' : 'f';
   const child = makePerson(w, rng, {
@@ -377,6 +379,9 @@ export function makeChild(w: World, rng: Rng, mother: Person, father?: Person | 
     father: father?.id ?? null, surname: mother.surname, stats, location: mother.location,
   });
   child.hybridOf = hybrid;
+  // редкие генетические дары
+  const parentGifts = [...(w.people.get(mother.id)?.gifts || []), ...(father ? father.gifts : [])];
+  if (parentGifts.length && rng.chance(0.35)) child.gifts.push(rng.pick(parentGifts));
   mother.children.push(child.id);
   if (father) father.children.push(child.id);
   mother.lastBirth = w.year;

@@ -5,6 +5,7 @@ import { makeFamily, newWorld as buildWorld, randomSpecies, speciesOf } from './
 import { achievements, createPlayer, familyOf, goalOf, goalProgress, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
 import { deleteWorld, listWorlds, loadWorld, saveWorld, worldRng } from './save';
 import { addRel, ageOf, eraOf, getRel, recordEvent, yearTick, prehistory, populationOf } from './sim';
+import { sound } from './audio';
 import type { Gender, Person, SpeciesId, World } from './types';
 
 type Rng = ReturnType<typeof worldRng>;
@@ -27,6 +28,11 @@ export class UI {
 
   constructor(root: HTMLElement) {
     this.root = root;
+    document.addEventListener('pointerdown', () => sound.unlock(), { once: true });
+    this.root.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t && t.closest && t.closest('button')) sound.play('click');
+    });
     this.renderMenu();
   }
 
@@ -313,6 +319,7 @@ export class UI {
             <span class="pill money">${fmtMoney(p.money)}</span>
           </div>
           <div class="topbtns">
+            <button class="btn ghost" id="mute" title="Звук">${sound.enabled ? '🔊' : '🔇'}</button>
             <button class="btn ghost" id="save">Сохранить</button>
             <button class="btn ghost" id="tomenu">Меню</button>
           </div>
@@ -328,6 +335,7 @@ export class UI {
       <div class="modal-root" id="modal-root"></div>`);
     this.on('[data-tab]', 'click', (e) => { this.tab = (e.currentTarget as HTMLElement).dataset.tab!; this.renderGame(); });
     this.on('#save', 'click', () => { saveWorld(w); this.toast('Мир сохранён'); });
+    this.on('#mute', 'click', () => { sound.toggle(); this.renderGame(); });
     this.on('#tomenu', 'click', () => { saveWorld(w); this.renderMenu(); });
     this.on('[data-act]', 'click', (e) => this.doAction((e.currentTarget as HTMLElement).dataset.act!));
     this.on('#endyear', 'click', () => this.endYear());
@@ -391,7 +399,8 @@ export class UI {
       </div>
       <div class="traits">
         <div class="boxtitle">Характер</div>
-        <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+        <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}${p.gifts.map((g) => `<span class="tag gift">✦ ${esc(g)}</span>`).join('')}</div>
+        ${p.gifts.length ? `<div class="tags">${p.gifts.map((g) => `<span class="tag gift">✦ ${esc(g)}</span>`).join('')}</div>` : ''}
         <div class="tags">${p.values.map((t) => `<span class="tag alt">${esc(t)}</span>`).join('')}</div>
         <div class="mini">Боится: ${p.fears.map(esc).join(', ')}</div>
         <div class="mini">Хочет: ${p.desires.map(esc).join(', ')}</div>
@@ -440,7 +449,10 @@ export class UI {
     }).join('');
     return `
       <div class="life">
-        <div class="logbox"><div class="boxtitle">Летопись жизни</div><div class="log">${log || '<div class="muted">История только начинается…</div>'}</div></div>
+        <div class="logbox"><div class="boxtitle">Летопись жизни</div><div class="log">${log || '<div class="muted">История только начинается…</div>'}</div>
+          <div class="boxtitle" style="margin-top:12px">В мире</div>
+          <div class="worldnews">${w.history.slice(-3).reverse().map((e) => `<div class="newsrow"><span>${fmtYear(e.year)}</span>${esc(e.title)}</div>`).join('') || '<div class="mini">Мир пока тих.</div>'}</div>
+        </div>
         <div class="actions">
           <div class="boxtitle">Действия <span class="ap">Очки: ${this.ap}</span></div>
           <div class="yearrow">
@@ -457,7 +469,7 @@ export class UI {
       ['Учёба и работа', ['study', 'read', 'work', 'enrollAcademy', 'invest', 'business']],
       ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'arrangeMarriage', 'parent', 'educateChild', 'giveArtifact', 'help']],
       ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden', 'runForLeader', 'reform']],
-      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony']],
+      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony', 'readSpellbook', 'tradeRoute']],
       ['Тело и дух', ['sport', 'rest', 'magic', 'travel']],
     ];
     return groups
@@ -818,6 +830,7 @@ export class UI {
     const w = this.w!;
     const p = player(w);
     if (!p) return;
+    sound.play('year');
     // мир живёт
     yearTick(w, this.rng!);
     // игрок
@@ -835,6 +848,7 @@ export class UI {
     const ev = this.pending;
     const root = this.q('#modal-root');
     if (!root) return;
+    sound.play('event');
     root.innerHTML = `<div class="modal"><div class="modalcard">
       <div class="modal-kicker">Событие · ${fmtYear(this.w!.year)}</div>
       <h2>${esc(ev.title)}</h2>
@@ -872,6 +886,7 @@ export class UI {
     const goalDone = !!w.flags[`goal_${p.id}`];
     recordEvent(w, 'Смерть', `Смерть игрока: ${p.name}`, `${p.name} ${p.surname} умер(ла) в ${age} лет. ${ending.title}.`, 8, [p.id], p.familyId != null ? [p.familyId] : [], []);
     saveWorld(w);
+    sound.play('death');
     root.innerHTML = `<div class="modal"><div class="modalcard death">
       <div class="modal-kicker">Конец жизни · ${fmtYear(w.year)}</div>
       <h2>${esc(p.name)} ${esc(p.surname)}</h2>
@@ -947,7 +962,7 @@ export class UI {
         <div class="muted">${sp.name} · ${p.gender === 'm' ? 'муж.' : 'жен.'} · ${p.alive ? `${ageOf(w, p)} лет` : `умер(ла) в ${p.died}`}</div>
         ${p.hybridOf ? `<div class="muted">Гибрид: ${SPECIES_MAP[p.hybridOf[0]].name} × ${SPECIES_MAP[p.hybridOf[1]].name}</div>` : ''}</div>
       </div>
-      <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+      <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}${p.gifts.map((g) => `<span class="tag gift">✦ ${esc(g)}</span>`).join('')}</div>
       <div class="mini">${p.temperament} · ценности: ${p.values.map(esc).join(', ')}</div>
       <div class="mini">Боится: ${p.fears.map(esc).join(', ')} · хочет: ${p.desires.map(esc).join(', ')}</div>
       <div class="mini">Амбиция: ${esc(p.ambition)}</div>

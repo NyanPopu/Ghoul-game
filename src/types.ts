@@ -1,6 +1,6 @@
 // ─── Типы мира ────────────────────────────────────────────────────────────
 export type Gender = 'm' | 'f';
-export type SpeciesId = 'human' | 'vampire' | 'werewolf' | 'witch' | 'banshee' | 'fae' | 'demon' | 'hybrid';
+export type SpeciesId = 'human' | 'vampire' | 'werewolf' | 'witch' | 'banshee' | 'fae' | 'demon' | 'hybrid' | 'synth';
 export type Orientation = 'hetero' | 'homo' | 'bi';
 export type Rank = 0 | 1 | 2 | 3 | 4 | 5;
 
@@ -73,6 +73,7 @@ export interface Person {
   children: number[];
   familyId: number | null;
   traits: string[];
+  gifts: string[];
   temperament: string;
   fears: string[];
   desires: string[];
