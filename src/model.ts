@@ -236,6 +236,7 @@ export function newWorld(seed: number, name: string): World {
     nextId: 1,
     log: [],
     flags: {},
+    wills: {},
     colony: 0,
     playerDead: false,
     ending: null,

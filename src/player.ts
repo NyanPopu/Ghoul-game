@@ -701,6 +701,18 @@ export const ACTIONS: Action[] = [
     },
   },
   {
+    id: 'writeWill', label: 'Написать завещание', hint: 'Выбрать наследника', minAge: 40, cost: 1,
+    run: (w, rng, p) => {
+      const heirs = p.children.map((id) => w.people.get(id)).filter((c): c is Person => !!c && c.alive);
+      if (!heirs.length) return { lines: ['Наследников нет.'] };
+      const heir = heirs.sort((a, b) => (getRel(p, b.id)?.sympathy ?? 0) - (getRel(p, a.id)?.sympathy ?? 0))[0];
+      w.wills[String(p.id)] = heir.id;
+      p.stats.sanity = clamp(p.stats.sanity + 3, 0, 100);
+      recordEvent(w, 'Наследство', `${p.name} составил(а) завещание`, `Наследник — ${heir.name} ${heir.surname}.`, 4, [p.id, heir.id], p.familyId != null ? [p.familyId] : [], []);
+      return { lines: [`Завещание составлено: наследник — ${heir.name} ${heir.surname}.`] };
+    },
+  },
+  {
     id: 'buyEstate', label: 'Купить поместье', hint: 'Родовое имущество', minAge: 25, cost: 2,
     run: (w, rng, p) => {
       const fam = familyOf(w, p);

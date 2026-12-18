@@ -243,6 +243,7 @@ export interface World {
   nextId: number;
   log: string[];
   flags: Record<string, boolean>;
+  wills: Record<string, number>;
   colony: number;
   playerDead: boolean;
   ending: string | null;

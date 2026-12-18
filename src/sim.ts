@@ -103,10 +103,12 @@ export function inherit(w: World, p: Person): void {
     p.artifacts = [];
     return;
   }
+  const willId = w.wills[String(p.id)];
+  const chosen = willId ? heirs.find((h) => h.id === willId) : null;
   const share = Math.round(p.money / heirs.length);
   heirs.forEach((h, i) => {
     h.money += share;
-    if (i === 0) {
+    if (i === 0 || (chosen && h.id === chosen.id)) {
       h.artifacts.push(...p.artifacts);
       for (const aid of p.artifacts) {
         const a = w.artifacts.get(aid);
@@ -115,6 +117,7 @@ export function inherit(w: World, p: Person): void {
       h.titles.push(...p.titles.filter((t) => !h.titles.includes(t)));
       h.ventures.push(...p.ventures);
       p.ventures = [];
+      if (chosen && h.id === chosen.id) recordEvent(w, 'Наследство', `Исполнено завещание ${p.name}`, `${h.name} ${h.surname} получил(а) наследство по завещанию.`, 4, [h.id], h.familyId != null ? [h.familyId] : [], []);
     }
   });
   // споры о наследстве
