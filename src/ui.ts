@@ -25,6 +25,7 @@ export class UI {
   private ap = 2;
   private eraFilter = '';
   private famFilter = '';
+  private meFilter = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -341,6 +342,8 @@ export class UI {
     this.on('#endyear', 'click', () => this.endYear());
     const ef = this.q<HTMLSelectElement>('#erafilter');
     if (ef) ef.addEventListener('change', () => { this.eraFilter = ef.value; this.renderGame(); });
+    const mf = this.q<HTMLInputElement>('#mefilter');
+    if (mf) mf.addEventListener('change', () => { this.meFilter = mf.checked; this.renderGame(); });
     const ff = this.q<HTMLSelectElement>('#famfilter');
     if (ff) ff.addEventListener('change', () => { this.famFilter = ff.value; this.renderGame(); });
     this.on('#open-event', 'click', () => this.openPending());
@@ -540,7 +543,9 @@ export class UI {
     const w = this.w!;
     const anc = [p.mother, p.father].filter((x): x is number => x != null).map((id) => w.people.get(id)).filter((x): x is Person => !!x);
     const kids = p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x);
-    const self = `<div class="treenode ${p.alive ? '' : 'dead'}" data-person="${p.id}">${this.avatarHtml(p, 34)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`}</span></div></div>`;
+    const spouse = p.rels.find((r) => r.type === 'spouse');
+    const sp = spouse ? w.people.get(spouse.with) : null;
+    const self = `<div class="treenode ${p.alive ? '' : 'dead'}" data-person="${p.id}">${this.avatarHtml(p, 34)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`}</span>${sp ? `<span class="spouse">⚭ ${esc(sp.name)} ${esc(sp.surname)}</span>` : ''}</div></div>`;
     return `<div class="treebranch">
       ${anc.length ? `<div class="treeanc">${anc.map((a) => this.treeHtml(a, depth + 1, seen)).join('')}</div>` : ''}
       ${self}
@@ -660,6 +665,7 @@ export class UI {
     const w = this.w!;
     let filtered = this.eraFilter ? w.history.filter((e) => e.era === this.eraFilter) : w.history;
     if (this.famFilter) filtered = filtered.filter((e) => e.families.includes(parseInt(this.famFilter, 10)));
+    if (this.meFilter) filtered = filtered.filter((e) => e.people.includes(w.playerId!));
     const events = filtered.slice().reverse().slice(0, 160);
     return `<div class="twocol">
       <div class="card"><div class="boxtitle">Летопись мира <span class="muted">(${w.history.length} записей)</span></div>
@@ -667,6 +673,9 @@ export class UI {
           <option value="">Все эпохи</option>
           ${ERAS.map((e) => `<option ${this.eraFilter === e.name ? 'selected' : ''}>${e.name}</option>`).join('')}
         </select>
+        <label class="field" style="margin:0;flex-direction:row;align-items:center;gap:6px">
+          <input type="checkbox" id="mefilter" ${this.meFilter ? 'checked' : ''} /> только обо мне
+        </label>
         <select id="famfilter" class="field" style="margin:0">
           <option value="">Все рода</option>
           ${[...w.families.values()].sort((a, b) => b.influence - a.influence).slice(0, 20).map((f) => `<option value="${f.id}" ${this.famFilter === String(f.id) ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
@@ -921,10 +930,16 @@ export class UI {
       <div class="achgrid">${achievements(w, p).filter((a) => a.done).map((a) => `<div class="ach done"><b>${esc(a.title)}</b><span>${esc(a.desc)}</span></div>`).join('') || '<div class="mini">Пока ни одного.</div>'}</div>
       <div class="modal-opts">
         ${heirs.length ? '<button class="btn primary big" data-heir>Продолжить как наследника</button>' : ''}
-        <button class="btn" id="newlife">Новая жизнь</button>
+        <button class="btn" id="newlife-same">Новая жизнь в этом мире</button>
+        <button class="btn ghost" id="newlife">Совсем новый мир</button>
       </div>
     </div></div>`;
     this.on('#newlife', 'click', () => { root.innerHTML = ''; this.renderMenu(); });
+    this.on('#newlife-same', 'click', () => {
+      root.innerHTML = '';
+      this.rng = worldRng(w);
+      this.renderCharacterCreate(w);
+    });
     this.on('[data-heir]', 'click', () => {
       const heir = this.continueHeir();
       root.innerHTML = '';

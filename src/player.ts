@@ -21,6 +21,10 @@ export function createPlayer(w: World, rng: Rng, o: PlayerOpts): Person {
     gender: o.gender, born: w.year - 6, species: o.species, location: o.settlement, surname: o.surname,
   });
   p.name = o.name;
+  if (w.playerId != null) {
+    const old = w.people.get(w.playerId);
+    if (old) old.isPlayer = false;
+  }
   p.isPlayer = true;
   p.money = originMoney;
   p.rep.human = clamp(originRep + rng.range(-5, 10), 0, 100);

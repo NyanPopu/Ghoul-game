@@ -366,3 +366,5 @@ details.agroup .actiongrid { margin-top: 8px; }
 .clues { display: flex; flex-direction: column; gap: 3px; }
 .clue { font-size: 11px; color: #6a6f80; }
 .clue.found { color: #8ae0b0; }
+
+.spouse { color: #d8a24a; font-size: 10px; }
