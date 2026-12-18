@@ -449,7 +449,8 @@ export class UI {
     }).join('');
     return `
       <div class="life">
-        <div class="logbox"><div class="boxtitle">Летопись жизни</div><div class="log">${log || '<div class="muted">История только начинается…</div>'}</div>
+        <div class="logbox">${this.caseHtml()}
+          <div class="boxtitle">Летопись жизни</div><div class="log">${log || '<div class="muted">История только начинается…</div>'}</div>
           <div class="boxtitle" style="margin-top:12px">В мире</div>
           <div class="worldnews">${w.history.slice(-3).reverse().map((e) => `<div class="newsrow"><span>${fmtYear(e.year)}</span>${esc(e.title)}</div>`).join('') || '<div class="mini">Мир пока тих.</div>'}</div>
         </div>
@@ -464,12 +465,26 @@ export class UI {
       </div>`;
   }
 
+  private caseHtml() {
+    const w = this.w!;
+    const c = w.cases.find((x) => !x.solved);
+    if (!c) return '';
+    const solvedCount = w.cases.filter((x) => x.solved).length;
+    return `<div class="casebox">
+      <div class="boxtitle">Открытое дело <span class="muted">раскрыто: ${solvedCount}</span></div>
+      <b>${esc(c.title)}</b>
+      <span>${esc(c.desc)}</span>
+      <div class="clues">${c.clues.map((cl, i) => `<div class="clue ${i < c.found ? 'found' : ''}">${i < c.found ? '✓' : '•'} ${i < c.found ? esc(cl) : 'улика не найдена'}</div>`).join('')}</div>
+      <div class="mini">Награда: ${c.reward} ₽ · заведено в ${fmtYear(c.year)}</div>
+    </div>`;
+  }
+
   private actionGroups(acts: typeof ACTIONS) {
     const groups: [string, string[]][] = [
       ['Учёба и работа', ['study', 'read', 'work', 'enrollAcademy', 'invest', 'business']],
       ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'arrangeMarriage', 'parent', 'educateChild', 'giveArtifact', 'help']],
       ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden', 'runForLeader', 'reform']],
-      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony', 'readSpellbook', 'tradeRoute']],
+      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony', 'readSpellbook', 'tradeRoute', 'startCase', 'investigateCase']],
       ['Тело и дух', ['sport', 'rest', 'magic', 'travel']],
     ];
     return groups

@@ -8,7 +8,7 @@ const PREFIX = 'bitghoul_world_';
 interface WorldDTO {
   id: string; name: string; seed: number; year: number; tech: number; eraIndex: number;
   people: any[]; families: any[]; orgs: any[]; settlements: any[]; artifacts: any[];
-  wars: any[]; history: any[]; legends: any[]; playerId: number | null; nextId: number;
+  wars: any[]; cases: any[]; history: any[]; legends: any[]; playerId: number | null; nextId: number;
   log: string[]; flags: Record<string, boolean>; colony: number; playerDead: boolean;
   ending: string | null; lastHeir: number | null; stats: any; savedAt: number;
 }
@@ -18,7 +18,7 @@ export function serialize(w: World): string {
     id: w.id, name: w.name, seed: w.seed, year: w.year, tech: w.tech, eraIndex: w.eraIndex,
     people: [...w.people.values()].map(compactPerson), families: [...w.families.values()], orgs: [...w.orgs.values()],
     settlements: [...w.settlements.values()], artifacts: [...w.artifacts.values()],
-    wars: w.wars, history: w.history, legends: w.legends, playerId: w.playerId, nextId: w.nextId,
+    wars: w.wars, cases: w.cases, history: w.history, legends: w.legends, playerId: w.playerId, nextId: w.nextId,
     log: w.log.slice(-600), flags: w.flags, colony: w.colony, playerDead: w.playerDead,
     ending: w.ending, lastHeir: w.lastHeir, stats: w.stats, savedAt: Date.now(),
   };
@@ -53,7 +53,7 @@ export function deserialize(json: string): World {
     orgs: new Map(d.orgs.map((o: any) => [o.id, o])),
     settlements: new Map(d.settlements.map((s: any) => [s.id, s])),
     artifacts: new Map(d.artifacts.map((a: any) => [a.id, a])),
-    wars: d.wars, history: d.history, legends: d.legends, playerId: d.playerId, nextId: d.nextId,
+    wars: d.wars, cases: d.cases || [], history: d.history, legends: d.legends, playerId: d.playerId, nextId: d.nextId,
     log: d.log, flags: d.flags, colony: d.colony, playerDead: d.playerDead, ending: d.ending,
     lastHeir: d.lastHeir, stats: d.stats,
   };

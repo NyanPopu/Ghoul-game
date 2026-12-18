@@ -359,3 +359,10 @@ details.agroup .actiongrid { margin-top: 8px; }
 .worldnews { border-top: 1px solid rgba(255,255,255,0.06); padding-top: 6px; }
 .newsrow { font-size: 11px; color: var(--muted); padding: 3px 0; border-bottom: 1px dashed rgba(255,255,255,0.04); }
 .newsrow span { color: var(--gold); margin-right: 8px; font-size: 10px; }
+
+.casebox { background: linear-gradient(135deg, #141a26, #12141d); border: 1px solid #2a3a5a; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.casebox b { display: block; font-size: 14px; color: #a8c8f0; }
+.casebox > span { display: block; font-size: 11px; color: var(--muted); margin: 2px 0 8px; }
+.clues { display: flex; flex-direction: column; gap: 3px; }
+.clue { font-size: 11px; color: #6a6f80; }
+.clue.found { color: #8ae0b0; }

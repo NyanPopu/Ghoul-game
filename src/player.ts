@@ -1,6 +1,6 @@
 // ─── Игрок: жизнь, решения, события, наследие ──────────────────────────────
 import { clamp, Rng } from './core';
-import { CLUBS, ENDINGS, ERAS, INSTITUTIONS, JOBS, MAJORS, PLAYER_EVENTS, PLAYER_EVENTS_EXTRA, TRAITS } from './data';
+import { CASES, CLUBS, ENDINGS, ERAS, INSTITUTIONS, JOBS, MAJORS, PLAYER_EVENTS, PLAYER_EVENTS_EXTRA, TRAITS } from './data';
 import { makePerson, randomSpecies, speciesOf } from './model';
 import { addRel, ageOf, alivePeople, eraOf, findMate, getRel, inherit, killPerson, makeChild, recordEvent, relScore } from './sim';
 import type { Gender, Person, SpeciesId, World } from './types';
@@ -619,6 +619,52 @@ export const ACTIONS: Action[] = [
       p.rep.political = clamp(p.rep.political + 6, 0, 100);
       recordEvent(w, 'Космос', `${p.name} открыл(а) торговый маршрут`, `Маршрут между колониями принадлежит роду ${p.surname}.`, 5, [p.id], [], []);
       return { lines: ['Межзвёздный маршрут открыт: он будет приносить доход каждый год.'] };
+    },
+  },
+  {
+    id: 'startCase', label: 'Взяться за расследование', hint: 'Новое дело', minAge: 16, cost: 1,
+    run: (w, rng, p) => {
+      const active = w.cases.find((c) => !c.solved);
+      if (active) return { lines: [`У тебя уже есть открытое дело: «${active.title}».`] };
+      const t = rng.pick(CASES);
+      const c = { id: w.nextId++, title: t.title, desc: t.desc, clues: t.clues, found: 0, solved: false, reward: rng.range(3000, 12000), year: w.year };
+      w.cases.push(c);
+      p.stats.happiness = clamp(p.stats.happiness + 2, 0, 100);
+      return { lines: [`Новое дело: «${c.title}». ${c.desc}`] };
+    },
+  },
+  {
+    id: 'investigateCase', label: 'Искать улики', hint: 'Продолжить дело', minAge: 16, cost: 1,
+    run: (w, rng, p) => {
+      const c = w.cases.find((x) => !x.solved);
+      if (!c) return { lines: ['Открытых дел нет.'] };
+      const clue = c.clues[c.found] || 'Стоп. Дело раскрыто.';
+      c.found++;
+      let extra = '';
+      if (rng.chance(0.18)) {
+        p.stats.health = clamp(p.stats.health - rng.range(4, 12), 1, 100);
+        extra = ' Пришлось драться.';
+      }
+      if (c.found >= c.clues.length) {
+        c.solved = true;
+        p.money += c.reward;
+        p.rep.public = clamp(p.rep.public + 6, 0, 100);
+        p.rep.academic = clamp(p.rep.academic + 6, 0, 100);
+        p.stats.intelligence = clamp(p.stats.intelligence + 4, 1, 100);
+        recordEvent(w, 'Расследование', `Дело раскрыто: ${c.title}`, `${p.name} ${p.surname} раскрыл(а) дело «${c.title}».`, 5, [p.id], p.familyId != null ? [p.familyId] : [], []);
+        if (rng.chance(0.25)) {
+          const free = [...w.artifacts.values()].filter((a) => a.owner == null);
+          if (free.length) {
+            const a = rng.pick(free);
+            a.owner = p.id;
+            p.artifacts.push(a.id);
+            a.history.push({ year: w.year, owner: p.id, note: `Найден при расследовании «${c.title}».` });
+            return { lines: [`Улика: ${clue}. Дело раскрыто! Награда ${c.reward} ₽ и артефакт «${a.name}».`] };
+          }
+        }
+        return { lines: [`Улика: ${clue}. Дело раскрыто! Награда ${c.reward} ₽.`] };
+      }
+      return { lines: [`Улика: ${clue}.${extra}`] };
     },
   },
   {

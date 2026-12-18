@@ -227,6 +227,7 @@ export function newWorld(seed: number, name: string): World {
     settlements: new Map(),
     artifacts: new Map(),
     wars: [],
+    cases: [],
     history: [],
     legends: [],
     playerId: null,

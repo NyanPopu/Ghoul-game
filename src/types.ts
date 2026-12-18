@@ -169,6 +169,17 @@ export interface Artifact {
   history: { year: number; owner: number | null; note: string }[];
 }
 
+export interface Case {
+  id: number;
+  title: string;
+  desc: string;
+  clues: string[];
+  found: number;
+  solved: boolean;
+  reward: number;
+  year: number;
+}
+
 export interface War {
   id: number;
   name: string;
@@ -223,6 +234,7 @@ export interface World {
   settlements: Map<string, Settlement>;
   artifacts: Map<number, Artifact>;
   wars: War[];
+  cases: Case[];
   history: HistoryEvent[];
   legends: Legend[];
   playerId: number | null;

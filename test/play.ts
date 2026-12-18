@@ -48,6 +48,26 @@ while (years < 60) {
 }
 console.log('лет сыграно:', years, 'событий разрешено:', events);
 console.log('лог есть:', text().includes('Летопись жизни'));
+// расследование
+{
+  const start = root.querySelector('[data-act="startCase"]') as HTMLElement | null;
+  if (start) {
+    start.click();
+    console.log('дело заведено:', text().includes('Открытое дело'));
+    for (let i = 0; i < 6; i++) {
+      const inv = root.querySelector('[data-act="investigateCase"]') as HTMLButtonElement | null;
+      if (inv && !inv.disabled) inv.click();
+      else {
+        const endBtn = root.querySelector('#endyear') as HTMLElement | null;
+        if (endBtn) endBtn.click();
+        const opt = root.querySelector('.modal [data-opt]') as HTMLElement | null;
+        if (opt) opt.click();
+      }
+    }
+    console.log('расследование завершено:', !text().includes('Открытое дело'));
+  }
+}
+
 // диалог с близким человеком
 click('[data-tab="rel"]');
 const talk = root.querySelector('[data-talk]') as HTMLElement | null;
