@@ -350,3 +350,6 @@ details.agroup .actiongrid { margin-top: 8px; }
 .ach span { display: block; font-size: 9px; color: var(--muted); }
 .ach.done { opacity: 1; border-color: #3a5a3a; background: #101a14; }
 .ach.done b { color: #8ae0b0; }
+
+.btn.small { padding: 4px 10px; font-size: 11px; border-radius: 7px; }
+.speech { font-style: italic; color: #d8d4e8; background: var(--bg2); border-left: 2px solid var(--violet); padding: 10px 14px; border-radius: 0 8px 8px 0; }

@@ -4,7 +4,7 @@ import { ERAS, SPECIES_MAP } from './data';
 import { makeFamily, newWorld as buildWorld, randomSpecies, speciesOf } from './model';
 import { achievements, createPlayer, familyOf, goalOf, goalProgress, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
 import { deleteWorld, listWorlds, loadWorld, saveWorld, worldRng } from './save';
-import { ageOf, eraOf, recordEvent, yearTick, prehistory, populationOf } from './sim';
+import { addRel, ageOf, eraOf, getRel, recordEvent, yearTick, prehistory, populationOf } from './sim';
 import type { Gender, Person, SpeciesId, World } from './types';
 
 type Rng = ReturnType<typeof worldRng>;
@@ -337,6 +337,10 @@ export class UI {
     if (ff) ff.addEventListener('change', () => { this.famFilter = ff.value; this.renderGame(); });
     this.on('#open-event', 'click', () => this.openPending());
     this.on('[data-heir]', 'click', () => this.continueHeir());
+    this.on('[data-talk]', 'click', (e) => {
+      e.stopPropagation();
+      this.talkTo(parseInt((e.currentTarget as HTMLElement).dataset.talk!, 10));
+    });
     this.on('[data-person]', 'click', (e) => {
       const id = parseInt((e.currentTarget as HTMLElement).dataset.person!, 10);
       this.showPerson(id);
@@ -540,6 +544,7 @@ export class UI {
             <div class="mini-bar"><i class="rom" style="width:${r.romance}%"></i></div>
           </div>
           <div class="mini">симп. ${Math.round(r.sympathy)} · дов. ${Math.round(r.trust)} · ром. ${Math.round(r.romance)}</div>
+          <button class="btn small" data-talk="${o!.id}">Поговорить</button>
         </div>`).join('') : '<p class="hint">Пока никого. Общайся и ходи на свидания.</p>'}
     </div>`;
   }
@@ -979,6 +984,65 @@ export class UI {
         if (root && root.querySelector('#close-person')) root.innerHTML = '';
       }
     });
+  }
+
+  private talkTo(id: number) {
+    const w = this.w!;
+    const me = player(w);
+    const t = w.people.get(id);
+    if (!me || !t || !t.alive) return;
+    const root = this.q('#modal-root');
+    if (!root) return;
+    const r = getRel(me, id);
+    const lines = {
+      'Сангвиник': 'Рад(а) тебя видеть! Расскажи, что нового?',
+      'Холерик': 'Наконец-то! У меня столько дел, что голова кругом.',
+      'Меланхолик': 'Я как раз думал(а) о тебе. Присядь.',
+      'Флегматик': 'Спокойно. Слушаю тебя.',
+    } as Record<string, string>;
+    const greeting = lines[t.temperament] || 'Привет.';
+    const isRomance = me.gender !== t.gender && (me.orientation !== 'homo' || t.gender !== me.gender);
+    root.innerHTML = `<div class="modal"><div class="modalcard">
+      <div class="modal-kicker">Разговор · ${fmtYear(w.year)}</div>
+      <div class="personhead">${this.avatarHtml(t, 56)}<div><h2>${esc(t.name)} ${esc(t.surname)}</h2>
+        <div class="muted">${this.relLabel(r?.type || 'friend')} · симпатия ${Math.round(r?.sympathy ?? 0)}</div></div></div>
+      <p class="speech">«${esc(greeting)}»</p>
+      <div class="modal-opts">
+        <button class="btn" data-talk-opt="support">Поддержать и выслушать</button>
+        <button class="btn" data-talk-opt="ask">Расспросить о прошлом</button>
+        <button class="btn" data-talk-opt="help">Попросить о помощи</button>
+        ${isRomance && (r?.type === 'friend' || r?.type === 'lover') ? '<button class="btn" data-talk-opt="date">Позвать на свидание</button>' : ''}
+        <button class="btn ghost" data-talk-opt="close">Закончить разговор</button>
+      </div>
+    </div></div>`;
+    root.querySelectorAll('[data-talk-opt]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const opt = (b as HTMLElement).dataset.talkOpt!;
+        const out: string[] = [];
+        if (opt === 'support') {
+          addRel(me, t, 'friend', 8, 6, 2);
+          addRel(t, me, 'friend', 8, 6, 2);
+          me.stats.happiness = clamp(me.stats.happiness + 4, 0, 100);
+          out.push(`${t.name} благодарен(на) за поддержку.`);
+        } else if (opt === 'ask') {
+          me.stats.intelligence = clamp(me.stats.intelligence + 2, 1, 100);
+          if (r) r.trust = clamp(r.trust + 8, 0, 100);
+          out.push(`Ты узнал(а) о прошлом ${t.name}: ${t.memories.slice(-1)[0] || 'история пока не рассказана'}.`);
+        } else if (opt === 'help') {
+          const ok = !!r && r.trust > 40;
+          if (ok) { me.money += 3000; out.push(`${t.name} помог(ла) деньгами.`); }
+          else { if (r) r.sympathy = clamp(r.sympathy - 6, -100, 100); out.push(`${t.name} отказал(а): доверия пока мало.`); }
+        } else if (opt === 'date') {
+          addRel(me, t, 'lover', 12, 8, 25);
+          addRel(t, me, 'lover', 12, 8, 25);
+          me.stats.happiness = clamp(me.stats.happiness + 6, 0, 100);
+          out.push(`Свидание с ${t.name} прошло отлично.`);
+        }
+        out.forEach((l) => w.log.push(`${w.year}|${l}`));
+        root.innerHTML = '';
+        this.renderGame();
+      }),
+    );
   }
 
   // ── аватар ───────────────────────────────────────────────────────────────

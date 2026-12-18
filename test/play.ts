@@ -48,6 +48,18 @@ while (years < 60) {
 }
 console.log('лет сыграно:', years, 'событий разрешено:', events);
 console.log('лог есть:', text().includes('Летопись жизни'));
+// диалог с близким человеком
+click('[data-tab="rel"]');
+const talk = root.querySelector('[data-talk]') as HTMLElement | null;
+if (talk) {
+  talk.click();
+  console.log('диалог открыт:', text().includes('Разговор'));
+  const opt = root.querySelector('[data-talk-opt="support"]') as HTMLElement | null;
+  if (opt) { opt.click(); console.log('реплика выбрана'); }
+} else {
+  console.log('диалог: нет связей (пропущено)');
+}
+
 // карточка персонажа по клику в древе
 click('[data-tab="family"]');
 const node = root.querySelector('[data-person]') as HTMLElement | null;
