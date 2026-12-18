@@ -271,6 +271,10 @@ export class UI {
       </div>`);
     this.on('#back', 'click', () => this.renderMenu());
     this.on('#back2', 'click', () => this.renderMenu());
+    const fs = this.q<HTMLSelectElement>('#fs');
+    const anim = this.q<HTMLSelectElement>('#anim');
+    if (fs) fs.addEventListener('change', () => { document.body.style.fontSize = fs.value === 'Крупный' ? '16px' : '14px'; });
+    if (anim) anim.addEventListener('change', () => { document.body.classList.toggle('noanim', anim.value === 'Выключены'); });
   }
 
   // ── игровой экран ────────────────────────────────────────────────────────
@@ -656,6 +660,7 @@ export class UI {
     res.lines.forEach((l) => w.log.push(`${w.year}|${l}`));
     this.ap = 2;
     if (res.event) this.pending = res.event;
+    if (w.year % 5 === 0) saveWorld(w);
     this.renderGame();
     if (res.died) this.showDeath();
   }

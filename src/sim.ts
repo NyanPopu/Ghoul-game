@@ -64,6 +64,19 @@ export function killPerson(w: World, p: Person, cause: string, importance = 3): 
   if (importance >= 5 || p.isPlayer) {
     recordEvent(w, 'Смерть', `Умер(ла) ${p.name} ${p.surname}`, `${p.name} ${p.surname} (${speciesOf(p.species).name.toLowerCase()}) умер(ла): ${cause}.`, importance, [p.id], fam ? [fam.id] : [], []);
   }
+  // близкие узнают о смерти
+  if (!p.isPlayer && w.playerId != null) {
+    const pl = w.people.get(w.playerId);
+    if (pl && pl.alive) {
+      const rel = getRel(pl, p.id);
+      if (rel) {
+        const label = rel.type === 'parent' ? 'родитель' : rel.type === 'child' ? 'ребёнок' : rel.type === 'spouse' ? 'супруг(а)' : rel.type === 'sibling' ? 'брат/сестра' : rel.type === 'friend' ? 'друг' : 'близкий человек';
+        w.log.push(`${w.year}|Умер(ла) ${p.name} ${p.surname} — твой ${label}. Причина: ${cause}.`);
+        pl.stats.happiness = clamp(pl.stats.happiness - (rel.type === 'child' || rel.type === 'spouse' ? 15 : 8), 0, 100);
+        pl.stats.sanity = clamp(pl.stats.sanity - 4, 0, 100);
+      }
+    }
+  }
   inherit(w, p);
   if (p.isPlayer) {
     w.playerDead = true;
@@ -166,17 +179,17 @@ export function yearTick(w: World, rng: Rng): void {
     p.rep.supernatural = clamp(p.rep.supernatural + rng.range(-1, 1), 0, 100);
     if (p.money < 0 && rng.chance(0.2)) p.money += Math.round(-p.money * 0.1);
 
-    if (rng.chance(0.45)) lifeDecision(w, rng, p, age);
+    if (!p.isPlayer && rng.chance(0.45)) lifeDecision(w, rng, p, age, people);
   }
 
   // ── рождаемость (компенсирует смертность)
-  const women = people.filter((p) => p.alive && p.gender === 'f' && w.year - p.born >= 18 && w.year - p.born <= 46);
+  const women = people.filter((p) => p.alive && !p.isPlayer && p.gender === 'f' && w.year - p.born >= 18 && w.year - p.born <= 46);
   const targetBirths = Math.max(0, Math.min(14, Math.round(pop * 0.022)));
   let births = 0;
   for (const m of rng.shuffle(women)) {
     if (births >= targetBirths || pop + births >= MAX_POP) break;
     if (rng.chance(0.22)) {
-      const partner = findMate(w, rng, m);
+      const partner = findMate(w, rng, m, people);
       const child = makeChild(w, rng, m, partner);
       if (child) births++;
     }
@@ -209,7 +222,7 @@ export function yearTick(w: World, rng: Rng): void {
   }
 }
 
-function lifeDecision(w: World, rng: Rng, p: Person, age: number): void {
+function lifeDecision(w: World, rng: Rng, p: Person, age: number, pool: Person[]): void {
   const sp = speciesOf(p.species);
   // образование
   if (!p.education && age >= 6 && age < 19 && rng.chance(0.25)) {
@@ -239,7 +252,7 @@ function lifeDecision(w: World, rng: Rng, p: Person, age: number): void {
   // романтика
   if (age >= 18 && age <= 70 && !p.rels.some((r) => r.type === 'spouse' || r.type === 'lover')) {
     if (rng.chance(0.12)) {
-      const mate = findMate(w, rng, p);
+      const mate = findMate(w, rng, p, pool);
       if (mate) {
         const sym = rng.range(20, 70);
         addRel(p, mate, 'lover', sym, rng.range(20, 60), rng.range(30, 90));
@@ -301,12 +314,13 @@ function lifeDecision(w: World, rng: Rng, p: Person, age: number): void {
   if (rng.chance(0.01)) p.memories.push(`${w.year}: ${rng.pick(['переехал(а)', 'нашёл(ла) друга', 'потерял(а) близкого', 'открыл(а) в себе дар', 'совершил(а) ошибку', 'победил(а) в споре'])}.`);
 }
 
-export function findMate(w: World, rng: Rng, p: Person): Person | null {
-  const pool = alivePeople(w).filter(
+export function findMate(w: World, rng: Rng, p: Person, pool?: Person[]): Person | null {
+  const base = pool || alivePeople(w);
+  const candidates = base.filter(
     (o) => o.id !== p.id && o.gender !== p.gender && Math.abs(w.year - o.born - (w.year - p.born)) < 25,
   );
-  if (!pool.length) return null;
-  return rng.pick(pool);
+  if (!candidates.length) return null;
+  return rng.pick(candidates);
 }
 
 export function makeChild(w: World, rng: Rng, mother: Person, father?: Person | null): Person | null {

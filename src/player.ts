@@ -587,6 +587,12 @@ export function playerYear(w: World, rng: Rng): { lines: string[]; event: GameEv
     }
   }
 
+  // если нет работы — иногда устраиваемся
+  if (age >= 18 && !p.job && rng.chance(0.35)) {
+    p.job = rng.pick(JOBS[p.species] || JOBS.human);
+    lines.push(`Ты устроился(лась) на работу: ${p.job}.`);
+  }
+
   // дрейф
   p.stats.health = clamp(p.stats.health - (age > 50 ? rng.range(0, 2) : 0) + (rng.chance(0.3) ? 1 : 0), 1, 100);
   p.stats.magic = clamp(p.stats.magic + (sp.magic > 0.5 ? rng.range(0, 2) : 0), 1, 100);

@@ -2,7 +2,7 @@
 import { mulberry32 } from '../src/core';
 import { newWorld } from '../src/model';
 import { prehistory, yearTick, populationOf, alivePeople } from '../src/sim';
-import { createPlayer, playerYear, continueAsHeir, heirsOf } from '../src/player';
+import { createPlayer, playerYear, continueAsHeir, heirsOf, availableActions } from '../src/player';
 
 const t0 = Date.now();
 const w = newWorld(12345, 'Тестовый мир');
@@ -14,7 +14,18 @@ const p = createPlayer(w, mulberry32(99), { name: 'Тест', surname: 'Игро
 console.log('игрок id', p.id, 'возраст', w.year - p.born, 'деньги', p.money);
 
 let years = 0;
+const used = new Set<string>();
 while (p.alive && years < 120) {
+  // два случайных действия в год, как сделал бы игрок
+  const rngA = mulberry32(w.year * 7 + 3);
+  for (let k = 0; k < 2; k++) {
+    const acts = availableActions(w, p);
+    if (acts.length) {
+      const a = acts[Math.floor(rngA.next() * acts.length)];
+      used.add(a.id);
+      a.run(w, rngA, p);
+    }
+  }
   yearTick(w, mulberry32(w.year));
   playerYear(w, mulberry32(w.year + 1));
   years++;
@@ -27,5 +38,6 @@ if (heirs.length) {
   const h = continueAsHeir(w, mulberry32(5));
   console.log('наследник:', h?.name, 'игрок id', w.playerId);
 }
+console.log('использовано действий:', used.size, 'из 29');
 console.log('история:', w.history.length, 'легенд:', w.legends.length, 'войн:', w.wars.length);
 console.log('SIM ALL OK');
