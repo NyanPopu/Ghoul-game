@@ -1,673 +1,172 @@
-import type { GameState, KaguneState, Look } from './types';
+// ─── Статические данные мира ──────────────────────────────────────────────
+import type { ArtifactKind, Era, Rarity, Species } from './types';
 
-// ---------------- ITEMS ----------------
-export interface ItemDef {
-  id: string;
-  name: string;
-  desc: string;
-  price: number;
-  sell: number;
-  kind: 'food' | 'drink' | 'clothing' | 'weapon' | 'quest' | 'misc';
-  effects?: { hunger?: number; energy?: number; mood?: number; health?: number; stress?: number };
-  outfit?: number;
-  outfitColor?: string;
-  weaponDmg?: number;
-  quest?: boolean;
-}
-
-export const ITEMS: Record<string, ItemDef> = {
-  ramen: { id: 'ramen', name: 'Рамен', desc: 'Горячий рамен с лапшой и яйцом. Восстанавливает силы.', price: 450, sell: 180, kind: 'food', effects: { hunger: 45, energy: 12, mood: 6 } },
-  onigiri: { id: 'onigiri', name: 'Онигири', desc: 'Рисовый колобок с лососем.', price: 180, sell: 60, kind: 'food', effects: { hunger: 24, energy: 4 } },
-  sandwich: { id: 'sandwich', name: 'Сэндвич', desc: 'Свежий сэндвич из магазина.', price: 320, sell: 100, kind: 'food', effects: { hunger: 34, energy: 6 } },
-  cake: { id: 'cake', name: 'Чизкейк', desc: 'Кусочек счастья из кафе «Акари».', price: 550, sell: 180, kind: 'food', effects: { hunger: 22, mood: 16, energy: 8 } },
-  coffee: { id: 'coffee', name: 'Кофе', desc: 'Горячий кофе. Бодрит и согревает.', price: 350, sell: 100, kind: 'drink', effects: { energy: 28, mood: 6, hunger: 6 } },
-  water: { id: 'water', name: 'Вода', desc: 'Обычная бутылка воды.', price: 80, sell: 20, kind: 'drink', effects: { hunger: 10, energy: 4 } },
-  energy_drink: { id: 'energy_drink', name: 'Энергетик', desc: 'Заряжает, но нервы не железные.', price: 400, sell: 120, kind: 'drink', effects: { energy: 42, stress: 6 } },
-  medicine: { id: 'medicine', name: 'Лекарство', desc: 'Восстанавливает здоровье.', price: 800, sell: 300, kind: 'misc', effects: { health: 45 } },
-  bandage: { id: 'bandage', name: 'Бинт', desc: 'Перевязка для небольших ран.', price: 250, sell: 80, kind: 'misc', effects: { health: 16 } },
-  clothes_hoodie: { id: 'clothes_hoodie', name: 'Худи «Пепел»', desc: 'Стильное серое худи. Меняет внешность.', price: 2400, sell: 900, kind: 'clothing', outfit: 0, outfitColor: '#3a3a44' },
-  clothes_jacket: { id: 'clothes_jacket', name: 'Куртка «Ворон»', desc: 'Чёрная куртка с воротником.', price: 3200, sell: 1200, kind: 'clothing', outfit: 1, outfitColor: '#1a1a22' },
-  clothes_coat: { id: 'clothes_coat', name: 'Пальто «Зима»', desc: 'Длинное бежевое пальто.', price: 4800, sell: 1800, kind: 'clothing', outfit: 3, outfitColor: '#8a7a62' },
-  clothes_school: { id: 'clothes_school', name: 'Школьная форма', desc: 'Форма школы «Тэйто».', price: 2200, sell: 800, kind: 'clothing', outfit: 2, outfitColor: '#2a3a5a' },
-  clothes_kimono: { id: 'clothes_kimono', name: 'Кимоно', desc: 'Традиционное кимоно с узором.', price: 6800, sell: 2500, kind: 'clothing', outfit: 5, outfitColor: '#8a3a5a' },
-  clothes_tshirt: { id: 'clothes_tshirt', name: 'Футболка «Неон»', desc: 'Яркая футболка для ночного города.', price: 1500, sell: 500, kind: 'clothing', outfit: 4, outfitColor: '#2a8a8a' },
-  mask_half: { id: 'mask_half', name: 'Маска «Клык»', desc: 'Скрывает лицо. Гули называют её «Клык».', price: 3500, sell: 1200, kind: 'clothing', outfit: -1, outfitColor: '#111' },
-  pipe: { id: 'pipe', name: 'Стальная труба', desc: 'Простое, но эффективное оружие.', price: 1200, sell: 400, kind: 'weapon', weaponDmg: 9 },
-  knife: { id: 'knife', name: 'Складной нож', desc: 'Быстрый и тихий.', price: 900, sell: 300, kind: 'weapon', weaponDmg: 7 },
-  quinque: { id: 'quinque', name: 'Куинкэ «Акация»', desc: 'Оружие следователя из клеток гуля.', price: 0, sell: 0, kind: 'weapon', weaponDmg: 26, quest: true },
-  rc_cell: { id: 'rc_cell', name: 'RC-клетки', desc: 'Сгусток клеток гуля. Нужен для пробуждения.', price: 0, sell: 0, kind: 'quest', quest: true },
-  key_card: { id: 'key_card', name: 'Карта доступа', desc: 'Карта в лабораторию «Геном».', price: 0, sell: 0, kind: 'quest', quest: true },
-  photo: { id: 'photo', name: 'Старая фотография', desc: 'На ней — ты и человек, которого не помнишь.', price: 0, sell: 0, kind: 'quest', quest: true },
-  journal: { id: 'journal', name: 'Дневник Рэна', desc: 'Записи о гулях и исчезновениях.', price: 0, sell: 0, kind: 'quest', quest: true },
-  umbrella: { id: 'umbrella', name: 'Зонт', desc: 'Дождь в Карасу-Сити — обычное дело.', price: 700, sell: 200, kind: 'misc' },
-  charm: { id: 'charm', name: 'Оберег', desc: 'Снижает стресс. Сделан в храме.', price: 1500, sell: 500, kind: 'misc', effects: { stress: -12 } },
-};
-
-export const SHOPS: Record<string, { name: string; items: string[]; map: string; x: number; y: number }> = {
-  cafe: { name: 'Кафе «Акари»', items: ['coffee', 'cake', 'sandwich', 'water'], map: 'cafe', x: 10, y: 6 },
-  store: { name: 'Магазин 24/7', items: ['onigiri', 'sandwich', 'water', 'energy_drink', 'bandage', 'medicine'], map: 'store', x: 10, y: 9 },
-  clothing: { name: '«Кагэ-Мод»', items: ['clothes_hoodie', 'clothes_jacket', 'clothes_coat', 'clothes_school', 'clothes_kimono', 'clothes_tshirt', 'mask_half'], map: 'clothing', x: 10, y: 9 },
-  mall: { name: '«Юмэ-Плаза»', items: ['clothes_hoodie', 'clothes_jacket', 'clothes_tshirt', 'umbrella', 'charm'], map: 'mall', x: 10, y: 13 },
-  blackmarket: { name: 'Тайный продавец', items: ['knife', 'pipe', 'mask_half', 'rc_cell'], map: 'sewer', x: 20, y: 12 },
-};
-
-// ---------------- JOBS ----------------
-export interface JobDef {
-  id: string;
-  name: string;
-  desc: string;
-  map: string;
-  x: number;
-  y: number;
-  req: { stat?: string; level?: number };
-  pay: number;
-  hours: number;
-  skill: string;
-  skillGain: number;
-  titles: string[];
-  ghoulOnly?: boolean;
-}
-
-export const JOBS: Record<string, JobDef> = {
-  barista: {
-    id: 'barista',
-    name: 'Бариста в «Акари»',
-    desc: 'Готовь кофе, запоминай постоянных гостей. Хидео ценит аккуратность.',
-    map: 'cafe',
-    x: 11,
-    y: 7,
-    req: { stat: 'charisma', level: 1 },
-    pay: 1150,
-    hours: 5,
-    skill: 'charisma',
-    skillGain: 1,
-    titles: ['Стажёр', 'Бариста', 'Старший бариста', 'Управляющий'],
-  },
-  clerk: {
-    id: 'clerk',
-    name: 'Продавец 24/7',
-    desc: 'Ночные смены, шумные покупатели и бесконечные сканеры.',
-    map: 'store',
-    x: 10,
-    y: 8,
-    req: {},
-    pay: 950,
-    hours: 5,
-    skill: 'charisma',
-    skillGain: 1,
-    titles: ['Кассир', 'Продавец', 'Старший смены'],
-  },
-  courier: {
-    id: 'courier',
-    name: 'Курьер',
-    desc: 'Доставляй заказы по всему городу. Хорошая физическая форма приветствуется.',
-    map: 'mall',
-    x: 14,
-    y: 15,
-    req: { stat: 'strength', level: 2 },
-    pay: 1400,
-    hours: 4,
-    skill: 'strength',
-    skillGain: 1,
-    titles: ['Новичок', 'Курьер', 'Курьер-ветеран'],
-  },
-  office: {
-    id: 'office',
-    name: 'Ассистент в «Рэйн»',
-    desc: 'Офисная работа в башне «Рэйн». Документы, звонки, карьера.',
-    map: 'office',
-    x: 12,
-    y: 6,
-    req: { stat: 'intellect', level: 3 },
-    pay: 2100,
-    hours: 6,
-    skill: 'intellect',
-    skillGain: 1,
-    titles: ['Стажёр', 'Ассистент', 'Менеджер', 'Директор'],
-  },
-  lab: {
-    id: 'lab',
-    name: 'Лаборант «Геном»',
-    desc: 'Исследования RC-клеток. Здесь не задают лишних вопросов.',
-    map: 'lab',
-    x: 11,
-    y: 7,
-    req: { stat: 'intellect', level: 5 },
-    pay: 2800,
-    hours: 6,
-    skill: 'intellect',
-    skillGain: 2,
-    titles: ['Лаборант', 'Исследователь', 'Старший исследователь'],
-  },
-  hunter: {
-    id: 'hunter',
-    name: 'Охотник за головами',
-    desc: 'Ночная работа. Оплата сдельная, риски — тоже.',
-    map: 'night',
-    x: 168,
-    y: 73,
-    req: { stat: 'combat', level: 4 },
-    pay: 3200,
-    hours: 4,
-    skill: 'combat',
-    skillGain: 2,
-    titles: ['Новичок', 'Охотник', 'Ветеран'],
-    ghoulOnly: false,
-  },
-};
-
-// ---------------- QUESTS ----------------
-export interface QuestDef {
-  id: string;
-  title: string;
-  desc: string;
-  objectives: string[];
-  chapter: number;
-  reward?: { money?: number; skill?: string; amount?: number };
-  branch?: 'human' | 'ghoul' | 'both';
-}
-
-export const QUESTS: Record<string, QuestDef> = {
-  q_intro: {
-    id: 'q_intro',
-    title: 'Первые дни в Карасу-Сити',
-    desc: 'Город встречает дождём и запахом кофе. Пора устроиться в жизни.',
-    objectives: ['Познакомься с Юки в кафе «Акари»', 'Устройся на работу', 'Купи что-нибудь в магазине'],
-    chapter: 0,
-    reward: { money: 1500, skill: 'charisma', amount: 1 },
-  },
-  q_shadows: {
-    id: 'q_shadows',
-    title: 'Тени в переулке',
-    desc: 'Ночью в квартале «Акарэн» что-то происходит. Слухи о гулях становятся слишком настойчивыми.',
-    objectives: ['Поговори с Реном вечером', 'Отправляйся в ночной квартал после 19:00'],
-    chapter: 1,
-    reward: { money: 1000 },
-  },
-  q_missing: {
-    id: 'q_missing',
-    title: 'Исчезновения',
-    desc: 'В городе пропадают люди. Детектив Каэдэ Моримото просит помощи.',
-    objectives: ['Поговори с Каэдэ в полицейском участке', 'Обыщи склад №9 в заброшенном квартале'],
-    chapter: 2,
-    reward: { money: 2500, skill: 'observation', amount: 2 },
-  },
-  q_truth: {
-    id: 'q_truth',
-    title: 'Правда',
-    desc: 'То, что ты видел, нельзя развидеть. Наступает момент выбора.',
-    objectives: ['Поговори с Хидео в кафе', 'Прими решение'],
-    chapter: 3,
-    reward: { money: 3000 },
-  },
-  q_ghoul_1: {
-    id: 'q_ghoul_1',
-    title: 'Пробуждение',
-    desc: 'Кагуне — часть тебя. Нужно научиться контролировать голод и силу.',
-    objectives: ['Поговори с Мирой в убежище', 'Выбери тип кагуне', 'Добудь RC-клетки'],
-    chapter: 4,
-    branch: 'ghoul',
-    reward: { skill: 'ghoulPower', amount: 2 },
-  },
-  q_ghoul_2: {
-    id: 'q_ghoul_2',
-    title: 'Свои среди чужих',
-    desc: 'Гули не доверяют новичкам. Докажи, что достоин места среди них.',
-    objectives: ['Выполни поручение Миры', 'Повышай репутацию среди гулей'],
-    chapter: 5,
-    branch: 'ghoul',
-    reward: { money: 4000 },
-  },
-  q_ghoul_3: {
-    id: 'q_ghoul_3',
-    title: 'Пожиратель',
-    desc: 'Тот, кто стоит за исчезновениями, прячется в старом соборе.',
-    objectives: ['Найди вход в собор', 'Победи Пожирателя'],
-    chapter: 6,
-    branch: 'ghoul',
-    reward: { money: 12000, skill: 'ghoulPower', amount: 3 },
-  },
-  q_human_1: {
-    id: 'q_human_1',
-    title: 'Курсант',
-    desc: 'Каэдэ предлагает вступить в отряд по борьбе с гулями. Обучение начинается.',
-    objectives: ['Пройди обучение у Каэдэ', 'Повышай боевые навыки', 'Получи куинкэ'],
-    chapter: 4,
-    branch: 'human',
-    reward: { skill: 'combat', amount: 3 },
-  },
-  q_human_2: {
-    id: 'q_human_2',
-    title: 'Расследование',
-    desc: 'Следы ведут в канализацию. Гули собираются там не просто так.',
-    objectives: ['Обыщи канализацию', 'Найди улики'],
-    chapter: 5,
-    branch: 'human',
-    reward: { money: 4000 },
-  },
-  q_human_3: {
-    id: 'q_human_3',
-    title: 'Штурм',
-    desc: 'Убежище гулей найдено. Каэдэ ждёт приказа. Что скажешь ты?',
-    objectives: ['Доберись до убежища', 'Реши судьбу гулей'],
-    chapter: 6,
-    branch: 'human',
-    reward: { money: 12000, skill: 'combat', amount: 3 },
-  },
-  q_ren_secret: {
-    id: 'q_ren_secret',
-    title: 'Секрет Рэна',
-    desc: 'Рен скрывает что-то важное. Доверие — единственный способ узнать правду.',
-    objectives: ['Стань другом Рэна', 'Узнай его тайну'],
-    chapter: 2,
-    reward: { skill: 'charisma', amount: 2 },
-  },
-  q_peace: {
-    id: 'q_peace',
-    title: 'Третий путь',
-    desc: 'Между людьми и гулями есть мост. Хидео знает, как его построить.',
-    objectives: ['Поговори с Хидео о мире', 'Заслужи доверие обеих сторон'],
-    chapter: 5,
-    reward: { money: 8000 },
-  },
-};
-
-// ---------------- NPC ----------------
-export interface ScheduleEntry {
-  from: number;
-  to: number;
-  map: string;
-  x: number;
-  y: number;
-  label: string;
-}
-
-export interface NpcDef {
-  id: string;
-  name: string;
-  surname: string;
-  age: number;
-  gender: 'm' | 'f';
-  role: string;
-  bio: string;
-  personality: string;
-  secret: string;
-  color: string;
-  look: Look;
-  schedule: ScheduleEntry[];
-  phone: boolean;
-  affectionBase: number;
-  questGiver?: string;
-}
-
-export const NPCS: Record<string, NpcDef> = {
-  ren: {
-    id: 'ren',
-    name: 'Рен',
-    surname: 'Амамия',
-    age: 19,
-    gender: 'm',
-    role: 'Студент и лучший друг',
-    bio: 'Рен живёт в соседнем доме и учится на историка. Всегда улыбается, но lately всё чаще пропадает по вечерам. Знает город лучше всех.',
-    personality: 'Лёгкий, насмешливый, скрытный. Не любит говорить о семье и о том, где проводит ночи.',
-    secret: 'Рен — гуль. Он скрывает это от тебя, потому что боится потерять единственного друга.',
-    color: '#4a7ac8',
-    look: { gender: 'm', hair: 1, hairColor: '#2c1d16', eyeColor: '#3a6b9a', outfit: 0, outfitColor: '#2a3a5a', accessory: 0, build: 1, height: 2, skin: '#e8b48c' },
-    schedule: [
-      { from: 8 * 60, to: 14 * 60, map: 'university', x: 12, y: 4, label: 'Пары в университете' },
-      { from: 14 * 60, to: 18 * 60, map: 'cafe', x: 14, y: 8, label: 'Кафе «Акари»' },
-      { from: 18 * 60, to: 22 * 60, map: 'city', x: 44, y: 59, label: 'Торговая улица' },
-      { from: 22 * 60, to: 8 * 60, map: 'hideout', x: 14, y: 9, label: 'Где-то в ночи' },
-    ],
-    phone: true,
-    affectionBase: 45,
-  },
-  yuki: {
-    id: 'yuki',
-    name: 'Юки',
-    surname: 'Тачибана',
-    age: 20,
-    gender: 'f',
-    role: 'Бариста в кафе «Акари»',
-    bio: 'Юки работает в кафе с шестнадцати лет. Учится на дизайнера, рисует на салфетках и знает всех посетителей в лицо.',
-    personality: 'Тёплая, наблюдательная, упрямая. Не выносит, когда врют ей в лицо.',
-    secret: 'Юки видела, как её брат исчез в переулке. Она ищет его до сих пор и подозревает, что дело не в людях.',
-    color: '#d97a9a',
-    look: { gender: 'f', hair: 2, hairColor: '#5a3423', eyeColor: '#7a2f5a', outfit: 0, outfitColor: '#8a3a2a', accessory: 1, build: 0, height: 1, skin: '#f2c8a0' },
-    schedule: [
-      { from: 8 * 60, to: 16 * 60, map: 'cafe', x: 10, y: 5, label: 'Смена в кафе' },
-      { from: 16 * 60, to: 20 * 60, map: 'city', x: 10, y: 70, label: 'Улица у кафе' },
-      { from: 20 * 60, to: 8 * 60, map: 'city', x: 24, y: 16, label: 'Дом' },
-    ],
-    phone: true,
-    affectionBase: 40,
-  },
-  hideo: {
-    id: 'hideo',
-    name: 'Хидео',
-    surname: 'Сасаки',
-    age: 42,
-    gender: 'm',
-    role: 'Владелец кафе «Акари»',
-    bio: 'Хидео открыл «Акари» пятнадцать лет назад. Здесь всегда тихо, кофе горький, а по вечерам собираются те, кому некуда идти.',
-    personality: 'Спокойный, ироничный, усталый. Говорит загадками, но никогда не лжёт.',
-    secret: 'Хидео — бывший гул, отказавшийся от охоты. Он знает о тебе больше, чем показывает, и хочет предотвратить войну.',
-    color: '#c8a03a',
-    look: { gender: 'm', hair: 3, hairColor: '#8a8a8a', eyeColor: '#2f4b8a', outfit: 3, outfitColor: '#3a3a44', accessory: 1, build: 2, height: 2, skin: '#d9a878' },
-    schedule: [
-      { from: 7 * 60, to: 20 * 60, map: 'cafe', x: 6, y: 2, label: 'Кафе «Акари»' },
-      { from: 20 * 60, to: 7 * 60, map: 'hideout', x: 8, y: 8, label: 'Тихое место' },
-    ],
-    phone: true,
-    affectionBase: 30,
-  },
-  kaede: {
-    id: 'kaede',
-    name: 'Каэдэ',
-    surname: 'Моримото',
-    age: 27,
-    gender: 'f',
-    role: 'Следователь по особым делам',
-    bio: 'Каэдэ работает в отделе по борьбе с гулями. Она умна, упряма и потеряла напарника в прошлом году. Не доверяет никому, кроме фактов.',
-    personality: 'Холодная снаружи, принципиальная внутри. Ценит смелость и честность.',
-    secret: 'Каэдэ знает, что отдел использует её в тёмных experimentах, и ищёт способ остановить это изнутри.',
-    color: '#5a8ad9',
-    look: { gender: 'f', hair: 5, hairColor: '#141019', eyeColor: '#2f4b8a', outfit: 3, outfitColor: '#2a3a5a', accessory: 0, build: 1, height: 2, skin: '#e0b088' },
-    schedule: [
-      { from: 8 * 60, to: 17 * 60, map: 'police', x: 10, y: 6, label: 'Полицейский участок' },
-      { from: 17 * 60, to: 21 * 60, map: 'city', x: 104, y: 72, label: 'Центр города' },
-      { from: 21 * 60, to: 8 * 60, map: 'city', x: 130, y: 72, label: 'Дом' },
-    ],
-    phone: true,
-    affectionBase: 25,
-  },
-  mira: {
-    id: 'mira',
-    name: 'Мира',
-    surname: 'Кагами',
-    age: 26,
-    gender: 'f',
-    role: 'Лидер гулей «Падшие»',
-    bio: 'Мира держит в руках ночной квартал. Гулы уважают её за силу, люди боятся имени. Она не жестока без причины — но причины находятся быстро.',
-    personality: 'Сильная, расчётливая, неожиданно честная. Не терпит предателей.',
-    secret: 'Мира была человеком. Её обратили насильно, и она до сих пор не решила, кто она теперь.',
-    color: '#c83a5a',
-    look: { gender: 'f', hair: 4, hairColor: '#d94b6a', eyeColor: '#b03a3a', outfit: 1, outfitColor: '#2a2030', accessory: 2, build: 1, height: 2, skin: '#e8b48c' },
-    schedule: [
-      { from: 0, to: 12 * 60, map: 'hideout', x: 12, y: 6, label: 'Убежище' },
-      { from: 18 * 60, to: 24 * 60, map: 'club', x: 6, y: 5, label: 'Клуб «Акарэн»' },
-    ],
-    phone: true,
-    affectionBase: 10,
-  },
-  sora: {
-    id: 'sora',
-    name: 'Сора',
-    surname: '',
-    age: 24,
-    gender: 'f',
-    role: 'Информатор',
-    bio: 'Сора знает все слухи города. Продаёт информацию за деньги, но иногда делает исключение. Никто не знает, откуда она берёт факты.',
-    personality: 'Нервная, острая на язык, жадная до сплетен.',
-    secret: 'Сора работает на обе стороны сразу. Её настоящее имя неизвестно даже ей самой.',
-    color: '#4bd9d0',
-    look: { gender: 'f', hair: 7, hairColor: '#4b7bd9', eyeColor: '#2f6b4a', outfit: 4, outfitColor: '#2a8a8a', accessory: 5, build: 0, height: 1, skin: '#f2c8a0' },
-    schedule: [
-      { from: 14 * 60, to: 20 * 60, map: 'city', x: 170, y: 60, label: 'Ночной квартал' },
-      { from: 20 * 60, to: 4 * 60, map: 'bar', x: 16, y: 6, label: 'Бар «Падший ангел»' },
-    ],
-    phone: true,
-    affectionBase: 15,
-  },
-  kaito: {
-    id: 'kaito',
-    name: 'Кайто',
-    surname: 'Оку',
-    age: 21,
-    gender: 'm',
-    role: 'Хулиган из «Куру»',
-    bio: 'Кайто вырос на заброшенных улицах. Работает на любого, кто заплатит, но в глубине души хочет выбраться.',
-    personality: 'Дерзкий, импульсивный, верный, если заслужить.',
-    secret: 'Кайто знает, где находится убежище гулей, и продаёт эту информацию тем, кто предложит больше.',
-    color: '#8a6a2a',
-    look: { gender: 'm', hair: 1, hairColor: '#c99a4b', eyeColor: '#8a8a8a', outfit: 1, outfitColor: '#5a2a3a', accessory: 3, build: 1, height: 1, skin: '#c89060' },
-    schedule: [
-      { from: 12 * 60, to: 20 * 60, map: 'city', x: 30, y: 118, label: 'Заброшенный квартал' },
-      { from: 20 * 60, to: 4 * 60, map: 'bar', x: 4, y: 8, label: 'Бар «Падший ангел»' },
-    ],
-    phone: false,
-    affectionBase: 0,
-  },
-  rei: {
-    id: 'rei',
-    name: 'Рэй',
-    surname: 'Фудзивара',
-    age: 31,
-    gender: 'f',
-    role: 'Врач-исследователь',
-    bio: 'Рэй работает в лаборатории «Геном». Она изучает RC-клетки и верит, что гули и люди могут сосуществовать. Её методы вызывают вопросы.',
-    personality: 'Сосредоточенная, отстранённая, добрая в мелочах.',
-    secret: 'Рэй ставила эксперименты на людях и гулях. Она пытается искупить вину, но не знает как.',
-    color: '#5aa86a',
-    look: { gender: 'f', hair: 2, hairColor: '#2c1d16', eyeColor: '#2f6b4a', outfit: 3, outfitColor: '#e8e0d0', accessory: 1, build: 0, height: 2, skin: '#f2c8a0' },
-    schedule: [
-      { from: 9 * 60, to: 18 * 60, map: 'lab', x: 11, y: 7, label: 'Лаборатория «Геном»' },
-      { from: 18 * 60, to: 22 * 60, map: 'hospital', x: 12, y: 5, label: 'Больница' },
-      { from: 22 * 60, to: 9 * 60, map: 'city', x: 80, y: 74, label: 'Дом' },
-    ],
-    phone: true,
-    affectionBase: 20,
-  },
-  aoi: {
-    id: 'aoi',
-    name: 'Аои',
-    surname: 'Морита',
-    age: 17,
-    gender: 'f',
-    role: 'Школьница',
-    bio: 'Аои учится в школе «Тэйто» и подрабатывает в библиотеке. Любит городские легенды и собирает истории о гулях.',
-    personality: 'Любопытная, смелая, немного наивная.',
-    secret: 'Аои видела гуля и рассказала об этом в полиции. Ей никто не поверил, но она не остановилась.',
-    color: '#e0a0b8',
-    look: { gender: 'f', hair: 6, hairColor: '#5a3423', eyeColor: '#6b4a2f', outfit: 2, outfitColor: '#2a3a5a', accessory: 0, build: 0, height: 0, skin: '#f7d6b8' },
-    schedule: [
-      { from: 8 * 60, to: 15 * 60, map: 'school', x: 12, y: 10, label: 'Школа' },
-      { from: 15 * 60, to: 19 * 60, map: 'library', x: 10, y: 5, label: 'Библиотека' },
-      { from: 19 * 60, to: 8 * 60, map: 'city', x: 20, y: 40, label: 'Дом' },
-    ],
-    phone: true,
-    affectionBase: 20,
-  },
-  daichi: {
-    id: 'daichi',
-    name: 'Дайчи',
-    surname: 'Куро',
-    age: 35,
-    gender: 'm',
-    role: 'Профессор университета',
-    bio: 'Дайчи преподаёт историю и любит рассказывать о старом Карасу-Сити. Его лекции собирают полные аудитории.',
-    personality: 'Добродушный, рассеянный, увлечённый.',
-    secret: 'Дайчи коллекционирует документы о гулях и знает больше, чем говорит. Он подозревает, что гули живут среди людей веками.',
-    color: '#7a6a9a',
-    look: { gender: 'm', hair: 3, hairColor: '#3a3a44', eyeColor: '#2f4b8a', outfit: 3, outfitColor: '#4a4a5a', accessory: 1, build: 2, height: 1, skin: '#d9a878' },
-    schedule: [
-      { from: 9 * 60, to: 17 * 60, map: 'university', x: 12, y: 4, label: 'Университет' },
-      { from: 17 * 60, to: 21 * 60, map: 'library', x: 10, y: 10, label: 'Библиотека' },
-      { from: 21 * 60, to: 9 * 60, map: 'city', x: 160, y: 20, label: 'Дом' },
-    ],
-    phone: true,
-    affectionBase: 15,
-  },
-  nana: {
-    id: 'nana',
-    name: 'Нана',
-    surname: 'Хосино',
-    age: 22,
-    gender: 'f',
-    role: 'Продавщица «Кагэ-Мод»',
-    bio: 'Нана следит за трендами и знает, что носить в этом сезоне. Работает в магазине одежды и мечтает открыть своё ателье.',
-    personality: 'Живая, дружелюбная, немного болтливая.',
-    secret: 'Нана видела, как её постоянный клиент — гуль — скрывался от охотников, и не выдал его.',
-    color: '#e08a5a',
-    look: { gender: 'f', hair: 5, hairColor: '#8a5a2b', eyeColor: '#6b4a2f', outfit: 4, outfitColor: '#e8e0d0', accessory: 4, build: 1, height: 1, skin: '#f2c8a0' },
-    schedule: [
-      { from: 10 * 60, to: 19 * 60, map: 'clothing', x: 10, y: 9, label: '«Кагэ-Мод»' },
-      { from: 19 * 60, to: 23 * 60, map: 'city', x: 26, y: 70, label: 'Торговая улица' },
-      { from: 23 * 60, to: 10 * 60, map: 'city', x: 40, y: 20, label: 'Дом' },
-    ],
-    phone: true,
-    affectionBase: 25,
-  },
-  gorou: {
-    id: 'gorou',
-    name: 'Горо',
-    surname: 'Дзин',
-    age: 48,
-    gender: 'm',
-    role: 'Владелец клуба «Акарэн»',
-    bio: 'Горо держит самый громкий клуб ночного квартала. Он знает всех, и все должны ему. Говорят, он не человек.',
-    personality: 'Холодный, вежливый, опасный.',
-    secret: 'Горо — гул, который отказался от охоты и кормится только RC-клетками из лаборатории. Он покровительствует Мире.',
-    color: '#8a3a5a',
-    look: { gender: 'm', hair: 4, hairColor: '#141019', eyeColor: '#b03a3a', outfit: 5, outfitColor: '#1a1a22', accessory: 0, build: 2, height: 3, skin: '#c89060' },
-    schedule: [
-      { from: 18 * 60, to: 6 * 60, map: 'club', x: 6, y: 2, label: 'Клуб «Акарэн»' },
-      { from: 6 * 60, to: 18 * 60, map: 'hideout', x: 20, y: 4, label: 'Убежище' },
-    ],
-    phone: false,
-    affectionBase: 5,
-  },
-};
-
-// ---------------- AMBIENT NPC ----------------
-export const AMBIENT_LINES: string[] = [
-  'Говорят, ночью в «Акарэн» лучше не ходить в одиночку.',
-  'Я снова видел, как кто-то исчез в переулке за клубом.',
-  'Дождь не прекращается третью неделю. Странный год.',
-  'Ты слышал про гулей? Нет? Ну и ладно. Не буду портить тебе вечер.',
-  'Кафе «Акари» — лучшее место в городе. Только не спрашивай владельца о прошлом.',
-  'В полицейском участке снова дежурство. Что-то случилось.',
-  'Цены на рамен выросли. Всё из-за перевозок с севера.',
-  'Мой брат пропал месяц назад. Полиция бездействует.',
-  'Говорят, в старом соборе видели свет. Но туда лучше не соваться.',
-  'Ночная смена — лучшее время, чтобы остаться незамеченным.',
-  'Я не верю в гулей. Это просто городские страшилки.',
-  'У университета сегодня собрание. Что-то про пропавших студентов.',
+export const SPECIES: Species[] = [
+  { id: 'human', name: 'Человек', plural: 'люди', lifespan: [72, 96], magic: 0.1, strength: 0.5, aggression: 0.3, rarity: 0.52, desc: 'Короткая жизнь, но упорство и амбиции компенсируют многое.', weakness: 'Уязвим к магии и болезням.' },
+  { id: 'vampire', name: 'Вампир', plural: 'вампиры', lifespan: [380, 900], magic: 0.75, strength: 0.95, aggression: 0.6, rarity: 0.09, desc: 'Вечная жизнь, скорость и обаяние. Платит за это жаждой и солнцем.', weakness: 'Солнечный свет, серебро, жажда крови.' },
+  { id: 'werewolf', name: 'Оборотень', plural: 'оборотни', lifespan: [95, 165], magic: 0.3, strength: 1.0, aggression: 0.85, rarity: 0.09, desc: 'Сила зверя и верность стае. Гнев — опасный союзник.', weakness: 'Серебро, полнолуние, ярость.' },
+  { id: 'witch', name: 'Ведьма', plural: 'ведьмы', lifespan: [120, 210], magic: 1.0, strength: 0.4, aggression: 0.4, rarity: 0.09, desc: 'Магия — наследство и проклятие. Знание важнее силы.', weakness: 'Железо, усталость от заклинаний, долги перед источниками.' },
+  { id: 'banshee', name: 'Банши', plural: 'банши', lifespan: [150, 320], magic: 0.9, strength: 0.3, aggression: 0.2, rarity: 0.05, desc: 'Слышит смерть раньше, чем она приходит. Печаль — её спутница.', weakness: 'Шум, толпа, собственные видения.' },
+  { id: 'fae', name: 'Фея', plural: 'фей', lifespan: [600, 1400], magic: 1.0, strength: 0.3, aggression: 0.35, rarity: 0.05, desc: 'Древняя кровь, чуждые мораль и долг памяти.', weakness: 'Железо, ложь, обещания.' },
+  { id: 'demon', name: 'Демон', plural: 'демоны', lifespan: [800, 2200], magic: 1.0, strength: 0.9, aggression: 0.9, rarity: 0.03, desc: 'Сила, рождённая в огне. Контракты и цена — его стихия.', weakness: 'Свет, святые имена, слово, данное однажды.' },
+  { id: 'hybrid', name: 'Гибрид', plural: 'гибриды', lifespan: [180, 520], magic: 0.85, strength: 0.8, aggression: 0.6, rarity: 0, desc: 'Две крови в одном теле. Ни одно общество не принимает его полностью.', weakness: 'Внутренний конфликт, стереотипы обоих миров.' },
 ];
 
-// ---------------- STORY ----------------
-export interface ChapterDef {
-  n: number;
-  title: string;
-  text: string;
-  day: number;
-}
+export const SPECIES_MAP: Record<string, Species> = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
 
-export const CHAPTERS: ChapterDef[] = [
-  { n: 0, title: 'Пролог: Дождливый город', text: 'Карасу-Сити встречает тебя запахом мокрого асфальта и кофе. Вперёд — целая жизнь.', day: 1 },
-  { n: 1, title: 'Глава I. Тени', text: 'Ночью город меняется. И не все, кто выходит на улицу, — люди.', day: 3 },
-  { n: 2, title: 'Глава II. Исчезновения', text: 'Слишком много людей пропадает без следа. Слишком много молчания вокруг.', day: 5 },
-  { n: 3, title: 'Глава III. Выбор', text: 'Одна жизнь. Два пути. И только ты решаешь, кем стать.', day: 7 },
-  { n: 4, title: 'Глава IV. Две стороны', text: 'Мир не делится на чёрное и белое. Но каждому приходится выбрать цвет.', day: 10 },
-  { n: 5, title: 'Глава V. Трещины', text: 'Доверие — редкая валюта. Сегодня кто-то заплатит ею сполна.', day: 13 },
-  { n: 6, title: 'Глава VI. Финал', text: 'Всё, что ты сделал, приводит тебя сюда. Один город. Одна жизнь. Два пути.', day: 16 },
+export const NAMES: Record<string, { first: Record<string, string[]>; last: string[] }> = {
+  russian: {
+    first: {
+      m: ['Алексей', 'Дмитрий', 'Игорь', 'Максим', 'Артём', 'Никита', 'Роман', 'Кирилл', 'Владимир', 'Сергей'],
+      f: ['Анна', 'Мария', 'Елена', 'Ольга', 'Наталья', 'Ирина', 'Светлана', 'Татьяна', 'Вера', 'Дарья'],
+    },
+    last: ['Волков', 'Морозов', 'Соколов', 'Кузнецов', 'Лебедев', 'Козлов', 'Орлов', 'Зимин', 'Громов', 'Тёмный'],
+  },
+  japanese: {
+    first: {
+      m: ['Кайто', 'Рэн', 'Хару', 'Сора', 'Такэси', 'Юки', 'Аои', 'Рэй', 'Минато', 'Дзин'],
+      f: ['Юи', 'Хана', 'Сакура', 'Аяка', 'Мия', 'Рин', 'Каори', 'Нами', 'Цукико', 'Эми'],
+    },
+    last: ['Мори', 'Амамия', 'Кагами', 'Фудзивара', 'Оку', 'Татибана', 'Куро', 'Хосино', 'Синдзю', 'Ямато'],
+  },
+  european: {
+    first: {
+      m: ['Люк', 'Анри', 'Маркус', 'Эдвард', 'Виктор', 'Адриан', 'Теодор', 'Дамиан', 'Феликс', 'Оскар'],
+      f: ['Элен', 'Изабель', 'Шарлотта', 'Аделаида', 'Вивьен', 'Корнелия', 'Селена', 'Марго', 'Одетта', 'Летисия'],
+    },
+    last: ['Блэквуд', 'Равенкрофт', 'Монтгомери', 'Ашер', 'Валлор', 'Кров', 'Сен-Клер', 'Дюваль', 'Гримм', 'Хейл'],
+  },
+  arabic: {
+    first: {
+      m: ['Омар', 'Халид', 'Тарик', 'Зайд', 'Амир', 'Самир', 'Джамиль', 'Фарид'],
+      f: ['Лейла', 'Амира', 'Нура', 'Самира', 'Далия', 'Захра', 'Мариам', 'Сафия'],
+    },
+    last: ['Аль-Рашид', 'Ибн-Халдун', 'Аль-Фарид', 'Аш-Шамс', 'Аль-Масри', 'Ибн-Сина'],
+  },
+};
+
+export const CULTURES = Object.keys(NAMES);
+
+export const TEMPERAMENTS = ['Холерик', 'Сангвиник', 'Меланхолик', 'Флегматик'];
+export const TRAITS = ['добрый', 'жестокий', 'честный', 'лживый', 'амбициозный', 'ленивый', 'храбрый', 'трусливый', 'любопытный', 'скрытный', 'щедрый', 'жадный', 'романтичный', 'циничный', 'упрямый', 'уступчивый', 'гордый', 'застенчивый', 'мстительный', 'великодушный', 'холодный', 'страстный', 'расчётливый', 'импульсивный'];
+export const FEARS = ['темнота', 'одиночество', 'смерть', 'нищета', 'предательство', 'кровь', 'вода', 'толпа', 'замкнутые пространства', 'высота', 'безумие', 'потеря власти'];
+export const DESIRES = ['власть', 'богатство', 'любовь', 'знания', 'слава', 'свобода', 'семья', 'месть', 'мир', 'бессмертие', 'признание', 'тайна'];
+export const VALUES = ['семья', 'честь', 'знание', 'свобода', 'традиции', 'прогресс', 'вера', 'закон', 'сила', 'красота', 'справедливость', 'выгода'];
+export const AMBITIONS = ['стать правителем', 'основать династию', 'раскрыть древнюю тайну', 'стать легендой', 'защитить свой народ', 'отомстить врагу', 'накопить богатство', 'постичь магию', 'обрести семью', 'изменить мир', 'стать бессмертным', 'уничтожить порядок'];
+export const MOTTOES = ['Кровь помнит всё', 'Тьма — наш дом', 'Мы пережили богов', 'Честь выше жизни', 'Знание — сила', 'Из пепла — к звёздам', 'Семья прежде всего', 'Молчание дороже золота', 'Ни богов, ни хозяев', 'Век шёл — мы остались'];
+export const TITLES = ['Лорд', 'Леди', 'Граф', 'Барон', 'Маркиз', 'Старейшина', 'Архиепископ', 'Мастер', 'Прим', 'Регент'];
+export const ESTATES = ['родовое поместье', 'башня в старом городе', 'вилла у моря', 'замок в горах', 'особняк в столице', 'подземные чертоги', 'остров-крепость', 'усадьба с виноградниками'];
+export const SECRETS = ['склеп под алтарём', 'древний договор с демонами', 'проклятая родословная', 'спрятанный артефакт', 'измена, о которой молчат', 'двойная бухгалтерия', 'тайна происхождения рода', 'зарытый архив'];
+
+export const ERAS: Era[] = [
+  { name: 'Эпоха Тумана', from: 0, tech: 0, desc: 'Мир только пробуждается: племена, культы, первые города-государства.' },
+  { name: 'Эпоха Королевств', from: 300, tech: 30, desc: 'Династии, войны за земли, первые магические ордена.' },
+  { name: 'Эпоха Возрождения', from: 700, tech: 60, desc: 'Города растут, университеты и тайные академии открывают двери.' },
+  { name: 'Эпоха Пара', from: 1100, tech: 100, desc: 'Индустрия и магия сплетаются; скрытые города уходят в тень.' },
+  { name: 'Эпоха Неона', from: 1450, tech: 150, desc: 'Мегаполисы, корпорации, вампирские синдикаты и охотничьи ордена.' },
+  { name: 'Информационная эпоха', from: 1800, tech: 210, desc: 'Сети, surveillance, магия в кремнии. Мир на пороге звёзд.' },
+  { name: 'Космическая эпоха', from: 2100, tech: 300, desc: 'Колонии, межзвёздная торговля и новые формы жизни.' },
 ];
 
-export interface EndingDef {
-  id: string;
-  title: string;
-  text: string;
-  tone: 'good' | 'neutral' | 'bad' | 'secret';
-}
-
-export const ENDINGS: Record<string, EndingDef> = {
-  ending_normal: {
-    id: 'ending_normal',
-    title: 'Обычная жизнь',
-    text: 'Ты остался собой. Работа, друзья, дождь за окном. Город так и не узнал, что могло бы случиться. Но ты знаешь — и этого достаточно.',
-    tone: 'neutral',
-  },
-  ending_career: {
-    id: 'ending_career',
-    title: 'Вершина',
-    text: 'Ты построил карьеру, о которой другие только мечтают. В «Рэйн» о тебе говорят с уважением, а в «Акари» наливают кофе без заказа. Человек, который всего добился сам.',
-    tone: 'good',
-  },
-  ending_hero: {
-    id: 'ending_hero',
-    title: 'Защитник',
-    text: 'Ты встал между людьми и монстрами — и не отступил. Каэдэ называет тебя напарником. Говорят, в отделе теперь рассказывают о тебе новичкам.',
-    tone: 'good',
-  },
-  ending_ghoul_boss: {
-    id: 'ending_ghoul_boss',
-    title: 'Король ночи',
-    text: 'Ночной квартал склоняется перед тобой. Ты получил силу, свободу и цену, которую платят только один раз. Город принадлежит тебе — но по ночам ты слышишь, как он боится.',
-    tone: 'bad',
-  },
-  ending_ghoul_peace: {
-    id: 'ending_ghoul_peace',
-    title: 'Мост',
-    text: 'Ты нашёл способ жить между двумя мирами. Люди и гули не полюбили друг друга — но перестали убивать. Хидео говорит, что это и есть победа.',
-    tone: 'good',
-  },
-  ending_exile: {
-    id: 'ending_exile',
-    title: 'Изгой',
-    text: 'Ни те, ни другие не приняли тебя. Ты уходишь из Карасу-Сити с одним рюкзаком и именем, которое никто не произносит вслух.',
-    tone: 'bad',
-  },
-  ending_secret: {
-    id: 'ending_secret',
-    title: 'Секрет: Третья сторона',
-    text: 'Ты не выбрал ни людей, ни гулей. Ты выбрал город — весь, целиком, с его страхами и надеждами. В архивах отдела появится новая папка с твоим именем. А в «Акари» на стене появится твоя фотография. Хидео улыбнётся и скажет: «Я знал, что ты справишься».',
-    tone: 'secret',
-  },
+export const JOBS: Record<string, string[]> = {
+  human: ['курьер', 'офисный клерк', 'журналист', 'врач', 'адвокат', 'учитель', 'инженер', 'полицейский', 'программист', 'архивариус'],
+  vampire: ['владелец клуба', 'банкир', 'коллекционер', 'куратор музея', 'ночной таксист', 'адвокат', 'продюсер'],
+  werewolf: ['охотник', 'тренер', 'лесник', 'вышибала', 'спасатель', 'строитель', 'егерь'],
+  witch: ['травница', 'архивист', 'преподаватель', 'алхимик', 'библиотекарь', 'целитель', 'составитель ритуалов'],
+  banshee: 'психолог|медиум|патологоанатом|социальный работник|архивариус'.split('|'),
+  fae: ['ювелир', 'музыкант', 'дипломат', 'антиквар', 'куратор галереи', 'поэт'],
+  demon: ['торговец контрактами', 'финансист', 'владелец казино', 'адвокат дьявола', 'брокер душ'],
+  hybrid: ['наёмник', 'детектив', 'исследователь', 'контрабандист', 'охотник за головами'],
 };
 
-export const KAGUNE_TYPES = [
-  { id: 'ukaku', name: 'Укаку', desc: 'Крылья из RC-клеток. Скорость, дальние атаки, слабая защита.', color: '#ff4a6a', style: 'Скорость и дистанция' },
-  { id: 'koukaku', name: 'Коукаку', desc: 'Тяжёлый щит-клинок. Медленно, но удар пробивает почти всё.', color: '#c8c8d8', style: 'Защита и мощь' },
-  { id: 'rinkaku', name: 'Ринкаку', desc: 'Четыре подвижных щупальца. Универсальный стиль и комбинации.', color: '#ff2a4a', style: 'Комбинации и контроль' },
-  { id: 'bikaku', name: 'Бикаку', desc: 'Мощный хвост. Баланс дальности, скорости и урона.', color: '#ff6a3a', style: 'Баланс и прорыв' },
-] as const;
+export const ORG_TYPES = ['Орден охотников', 'Совет оборотней', 'Вампирский синдикат', 'Магическая академия', 'Исследовательский институт', 'Древний религиозный орден', 'Тайное общество', 'Криминальная группировка', 'Лига защиты существ', 'Межзвёздная корпорация'];
 
-export const GHoul_SKILLS: Record<string, { name: string; desc: string; cost: number; req: number; type: 'active' | 'passive' }[]> = {
-  ukaku: [
-    { name: 'Осколочный залп', desc: 'Выстрел 5 осколками перед собой.', cost: 1, req: 1, type: 'active' },
-    { name: 'Крылья', desc: 'Ускорение и dodge-запас.', cost: 1, req: 2, type: 'passive' },
-    { name: 'Шквал', desc: 'Волна осколков по кругу.', cost: 2, req: 3, type: 'active' },
-  ],
-  koukaku: [
-    { name: 'Щит', desc: 'Блокирует 70% урона 3 секунды.', cost: 1, req: 1, type: 'active' },
-    { name: 'Тяжёлый клинок', desc: 'Мощный удар по площади.', cost: 1, req: 2, type: 'active' },
-    { name: 'Броня', desc: 'Постоянно -20% получаемого урона.', cost: 2, req: 3, type: 'passive' },
-  ],
-  rinkaku: [
-    { name: 'Хлыст', desc: 'Дальний удар щупальцами.', cost: 1, req: 1, type: 'active' },
-    { name: 'Кольцо', desc: 'Круговой удар вокруг себя.', cost: 1, req: 2, type: 'active' },
-    { name: 'Регенерация', desc: 'Медленное восстановление HP.', cost: 2, req: 3, type: 'passive' },
-  ],
-  bikaku: [
-    { name: 'Удар хвостом', desc: 'Быстрый удар в широком секторе.', cost: 1, req: 1, type: 'active' },
-    { name: 'Рывок', desc: 'Бросок вперёд сквозь врагов.', cost: 1, req: 2, type: 'active' },
-    { name: 'Шипы', desc: 'Урон по области позади.', cost: 2, req: 3, type: 'active' },
-  ],
-};
+export const ORG_TEMPLATES: { name: string; type: string; ideology: string; power: number; territory: string }[] = [
+  { name: 'Орден Серебряного Клинка', type: 'Орден охотников', ideology: 'Люди должны быть защищены от чудовищ — любой ценой.', power: 62, territory: 'Эпоха Неона' },
+  { name: 'Круг Лунного Волка', type: 'Совет оборотней', ideology: 'Стая — это семья. Клеветникам — клыки.', power: 55, territory: 'Волчья Падь' },
+  { name: 'Синдикат Алой Розы', type: 'Вампирский синдикат', ideology: 'Вечность длинна: её нужно красиво обустроить.', power: 70, territory: 'Кровавый Двор' },
+  { name: 'Академия Северной Короны', type: 'Магическая академия', ideology: 'Знание обязывает. Сила — следствие.', power: 58, territory: 'Башня Короны' },
+  { name: 'Институт Тайных Явлений', type: 'Исследовательский институт', ideology: 'Всё можно измерить. Даже чудо.', power: 44, territory: 'Карасу-Сити' },
+  { name: 'Орден Пепельной Свечи', type: 'Древний религиозный орден', ideology: 'Пламя помнит тех, кого забыли боги.', power: 40, territory: 'Пепельный собор' },
+  { name: 'Маска Молчания', type: 'Тайное общество', ideology: 'Кто знает — молчит. Кто молчит — выживает.', power: 50, territory: 'Ночной Лондриум' },
+  { name: 'Вороны Кобаяси', type: 'Криминальная группировка', ideology: 'Порядок — это просто чей-то бизнес.', power: 66, territory: 'Карасу-Сити' },
+  { name: 'Лига Свободных', type: 'Лига защиты существ', ideology: 'Ни одного вида не вырежут во имя страха.', power: 38, territory: 'Сеть убежищ' },
+  { name: 'Корпорация «Звёздный Путь»', type: 'Межзвёздная корпорация', ideology: 'Космос — рынок. Рынок — закон.', power: 74, territory: 'Орбитальные колонии' },
+];
 
-export function initialKagune(): KaguneState {
-  return { type: null, awakened: false, level: 0, points: 0, skills: {}, hunger: 100, exposed: 0, mask: false };
-}
+export const SETTLEMENTS: { id: string; name: string; kind: string; population: number; species: Record<string, number>; gov: string; wealth: number; danger: number; hidden: boolean }[] = [
+  { id: 'karasu', name: 'Карасу-Сити', kind: 'мегаполис', population: 320000, species: { human: 0.86, vampire: 0.05, witch: 0.04, werewolf: 0.03, other: 0.02 }, gov: 'Выборное руководство', wealth: 80, danger: 45, hidden: false },
+  { id: 'londrium', name: 'Ночной Лондриум', kind: 'тайный город', population: 41000, species: { vampire: 0.5, human: 0.2, fae: 0.12, demon: 0.08, witch: 0.1 }, gov: 'Клановое правление', wealth: 88, danger: 62, hidden: true },
+  { id: 'wolfpit', name: 'Волчья Падь', kind: 'деревня оборотней', population: 6200, species: { werewolf: 0.78, human: 0.14, witch: 0.08 }, gov: 'Совет старейшин', wealth: 42, danger: 55, hidden: true },
+  { id: 'bloodcourt', name: 'Кровавый Двор', kind: 'вампирская территория', population: 9000, species: { vampire: 0.7, human: 0.2, demon: 0.1 }, gov: 'Монархия', wealth: 95, danger: 78, hidden: true },
+  { id: 'mistcoven', name: 'Ковен Тумана', kind: 'поселение ведьм', population: 2400, species: { witch: 0.72, banshee: 0.1, fae: 0.08, human: 0.1 }, gov: 'Теократия', wealth: 60, danger: 50, hidden: true },
+  { id: 'agraat', name: 'Подземный Аграат', kind: 'подземный город', population: 18000, species: { human: 0.4, werewolf: 0.2, vampire: 0.15, fae: 0.1, other: 0.15 }, gov: 'Военная власть', wealth: 52, danger: 70, hidden: true },
+  { id: 'crown', name: 'Башня Северной Короны', kind: 'магическая академия', population: 1400, species: { witch: 0.5, fae: 0.15, human: 0.2, banshee: 0.05, vampire: 0.1 }, gov: 'Совет старейшин', wealth: 74, danger: 30, hidden: true },
+  { id: 'ashen', name: 'Пепельный Собор', kind: 'древний орден', population: 700, species: { human: 0.5, demon: 0.1, witch: 0.2, fae: 0.1, other: 0.1 }, gov: 'Теократия', wealth: 66, danger: 40, hidden: true },
+  { id: 'ruins', name: 'Забытые Сады', kind: 'заброшенное поселение', population: 0, species: {}, gov: 'Независимая коммуна', wealth: 10, danger: 85, hidden: true },
+];
 
-export function isGhoul(s: GameState): boolean {
-  return !!s.ghoul.awakened && !!s.ghoul.type;
-}
+export const ARTIFACTS: { name: string; kind: ArtifactKind; rarity: Rarity; origin: string; effect: string; curse: string | null }[] = [
+  { name: 'Сердце Первого Восхода', kind: 'Источник', rarity: 'Мифический', origin: 'Эпоха Тумана', effect: 'Удваивает магический потенциал владельца.', curse: 'Каждое использование отнимает год жизни.' },
+  { name: 'Клык Лунной Матери', kind: 'Реликвия', rarity: 'Легендарный', origin: 'Волчья Падь', effect: 'Оборотень сохраняет разум в любой форме.', curse: null },
+  { name: 'Кровавый Гримуар Амарант', kind: 'Книга', rarity: 'Очень редкий', origin: 'Кровавый Двор', effect: 'Открывает запретные ритуалы крови.', curse: 'Читающий теряет память о близких.' },
+  { name: 'Печать Молчания', kind: 'Печать', rarity: 'Легендарный', origin: 'Ночной Лондриум', effect: 'Скрывает владельца от любого взгляда.', curse: 'Нельзя снять, пока жив его создатель.' },
+  { name: 'Кольцо Трёх Обетов', kind: 'Украшение', rarity: 'Редкий', origin: 'Эпоха Королевств', effect: 'Три раза спасает от смерти.', curse: 'Четвёртый обет забирает душу.' },
+  { name: 'Клинок Пепельной Клятвы', kind: 'Оружие', rarity: 'Легендарный', origin: 'Пепельный Собор', effect: 'Игровое оружие: +30 к силе в бою.', curse: 'Каждый удар требует крови владельца.' },
+  { name: 'Терминал Звёздной Сети', kind: 'Технология', rarity: 'Очень редкий', origin: 'Космическая эпоха', effect: 'Доступ к межзвёздной торговле.', curse: null },
+  { name: 'Осколок Забытых Садов', kind: 'Реликвия цивилизации', rarity: 'Легендарный', origin: 'Забытые Сады', effect: 'Открывает путь в разрушенные города.', curse: 'Владелец видит призраков прошлого.' },
+  { name: 'Слеза Банши', kind: 'Украшение', rarity: 'Редкий', origin: 'Ковен Тумана', effect: 'Предупреждает о смерти за сутки.', curse: 'Владелец слышит чужие похороны.' },
+  { name: 'Сосуд Древней Тьмы', kind: 'Источник', rarity: 'Мифический', origin: 'Эпоха Тумана', effect: 'Даёт демоническую силу на один час.', curse: 'После этого — сутки слабости.' },
+  { name: 'Перчатка Ткача', kind: 'Украшение', rarity: 'Обычный', origin: 'Эпоха Возрождения', effect: 'Мелкие бытовые чары.', curse: null },
+  { name: 'Карта Подземного Аграата', kind: 'Реликвия', rarity: 'Редкий', origin: 'Подземный Аграат', effect: 'Открывает скрытые пути города.', curse: null },
+  { name: 'Корона Вечного Ночи', kind: 'Реликвия', rarity: 'Мифический', origin: 'Кровавый Двор', effect: 'Подчиняет вампиров старше века.', curse: 'Носитель не может выйти на солнце.' },
+  { name: 'Свиток Тысячи Имён', kind: 'Книга', rarity: 'Очень редкий', origin: 'Башня Северной Короны', effect: 'Позволяет изучить любую способность.', curse: 'Каждое имя требует воспоминания.' },
+  { name: 'Куб Хроноса', kind: 'Технология', rarity: 'Легендарный', origin: 'Информационная эпоха', effect: 'Останавливает время в комнате.', curse: null },
+  { name: 'Порошок Лунного Света', kind: 'Источник', rarity: 'Обычный', origin: 'Волчья Падь', effect: 'Лечит раны оборотней.', curse: null },
+  { name: 'Маска Безликого', kind: 'Реликвия', rarity: 'Очень редкий', origin: 'Маска Молчания', effect: 'Скрывает личность и запах.', curse: 'Маска постепенно стирает лицо.' },
+  { name: 'Сердце Ледяной Долины', kind: 'Источник', rarity: 'Легендарный', origin: 'Эпоха Королевств', effect: 'Замораживает целую долину.', curse: 'Владелец теряет тепло тела.' },
+  { name: 'Кодекс Серебряного Клинка', kind: 'Книга', rarity: 'Редкий', origin: 'Орден Серебряного Клинка', effect: '+20 к знаниям о охоте.', curse: null },
+  { name: 'Амулет Трёх Сестёр', kind: 'Украшение', rarity: 'Редкий', origin: 'Ковен Тумана', effect: 'Защищает от проклятий.', curse: 'Раз в год требует жертвы.' },
+  { name: 'Клинок Ворона', kind: 'Оружие', rarity: 'Обычный', origin: 'Карасу-Сити', effect: 'Игровое оружие: +10 к силе.', curse: null },
+  { name: 'Печать Врат Аграата', kind: 'Печать', rarity: 'Очень редкий', origin: 'Подземный Аграат', effect: 'Открывает врата подземного города.', curse: null },
+  { name: 'Пламя Пепельной Свечи', kind: 'Источник', rarity: 'Легендарный', origin: 'Пепельный Собор', effect: 'Воскрешает один раз.', curse: 'Воскрешённый служит ордену.' },
+  { name: 'Глитч-Кристалл', kind: 'Технология', rarity: 'Редкий', origin: 'Информационная эпоха', effect: 'Взламывает цифровые замки.', curse: 'Иногда показывает ложные данные.' },
+  { name: 'Якорь Орбиты', kind: 'Технология', rarity: 'Очень редкий', origin: 'Космическая эпоха', effect: 'Позволяет дышать в космосе.', curse: null },
+  { name: 'Кости Первого Короля', kind: 'Реликвия', rarity: 'Мифический', origin: 'Эпоха Королевств', effect: 'Даёт право на трон древней династии.', curse: 'Претенденты будут охотиться за владельцем.' },
+  { name: 'Зеркало Истинного Имени', kind: 'Реликвия', rarity: 'Легендарный', origin: 'Эпоха Возрождения', effect: 'Показывает истинный облик любого существа.', curse: 'Владелец видит и свою истинную суть.' },
+  { name: 'Песочные Часы Вечности', kind: 'Источник', rarity: 'Мифический', origin: 'Эпоха Тумана', effect: 'Останавливают старение на 10 лет.', curse: 'Песок — чужие жизни.' },
+];
 
-export const SKILL_NAMES: Record<string, string> = {
-  strength: 'Сила',
-  intellect: 'Интеллект',
-  charisma: 'Харизма',
-  observation: 'Наблюдательность',
-  combat: 'Боевой навык',
-  ghoulPower: 'Сила гуля',
-};
+export const INSTITUTIONS = [
+  { id: 'school', name: 'Начальная школа «Ясный День»', stage: 'school', minAge: 6, years: 6, tuition: 0, rep: 20, req: 0 },
+  { id: 'college', name: 'Колледж Карасу', stage: 'college', minAge: 16, years: 3, tuition: 3000, rep: 35, req: 25 },
+  { id: 'university', name: 'Университет Северной Короны', stage: 'university', minAge: 18, years: 4, tuition: 12000, rep: 55, req: 45 },
+  { id: 'academy', name: 'Академия Арканы', stage: 'academy', minAge: 16, years: 5, tuition: 18000, rep: 70, req: 60 },
+  { id: 'military', name: 'Военная Академия Клинка', stage: 'military', minAge: 16, years: 3, tuition: 8000, rep: 50, req: 40 },
+  { id: 'institute', name: 'Институт Тайных Явлений', stage: 'institute', minAge: 20, years: 3, tuition: 15000, rep: 65, req: 65 },
+];
+
+export const MAJORS = ['магическая теория', 'прикладная алхимия', 'история скрытых миров', 'боевые искусства', 'ритуалистика', 'политология', 'медицина', 'космическая инженерия', 'архивное дело', 'демонология'];
+
+export const CLUBS = ['Клуб ритори­ки', 'Кружок алхимии', 'Театральная студия', 'Клуб фехтования', 'Общество архивистов', 'Музыкальный кружок', 'Клуб астрономии', 'Дебаты', 'Спортивная секция', 'Клуб программистов'];
+
+export const PLAYER_EVENTS: { minAge: number; maxAge: number; title: string; text: string; options: { label: string; effect: string; result: string }[] }[] = [
+  { minAge: 6, maxAge: 17, title: 'Школьный вызов', text: 'В школе объявили конкурс проектов. Участвуешь?', options: [{ label: 'Взяться за сложный проект', effect: 'int+4,energy-8', result: 'Проект взял главный приз — тебя заметили.' }, { label: 'Сделать что-нибудь простое', effect: 'int+1,money+50', result: 'Скромно, но работу оценили.' }, { label: 'Пропустить', effect: 'mood-4', result: 'Ты остался в стороне — и немного жалеешь.' }] },
+  { minAge: 16, maxAge: 90, title: 'Незнакомец в переулке', text: 'Тебя окликает незнакомец и предлагает «лёгкие деньги».', options: [{ label: 'Согласиться', effect: 'money+800,criminal+6', result: 'Деньги пришли. И репутация тоже — не самая хорошая.' }, { label: 'Отказаться', effect: 'mood+2', result: 'Ты ушёл. Интуиция — тоже аргумент.' }, { label: 'Сообщить в орден', effect: 'rep+3,money+200', result: 'Орден благодарен: тебе заплатили за информацию.' }] },
+  { minAge: 18, maxAge: 100, title: 'Старый друг', text: 'Друг детства просит помочь с рискованным делом.', options: [{ label: 'Помочь', effect: 'money+300,trust+5', result: 'Дело выгорело, дружба стала крепче.' }, { label: 'Отказать', effect: 'mood-3', result: 'Друг затаил обиду.' }] },
+  { minAge: 20, maxAge: 100, title: 'Приглашение в тайное общество', text: 'Тебя приглашают на закрытый вечер. Там говорят о вещах, о которых молчат.', options: [{ label: 'Пойти', effect: 'rep+5,int+2', result: 'Ты узнал имена, которые открывают двери.' }, { label: 'Не ходить', effect: 'mood+1', result: 'Ты решил не связываться.' }] },
+  { minAge: 25, maxAge: 110, title: 'Семейный архив', text: 'В архиве рода нашли письмо, которое меняет всё.', options: [{ label: 'Изучить', effect: 'int+5,artifact', result: 'Среди бумаг оказался древний артефакт.' }, { label: 'Сжечь', effect: 'sanity+4', result: 'Некоторые тайны лучше оставить в пепле.' }] },
+  { minAge: 30, maxAge: 120, title: 'Политический кризис', text: 'В городе назревает переворот. Твоё имя звучит в списках.', options: [{ label: 'Поддержать реформаторов', effect: 'political+8,rep+4', result: 'Реформаторы запомнили твою помощь.' }, { label: 'Поддержать власть', effect: 'political+5,money+1500', result: 'Власть заплатила — и взяла на заметку.' }, { label: 'Сохранить нейтралитет', effect: 'sanity+3', result: 'Ты пережил смуту, не примкнув ни к одной стороне.' }] },
+  { minAge: 40, maxAge: 130, title: 'Болезнь', text: 'Врачи находят тревожные симптомы.', options: [{ label: 'Лечиться у лучших', effect: 'money-4000,health+15', result: 'Лечение помогло.' }, { label: 'Народные средства', effect: 'money-300,health-5', result: 'Стало легче, но не до конца.' }, { label: 'Игнорировать', effect: 'health-15', result: 'Болезнь не прошла сама.' }] },
+  { minAge: 50, maxAge: 150, title: 'Наследник', text: 'Родня требует раздела имущества.', options: [{ label: 'Разделить по закону', effect: 'money-2000,rep+3', result: 'Скандала удалось избежать.' }, { label: 'Оставить всё себе', effect: 'money+4000,rep-5', result: 'Богатство выросло, семья — нет.' }] },
+];
+
+export const ENDINGS = [
+  { id: 'legend', title: 'Легенда', cond: 'Известность ≥ 85 и легенды о тебе', desc: 'О тебе рассказывают истории. Ими пугают детей и утешают стариков.' },
+  { id: 'dynasty', title: 'Основатель династии', cond: 'Династия могущественна', desc: 'Твой род переживёт века. Его имя вырубят на камне.' },
+  { id: 'dark', title: 'Тёмный владыка', cond: 'Криминал/политика ≥ 80', desc: 'Ты держал город в тени. Страх — тоже память.' },
+  { id: 'sage', title: 'Хранитель знаний', cond: 'Академическая репутация ≥ 80', desc: 'Твои записки изучают в академиях. Ты стал частью истории.' },
+  { id: 'war', title: 'Павший на войне', cond: 'Смерть в войне', desc: 'Ты умер так, как жил — в гуще событий.' },
+  { id: 'ascended', title: 'Вознесшийся', cond: 'Магия ≥ 90 в космическую эпоху', desc: 'Ты перестал быть просто существом. Оставшиеся смотрят в небо.' },
+  { id: 'forgotten', title: 'Забытый', cond: 'Низкие показатели', desc: 'Мир не заметил твоего ухода. Но ты жил — и это было.' },
+];

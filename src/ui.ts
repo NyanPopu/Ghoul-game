@@ -1,1561 +1,799 @@
-import type { GameState, Look, NpcEntity } from './types';
-import {
-  ACCESSORIES,
-  BUILDS,
-  EYE_COLORS,
-  HAIR_COLORS,
-  HAIR_STYLES,
-  OUTFITS,
-  OUTFIT_COLORS,
-} from './types';
-import { Game, createInitialState } from './game';
-import { ITEMS, JOBS, NPCS, QUESTS, KAGUNE_TYPES, GHoul_SKILLS, ENDINGS, isGhoul } from './data';
-import type { DlgNode } from './dialogues';
-import { characterCanvas } from './chars';
-import { fmtMoney, gameTimeString, hasSave, loadGame, clearSave, WEEK_DAYS, Input, AudioEngine, saveOptions } from './core';
-import { DISTRICTS } from './world';
-import { drawMenuBackground } from './render';
+// ─── Интерфейс ─────────────────────────────────────────────────────────────
+import { clamp, fmtMoney, fmtYear, roman } from './core';
+import { ERAS, SPECIES_MAP } from './data';
+import { makeFamily, newWorld as buildWorld, randomSpecies, speciesOf } from './model';
+import { createPlayer, familyOf, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
+import { deleteWorld, listWorlds, loadWorld, saveWorld, worldRng } from './save';
+import { ageOf, eraOf, recordEvent, yearTick, prehistory, populationOf } from './sim';
+import type { Gender, Person, SpeciesId, World } from './types';
 
-type PanelName = 'pause' | 'inventory' | 'phone' | 'journal' | 'map' | 'settings' | 'shop' | 'work' | 'metro' | 'skills' | 'help';
+type Rng = ReturnType<typeof worldRng>;
+
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+
+const SPECIES_TINT: Record<string, string> = {
+  human: '#e8b48c', vampire: '#d9c8c8', werewolf: '#c99a6b', witch: '#c9a8e8', banshee: '#bcd0e8', fae: '#b8e0c0', demon: '#e8a0a0', hybrid: '#d8b8d8',
+};
 
 export class UI {
-  root: HTMLElement;
-  game: Game | null = null;
-  private hud!: HTMLElement;
-  private promptEl!: HTMLElement;
-  private toastEl!: HTMLElement;
-  private dialogueEl!: HTMLElement;
-  private panelEl!: HTMLElement;
-  private menuEl!: HTMLElement;
-  private createEl!: HTMLElement;
-  private endingEl!: HTMLElement;
-  private chapterEl!: HTMLElement;
-  private minimap!: HTMLCanvasElement;
-  private portraitCanvas!: HTMLCanvasElement;
-  private panelName: PanelName | null = null;
-  private shopId = 'store';
-  private jobId = 'barista';
-  private typeTimer: number | null = null;
-  private typingText = '';
-  private typingIndex = 0;
-  private fullText = '';
-  private typingDone = false;
-  private currentNodes: DlgNode[] = [];
-  private lastHud = 0;
-  private lastMap = 0;
-  private quality: 'low' | 'medium' | 'high' = 'high';
-  private showFps = false;
-  private fps = 60;
-  private createLook: Look = {
-    gender: 'm',
-    hair: 1,
-    hairColor: HAIR_COLORS[1],
-    eyeColor: EYE_COLORS[1],
-    outfit: 0,
-    outfitColor: OUTFIT_COLORS[0],
-    accessory: 0,
-    build: 1,
-    height: 2,
-    skin: '#e8b48c',
-  };
-  private createDir: 0 | 1 | 2 | 3 = 0;
-  private createName = '';
-  private createSurname = '';
-  private createAge = 19;
-  private previewCanvas!: HTMLCanvasElement;
-  private confirmCb: (() => void) | null = null;
+  private root: HTMLElement;
+  w: World | null = null;
+  rng: Rng | null = null;
+  private tab = 'life';
+  private pending: GameEvent | null = null;
+  private ap = 2;
+  private eraFilter = '';
 
   constructor(root: HTMLElement) {
     this.root = root;
-    this.build();
-    this.bindEvents();
+    this.renderMenu();
   }
 
-  private build(): void {
-    this.root.innerHTML = `
-      <div id="hud" class="hidden">
-        <div class="hud-left">
-          <div class="portrait-wrap"><canvas id="portrait" width="72" height="72"></canvas></div>
-          <div class="vitals">
-            <div class="player-name" id="hud-name">—</div>
-            <div class="bar-row"><span class="bar-label">HP</span><div class="bar hp"><i id="bar-hp"></i></div><span class="bar-val" id="val-hp">100</span></div>
-            <div class="bar-row"><span class="bar-label">Энергия</span><div class="bar energy"><i id="bar-energy"></i></div><span class="bar-val" id="val-energy">100</span></div>
-            <div class="bar-row"><span class="bar-label">Настроение</span><div class="bar mood"><i id="bar-mood"></i></div><span class="bar-val" id="val-mood">70</span></div>
-            <div class="bar-row"><span class="bar-label">Голод</span><div class="bar hunger"><i id="bar-hunger"></i></div><span class="bar-val" id="val-hunger">80</span></div>
-            <div class="bar-row ghoul-only hidden" id="ghoul-row"><span class="bar-label">RC</span><div class="bar rc"><i id="bar-rc"></i></div><span class="bar-val" id="val-rc">0</span></div>
-          </div>
-          <div class="money" id="hud-money">¥0</div>
-        </div>
-        <div class="hud-right">
-          <div class="clock" id="hud-clock">08:00</div>
-          <div class="date" id="hud-date">Пн, день 1</div>
-          <div class="district" id="hud-district">Карасу-Сити</div>
-          <div class="hud-buttons">
-            <button class="hbtn" data-act="open-inventory" title="Инвентарь (I)">I</button>
-            <button class="hbtn" data-act="open-phone" title="Телефон (P)">P</button>
-            <button class="hbtn" data-act="open-journal" title="Журнал (L)">L</button>
-            <button class="hbtn" data-act="open-map" title="Карта (M)">M</button>
-            <button class="hbtn" data-act="open-skills" title="Способности">K</button>
-            <button class="hbtn" data-act="open-pause" title="Меню (Esc)">☰</button>
-          </div>
-        </div>
-        <div class="quest-tracker" id="quest-tracker"></div>
-        <div class="minimap-wrap"><canvas id="minimap" width="440" height="320"></canvas><div class="mm-label">КАРТА</div></div>
-        <div class="prompt" id="prompt"></div>
-        <div class="hint-bar">WASD — движение · E — действие · ЛКМ/Пробел — атака · Shift — уклонение · 1-4 — способности</div>
-        <div class="toast-stack" id="toasts"></div>
-        <div class="fps hidden" id="fps"></div>
-      </div>
-
-      <div id="dialogue" class="hidden">
-        <div class="dlg-box">
-          <div class="dlg-portrait"><canvas id="dlg-portrait" width="96" height="96"></canvas></div>
-          <div class="dlg-main">
-            <div class="dlg-name" id="dlg-name">—</div>
-            <div class="dlg-text" id="dlg-text"></div>
-            <div class="dlg-choices" id="dlg-choices"></div>
-          </div>
-          <div class="dlg-hint">E / клик — далее</div>
-        </div>
-      </div>
-
-      <div id="panel" class="hidden"><div class="panel-card" id="panel-card"></div></div>
-
-      <div id="main-menu">
-        <canvas id="menu-canvas" width="960" height="540"></canvas>
-        <div class="menu-overlay">
-          <div class="menu-top">
-            <div class="menu-kicker">2D RPG · OPEN WORLD · LIFE SIM</div>
-            <h1 class="title"><span class="t-bit">BIT</span> <span class="t-ghoul">GHOUL</span></h1>
-            <div class="menu-sub">ONE LIFE: TWO PATHS</div>
-          </div>
-          <div class="menu-buttons">
-            <button class="mbtn primary" data-act="new-game">Новая игра</button>
-            <button class="mbtn" data-act="continue-game" id="btn-continue">Продолжить</button>
-            <button class="mbtn" data-act="menu-settings">Настройки</button>
-            <button class="mbtn" data-act="menu-help">Как играть</button>
-          </div>
-          <div class="menu-foot">Карасу-Сити · дождь · 2026</div>
-        </div>
-      </div>
-
-      <div id="create" class="hidden">
-        <div class="create-card">
-          <div class="create-head">
-            <div>
-              <h2>Создание персонажа</h2>
-              <p>Одна жизнь. Ты решаешь, кем её прожить.</p>
-            </div>
-            <div class="create-nav">
-              <button class="mbtn small" data-act="create-random">Случайно</button>
-              <button class="mbtn small" data-act="create-back">Назад</button>
-            </div>
-          </div>
-          <div class="create-body">
-            <div class="create-preview">
-              <canvas id="preview" width="196" height="294"></canvas>
-              <div class="preview-name" id="preview-name">Новый житель</div>
-              <button class="mini" data-act="preview-rotate">⟳ Повернуть</button>
-            </div>
-            <div class="create-controls">
-              <div class="cc-row">
-                <label class="field"><span>Имя</span><input id="in-name" maxlength="14" value="Кайто" /></label>
-                <label class="field"><span>Фамилия</span><input id="in-surname" maxlength="16" value="Мори" /></label>
-                <label class="field"><span>Возраст</span><input id="in-age" type="number" min="16" max="45" value="19" /></label>
-              </div>
-              <div class="cc-group">
-                <div class="cc-title">Пол</div>
-                <div class="seg" id="seg-gender">
-                  <button data-gender="m" class="on">Мужской</button>
-                  <button data-gender="f">Женский</button>
-                </div>
-              </div>
-              <div class="cc-group">
-                <div class="cc-title">Причёска</div>
-                <div class="swatches" id="sw-hair"></div>
-              </div>
-              <div class="cc-group">
-                <div class="cc-title">Цвет волос</div>
-                <div class="swatches colors" id="sw-haircolor"></div>
-              </div>
-              <div class="cc-group">
-                <div class="cc-title">Цвет глаз</div>
-                <div class="swatches colors" id="sw-eyecolor"></div>
-              </div>
-              <div class="cc-group">
-                <div class="cc-title">Одежда</div>
-                <div class="swatches" id="sw-outfit"></div>
-              </div>
-              <div class="cc-group">
-                <div class="cc-title">Цвет одежды</div>
-                <div class="swatches colors" id="sw-outfitcolor"></div>
-              </div>
-              <div class="cc-group">
-                <div class="cc-title">Аксессуар</div>
-                <div class="swatches" id="sw-accessory"></div>
-              </div>
-              <div class="cc-group">
-                <div class="cc-title">Телосложение</div>
-                <div class="seg" id="seg-build">
-                  <button data-build="0">Худощавое</button>
-                  <button data-build="1" class="on">Среднее</button>
-                  <button data-build="2">Крепкое</button>
-                </div>
-              </div>
-              <div class="cc-group">
-                <div class="cc-title">Рост</div>
-                <input type="range" id="in-height" min="0" max="3" step="1" value="2" />
-              </div>
-            </div>
-          </div>
-          <div class="create-foot">
-            <div class="create-tip">Внешность сохраняется на всё прохождение. Одежду можно менять в магазине.</div>
-            <button class="mbtn primary" data-act="create-start">Начать жизнь</button>
-          </div>
-        </div>
-      </div>
-
-      <div id="ending" class="hidden">
-        <div class="ending-card">
-          <div class="ending-kicker" id="ending-kicker">КОНЦОВКА</div>
-          <h2 id="ending-title">—</h2>
-          <p id="ending-text"></p>
-          <div class="ending-stats" id="ending-stats"></div>
-          <button class="mbtn primary" data-act="new-game">Новая жизнь</button>
-        </div>
-      </div>
-
-      <div id="chapter-card" class="hidden">
-        <div class="chapter-inner">
-          <div class="chapter-kicker">BITGHOUL</div>
-          <h2 id="chapter-title"></h2>
-          <p id="chapter-text"></p>
-        </div>
-      </div>
-
-      <div id="confirm" class="hidden">
-        <div class="confirm-card">
-          <p id="confirm-text"></p>
-          <div class="confirm-buttons">
-            <button class="mbtn primary" data-act="confirm-yes">Да</button>
-            <button class="mbtn" data-act="confirm-no">Отмена</button>
-          </div>
-        </div>
-      </div>
-    `;
-    this.hud = this.root.querySelector('#hud') as HTMLElement;
-    this.promptEl = this.root.querySelector('#prompt') as HTMLElement;
-    this.toastEl = this.root.querySelector('#toasts') as HTMLElement;
-    this.dialogueEl = this.root.querySelector('#dialogue') as HTMLElement;
-    this.panelEl = this.root.querySelector('#panel') as HTMLElement;
-    this.menuEl = this.root.querySelector('#main-menu') as HTMLElement;
-    this.createEl = this.root.querySelector('#create') as HTMLElement;
-    this.endingEl = this.root.querySelector('#ending') as HTMLElement;
-    this.chapterEl = this.root.querySelector('#chapter-card') as HTMLElement;
-    this.minimap = this.root.querySelector('#minimap') as HTMLCanvasElement;
-    this.portraitCanvas = this.root.querySelector('#portrait') as HTMLCanvasElement;
-    this.previewCanvas = this.root.querySelector('#preview') as HTMLCanvasElement;
+  // ── примитивы ────────────────────────────────────────────────────────────
+  private set(html: string) {
+    this.root.innerHTML = html;
   }
 
-  private bindEvents(): void {
-    this.root.addEventListener('click', (ev) => {
-      const target = ev.target as HTMLElement;
-      const btn = target.closest('[data-act]') as HTMLElement | null;
-      if (btn) {
-        const act = btn.dataset.act as string;
-        this.handleAction(act, btn);
-        return;
-      }
-      const sw = target.closest('[data-sw]') as HTMLElement | null;
-      if (sw) {
-        this.handleSwatch(sw);
-        return;
-      }
-      const gen = target.closest('[data-gender]') as HTMLElement | null;
-      if (gen) {
-        this.createLook.gender = gen.dataset.gender as 'm' | 'f';
-        this.renderCreateControls();
-        this.refreshPreview();
-        return;
-      }
-      const build = target.closest('[data-build]') as HTMLElement | null;
-      if (build) {
-        this.createLook.build = parseInt(build.dataset.build as string);
-        this.renderCreateControls();
-        this.refreshPreview();
-        return;
-      }
-      if (target.closest('#dialogue') && !target.closest('button')) {
-        this.dialogueClick();
-      }
+  private q<T extends HTMLElement = HTMLElement>(sel: string): T | null {
+    return this.root.querySelector(sel) as T | null;
+  }
+
+  private on(sel: string, ev: string, fn: (e: Event) => void) {
+    this.root.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, fn));
+  }
+
+  // ── главное меню ─────────────────────────────────────────────────────────
+  renderMenu() {
+    const worlds = listWorlds();
+    this.set(`
+      <div class="menu">
+        <div class="menu-bg"></div>
+        <div class="menu-card">
+          <div class="logo"><span class="logo-mark">◈</span> БИТВА ЛЕГЕНД</div>
+          <div class="logo-sub">СИМУЛЯТОР ЖИЗНИ · ДИНАСТИИ · СКРЫТЫЙ МИР</div>
+          <p class="tagline">Одна жизнь. Один род. Тысяча лет истории.</p>
+          <div class="menu-actions">
+            <button class="btn primary big" id="btn-new">Новая жизнь</button>
+            <button class="btn big" id="btn-load" ${worlds.length ? '' : 'disabled'}>Загрузить мир (${worlds.length})</button>
+            <button class="btn big" id="btn-how">Как играть</button>
+            <button class="btn big" id="btn-settings">Настройки</button>
+          </div>
+          <div class="menu-foot">Твой выбор меняет мир. Мир меняет твоих детей.</div>
+        </div>
+      </div>`);
+    this.on('#btn-new', 'click', () => this.renderWorldCreate());
+    this.on('#btn-load', 'click', () => this.renderWorldList());
+    this.on('#btn-how', 'click', () => this.renderHow());
+    this.on('#btn-settings', 'click', () => this.renderSettings());
+  }
+
+  // ── создание мира ────────────────────────────────────────────────────────
+  private renderWorldCreate() {
+    this.set(`
+      <div class="page">
+        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Новый мир</h1></header>
+        <div class="card">
+          <label class="field">Название мира
+            <input id="wname" maxlength="32" placeholder="Например: Эпоха Тумана" />
+          </label>
+          <label class="field">Зерно мира (число)
+            <input id="wseed" type="number" value="${Math.floor(Math.random() * 99999)}" />
+          </label>
+          <label class="field">Глубина предыстории
+            <select id="whistory">
+              <option value="600">Короткая (600 лет)</option>
+              <option value="1200" selected>Обычная (1200 лет)</option>
+              <option value="1800">Глубокая (1800 лет)</option>
+            </select>
+          </label>
+          <p class="hint">Мир проживает века до твоего рождения: рождаются династии, идут войны, складываются легенды. Ты входишь в уже живую историю.</p>
+          <button class="btn primary big" id="create">Создать мир</button>
+        </div>
+      </div>`);
+    this.on('#back', 'click', () => this.renderMenu());
+    this.on('#create', 'click', () => {
+      const name = (this.q<HTMLInputElement>('#wname')?.value || '').trim() || 'Безымянный мир';
+      const seed = parseInt(this.q<HTMLInputElement>('#wseed')?.value || '1', 10) || 1;
+      const years = parseInt(this.q<HTMLSelectElement>('#whistory')?.value || '1200', 10);
+      const w = this.newWorld(name, seed, years);
+      this.renderCharacterCreate(w);
     });
-    this.root.addEventListener('input', (ev) => {
-      const t = ev.target as HTMLInputElement;
-      if (t.id === 'in-name') this.createName = t.value;
-      if (t.id === 'in-surname') this.createSurname = t.value;
-      if (t.id === 'in-age') this.createAge = clampN(parseInt(t.value) || 19, 16, 45);
-      if (t.id === 'in-height') {
-        this.createLook.height = parseInt(t.value);
-        this.refreshPreview();
-      }
-      this.updatePreviewName();
+  }
+
+  private newWorld(name: string, seed: number, preYears: number): World {
+    const w = buildWorld(seed, name);
+    const rng = worldRng(w);
+    prehistory(w, preYears, rng);
+    // ставим текущий год на начало современной эпохи
+    const target = ERAS[4].from + 120;
+    if (w.year < target) {
+      const skip = target - w.year;
+      for (let i = 0; i < skip; i++) yearTick(w, rng);
+    }
+    this.rng = worldRng(w);
+    return w;
+  }
+
+  // ── создание персонажа ───────────────────────────────────────────────────
+  private renderCharacterCreate(w: World) {
+    const sp = (Object.keys(SPECIES_TINT) as SpeciesId[]).filter((s) => s !== 'hybrid');
+    this.set(`
+      <div class="page">
+        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Кто ты?</h1><span class="muted">${esc(w.name)} · ${fmtYear(w.year)} · ${eraOf(w).name}</span></header>
+        <div class="card">
+          <div class="row">
+            <label class="field">Имя<input id="pname" maxlength="16" value="Алекс" /></label>
+            <label class="field">Фамилия<input id="psurname" maxlength="20" value="Мори" /></label>
+            <label class="field">Пол
+              <select id="pgender"><option value="m">Мужской</option><option value="f">Женский</option></select>
+            </label>
+          </div>
+          <div class="field-label">Вид</div>
+          <div class="chips" id="species">
+            ${sp.map((s) => `<button class="chip" data-sp="${s}"><b>${SPECIES_MAP[s].name}</b><span>${SPECIES_MAP[s].desc}</span></button>`).join('')}
+          </div>
+          <div class="field-label">Происхождение</div>
+          <div class="chips" id="origin">
+            <button class="chip" data-or="poor"><b>Бедность</b><span>200 ₽, никаких связей</span></button>
+            <button class="chip" data-or="middle"><b>Средний класс</b><span>2 500 ₽, обычная жизнь</span></button>
+            <button class="chip" data-or="rich"><b>Богатая семья</b><span>22 000 ₽, связи и имя</span></button>
+            <button class="chip" data-or="noble"><b>Древний род</b><span>90 000 ₽, титул и наследие</span></button>
+          </div>
+          <div class="field-label">Где родиться</div>
+          <div class="chips" id="place">
+            ${[...w.settlements.values()].filter((s) => s.population > 0).map((s) => `<button class="chip" data-pl="${s.id}"><b>${esc(s.name)}</b><span>${s.kind} · ${s.government}</span></button>`).join('')}
+          </div>
+          <div class="create-actions">
+            <button class="btn" id="randomize">Случайно</button>
+            <button class="btn primary big" id="start">Начать жизнь</button>
+          </div>
+          <p class="hint">Вид определяет продолжительность жизни, магию и слабости. Смешанные браки дают гибридов — их не примет ни одно общество.</p>
+        </div>
+      </div>`);
+    const state = { species: 'human' as SpeciesId, origin: 'middle' as 'poor' | 'middle' | 'rich' | 'noble', place: 'karasu' };
+    const mark = (sel: string, attr: string, val: string) => {
+      this.root.querySelectorAll(sel).forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset[attr] === val));
+    };
+    mark('#species .chip', 'sp', state.species);
+    mark('#origin .chip', 'or', state.origin);
+    mark('#place .chip', 'pl', state.place);
+    this.on('#species .chip', 'click', (e) => { state.species = (e.currentTarget as HTMLElement).dataset.sp as SpeciesId; mark('#species .chip', 'sp', state.species); });
+    this.on('#origin .chip', 'click', (e) => { state.origin = (e.currentTarget as HTMLElement).dataset.or as typeof state.origin; mark('#origin .chip', 'or', state.origin); });
+    this.on('#place .chip', 'click', (e) => { state.place = (e.currentTarget as HTMLElement).dataset.pl as string; mark('#place .chip', 'pl', state.place); });
+    this.on('#randomize', 'click', () => {
+      state.species = randomSpecies(this.rng!);
+      if (state.species === 'hybrid') state.species = 'human';
+      state.origin = (['poor', 'middle', 'rich', 'noble'] as const)[Math.floor(Math.random() * 4)];
+      state.place = [...w.settlements.values()].filter((s) => s.population > 0)[Math.floor(Math.random() * 4)].id;
+      const nm = ['Алекс', 'Рэн', 'Юки', 'Элен', 'Дамиан', 'Сакура', 'Омар', 'Нора', 'Люк', 'Мия'][Math.floor(Math.random() * 10)];
+      (this.q<HTMLInputElement>('#pname') as HTMLInputElement).value = nm;
+      mark('#species .chip', 'sp', state.species);
+      mark('#origin .chip', 'or', state.origin);
+      mark('#place .chip', 'pl', state.place);
     });
-    this.dialogueEl.addEventListener('click', (ev) => {
-      if ((ev.target as HTMLElement).closest('button')) return;
-      this.dialogueClick();
+    this.on('#back', 'click', () => this.renderMenu());
+    this.on('#start', 'click', () => {
+      const name = (this.q<HTMLInputElement>('#pname')?.value || 'Алекс').trim();
+      const surname = (this.q<HTMLInputElement>('#psurname')?.value || 'Мори').trim();
+      const gender = (this.q<HTMLSelectElement>('#pgender')?.value || 'm') as Gender;
+      const p = createPlayer(w, this.rng!, { name, surname, gender, species: state.species, origin: state.origin, settlement: state.place });
+      const fam = makeFamily(w, this.rng!, p, state.origin === 'noble');
+      fam.wealth = { poor: 200, middle: 2500, rich: 22000, noble: 90000 }[state.origin];
+      fam.reputation = { poor: 5, middle: 15, rich: 35, noble: 55 }[state.origin];
+      if (state.origin === 'noble') {
+        fam.titles.push('Древний род');
+        fam.estates.push('родовое поместье');
+        fam.secrets.push('древний договор с демонами');
+      }
+      this.rng = worldRng(w);
+      this.w = w;
+      this.attach();
+      this.renderGame();
     });
-    window.addEventListener('resize', () => this.fit());
-    this.fit();
   }
 
-  fit(): void {
-    const wrap = document.getElementById('game-wrap') as HTMLElement;
-    if (!wrap) return;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    let w = vw;
-    let h = (vw * 9) / 16;
-    if (h > vh) {
-      h = vh;
-      w = (vh * 16) / 9;
-    }
-    wrap.style.width = w + 'px';
-    wrap.style.height = h + 'px';
-    const s = w / 960;
-    this.root.style.setProperty('--s', String(s));
-    this.root.style.fontSize = `${clampN(13 * s, 9, 22)}px`;
+  // ── список миров ─────────────────────────────────────────────────────────
+  private renderWorldList() {
+    const worlds = listWorlds();
+    this.set(`
+      <div class="page">
+        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Мои миры</h1></header>
+        <div class="card">
+          ${worlds.length ? worlds.map((x) => `
+            <div class="world-row">
+              <div><b>${esc(x.name)}</b><div class="muted">${esc(x.player)} · ${fmtYear(x.year)}</div></div>
+              <div class="row-actions">
+                <button class="btn" data-load="${x.id}">Играть</button>
+                <button class="btn danger" data-del="${x.id}">Удалить</button>
+              </div>
+            </div>`).join('') : '<p class="hint">Пока нет сохранённых миров. Создай первую жизнь.</p>'}
+          <button class="btn primary big" id="neww">Создать новый мир</button>
+        </div>
+      </div>`);
+    this.on('#back', 'click', () => this.renderMenu());
+    this.on('#neww', 'click', () => this.renderWorldCreate());
+    this.on('[data-load]', 'click', (e) => {
+      const id = (e.currentTarget as HTMLElement).dataset.load!;
+      const w = loadWorld(id);
+      if (!w) return;
+      this.w = w;
+      this.rng = worldRng(w);
+      this.attach();
+      this.renderGame();
+    });
+    this.on('[data-del]', 'click', (e) => {
+      deleteWorld((e.currentTarget as HTMLElement).dataset.del!);
+      this.renderWorldList();
+    });
   }
 
-  private handleAction(act: string, el: HTMLElement): void {
-    this.game?.audio.ensure();
-    this.game?.audio.sfx('click');
-    switch (act) {
-      case 'new-game':
-        this.showCreate();
-        break;
-      case 'continue-game':
-        this.continueGame();
-        break;
-      case 'menu-settings':
-        this.openPanel('settings');
-        break;
-      case 'menu-help':
-        this.openPanel('help');
-        break;
-      case 'create-random':
-        this.randomizeCreate();
-        break;
-      case 'create-back':
-        this.showMainMenu();
-        break;
-      case 'create-start':
-        this.startNewGame();
-        break;
-      case 'preview-rotate':
-        this.createDir = ((this.createDir + 1) % 4) as 0 | 1 | 2 | 3;
-        this.refreshPreview();
-        break;
-      case 'open-inventory':
-        this.togglePanel('inventory');
-        break;
-      case 'open-phone':
-        this.togglePanel('phone');
-        break;
-      case 'open-journal':
-        this.togglePanel('journal');
-        break;
-      case 'open-map':
-        this.togglePanel('map');
-        break;
-      case 'open-skills':
-        this.togglePanel('skills');
-        break;
-      case 'open-pause':
-        this.togglePanel('pause');
-        break;
-      case 'open-settings':
-        this.openPanel('settings');
-        break;
-      case 'open-help':
-        this.openPanel('help');
-        break;
-      case 'close-panel':
-        this.closePanel();
-        break;
-      case 'resume':
-        this.closePanel();
-        break;
-      case 'save-game':
-        this.game?.save();
-        break;
-      case 'load-game': {
-        const s = loadGame();
-        if (s) {
-          this.game?.applyLoaded(s);
-          this.closePanel();
-        } else this.toast('Сохранение не найдено.');
-        break;
-      }
-      case 'to-main-menu':
-        this.closePanel();
-        this.showMainMenu();
-        break;
-      case 'set-hair':
-        this.changeStyle('hair', el.dataset.val as string);
-        break;
-      case 'set-haircolor':
-        this.changeStyle('hairColor', el.dataset.val as string);
-        break;
-      case 'set-eyecolor':
-        this.changeStyle('eyeColor', el.dataset.val as string);
-        break;
-      case 'use-item':
-        this.game?.useItem(el.dataset.id as string);
-        this.renderPanel();
-        break;
-      case 'equip-weapon':
-        this.game?.useItem(el.dataset.id as string);
-        this.renderPanel();
-        break;
-      case 'buy-item':
-        this.buyItem(el.dataset.id as string);
-        break;
-      case 'sell-item':
-        this.sellItem(el.dataset.id as string);
-        break;
-      case 'work-start':
-        this.game?.work(el.dataset.job as string);
-        this.closePanel();
-        break;
-      case 'metro-go':
-        this.game?.travelTo(parseInt(el.dataset.x as string), parseInt(el.dataset.y as string));
-        this.closePanel();
-        break;
-      case 'choice':
-        this.game?.chooseDialogue(parseInt(el.dataset.i as string));
-        break;
-      case 'dlg-next':
-        this.dialogueClick();
-        break;
-      case 'skill-up':
-        this.upgradeSkill(parseInt(el.dataset.i as string));
-        break;
-      case 'toggle-mask':
-        if (this.game) {
-          this.game.state.equipment.mask = !this.game.state.equipment.mask;
-          this.game.audio.sfx('kagune');
-          this.renderPanel();
-        }
-        break;
-      case 'call-npc':
-        this.callNpc(el.dataset.id as string);
-        break;
-      case 'reply-npc':
-        this.replyNpc(el.dataset.id as string, parseInt(el.dataset.i as string));
-        break;
-      case 'date-npc':
-        this.game?.dateNpc(el.dataset.id as string);
-        this.renderPanel();
-        break;
-      case 'reconcile-npc':
-        this.game?.reconcileNpc(el.dataset.id as string);
-        this.renderPanel();
-        break;
-      case 'settings-quality':
-        break;
-      case 'confirm-yes':
-        if (this.confirmCb) this.confirmCb();
-        this.hideConfirm();
-        break;
-      case 'confirm-no':
-        this.hideConfirm();
-        break;
-      case 'delete-save':
-        clearSave();
-        this.toast('Сохранение удалено.');
-        this.renderPanel();
-        break;
-      case 'toggle-fps':
-        this.showFps = !this.showFps;
-        document.getElementById('fps')?.classList.toggle('hidden', !this.showFps);
-        break;
-      case 'open-shop-cafe':
-        this.openShop('cafe');
-        break;
-      case 'open-shop-store':
-        this.openShop('store');
-        break;
-      default:
-        break;
-    }
+  // ── как играть / настройки ───────────────────────────────────────────────
+  private renderHow() {
+    this.set(`
+      <div class="page">
+        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Как играть</h1></header>
+        <div class="card prose">
+          <h3>Одна жизнь — много поколений</h3>
+          <p>Ты проживаешь жизнь одного персонажа. Каждый год — решения: учёба, работа, любовь, семья, организации, тайны. Потом годы идут, мир меняется, и однажды ты умираешь.</p>
+          <p>После смерти можно продолжить как наследника — и прожить уже его жизнь. Династия копит имущество, титулы, артефакты, союзников и врагов.</p>
+          <h3>Мир живёт без тебя</h3>
+          <p>Пока ты решаешь свои дела, NPC рождаются, учатся, женятся, воюют, создают организации и государства. Всё это попадает в архив истории. Через века реальные события превращаются в легенды — иногда искажённые.</p>
+          <h3>Два мира</h3>
+          <p>Есть обычный город и скрытые поселения сверхъестественных. Репутация у людей и у существ считается отдельно: можно быть героем для одних и чудовищем для других.</p>
+          <h3>Советы</h3>
+          <ul>
+            <li>Каждый год у тебя 2 действия. «Завершить год» переводит время.</li>
+            <li>События требуют выбора — последствия необратимы.</li>
+            <li>Дети наследуют вид, способности и имущество. Смешанные виды дают гибридов.</li>
+            <li>Организации дают власть, деньги и врагов. Династия — долгую память.</li>
+            <li>Артефакты передаются по наследству и теряются. Их история пишется веками.</li>
+          </ul>
+          <button class="btn primary big" id="back2">Понятно</button>
+        </div>
+      </div>`);
+    this.on('#back', 'click', () => this.renderMenu());
+    this.on('#back2', 'click', () => this.renderMenu());
   }
 
-  private handleSwatch(el: HTMLElement): void {
-    const group = el.dataset.group as string;
-    const val = el.dataset.val as string;
-    if (group === 'hair') this.createLook.hair = parseInt(val);
-    if (group === 'hairColor') this.createLook.hairColor = val;
-    if (group === 'eyeColor') this.createLook.eyeColor = val;
-    if (group === 'outfit') this.createLook.outfit = parseInt(val);
-    if (group === 'outfitColor') this.createLook.outfitColor = val;
-    if (group === 'accessory') this.createLook.accessory = parseInt(val);
-    if (group === 'build') this.createLook.build = parseInt(val);
-    if (group === 'gender') this.createLook.gender = val as 'm' | 'f';
-    this.renderCreateControls();
-    this.refreshPreview();
+  private renderSettings() {
+    this.set(`
+      <div class="page">
+        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Настройки</h1></header>
+        <div class="card">
+          <label class="field">Размер шрифта
+            <select id="fs"><option>Обычный</option><option>Крупный</option></select>
+          </label>
+          <label class="field">Анимации
+            <select id="anim"><option>Включены</option><option>Выключены</option></select>
+          </label>
+          <button class="btn primary" id="back2">Готово</button>
+        </div>
+      </div>`);
+    this.on('#back', 'click', () => this.renderMenu());
+    this.on('#back2', 'click', () => this.renderMenu());
   }
 
-  // ---------- MENU ----------
-  showMainMenu(): void {
-    (window as any).__bitghoul_audio?.setMode?.('menu');
-    this.menuEl.classList.remove('hidden');
-    this.createEl.classList.add('hidden');
-    this.endingEl.classList.add('hidden');
-    this.hud.classList.add('hidden');
-    this.dialogueEl.classList.add('hidden');
-    this.closePanel();
-    const cont = document.getElementById('btn-continue') as HTMLButtonElement;
-    if (cont) cont.disabled = !hasSave();
-    this.game = null;
-    this.startMenuLoop();
+  // ── игровой экран ────────────────────────────────────────────────────────
+  private attach() {
+    // очистка старых обработчиков не нужна: innerHTML пересоздаётся
   }
 
-  private menuRaf = 0;
-  private startMenuLoop(): void {
-    cancelAnimationFrame(this.menuRaf);
-    const cv = document.getElementById('menu-canvas') as HTMLCanvasElement;
-    const ctx = cv.getContext('2d')!;
-    const loop = (t: number) => {
-      if (!this.menuEl.classList.contains('hidden')) {
-        drawMenuBackground(ctx, t / 1000);
-      }
-      this.menuRaf = requestAnimationFrame(loop);
-    };
-    this.menuRaf = requestAnimationFrame(loop);
+  private renderGame() {
+    const w = this.w!;
+    const p = player(w)!;
+    const age = ageOf(w, p);
+    const tabs = [
+      ['life', 'Жизнь'], ['family', 'Семья'], ['rel', 'Отношения'], ['dynasty', 'Династия'],
+      ['orgs', 'Организации'], ['artifacts', 'Артефакты'], ['history', 'История'], ['world', 'Мир'],
+    ];
+    this.set(`
+      <div class="game">
+        <header class="topbar">
+          <div class="brand">◈ <b>БИТВА ЛЕГЕНД</b></div>
+          <div class="topinfo">
+            <span class="pill">${esc(w.name)}</span>
+            <span class="pill">${fmtYear(w.year)} · ${eraOf(w).name}</span>
+            <span class="pill">Возраст ${age}</span>
+            <span class="pill money">${fmtMoney(p.money)}</span>
+          </div>
+          <div class="topbtns">
+            <button class="btn ghost" id="save">Сохранить</button>
+            <button class="btn ghost" id="tomenu">Меню</button>
+          </div>
+        </header>
+        <nav class="tabs">
+          ${tabs.map(([id, label]) => `<button class="tab ${this.tab === id ? 'on' : ''}" data-tab="${id}">${label}</button>`).join('')}
+        </nav>
+        <main class="content">
+          <aside class="sidebar">${this.renderSidebar(p)}</aside>
+          <section class="stage">${this.renderTab(p)}</section>
+        </main>
+      </div>
+      <div class="modal-root" id="modal-root"></div>`);
+    this.on('[data-tab]', 'click', (e) => { this.tab = (e.currentTarget as HTMLElement).dataset.tab!; this.renderGame(); });
+    this.on('#save', 'click', () => { saveWorld(w); this.toast('Мир сохранён'); });
+    this.on('#tomenu', 'click', () => { saveWorld(w); this.renderMenu(); });
+    this.on('[data-act]', 'click', (e) => this.doAction((e.currentTarget as HTMLElement).dataset.act!));
+    this.on('#endyear', 'click', () => this.endYear());
+    const ef = this.q<HTMLSelectElement>('#erafilter');
+    if (ef) ef.addEventListener('change', () => { this.eraFilter = ef.value; this.renderGame(); });
+    this.on('#open-event', 'click', () => this.openPending());
+    this.on('[data-heir]', 'click', () => this.continueHeir());
+    this.on('#newlife', 'click', () => this.renderWorldCreate());
+    const logEl = this.q('.log');
+    if (logEl) logEl.scrollTop = logEl.scrollHeight;
+    if (this.pending) this.openPending();
   }
 
-  showCreate(): void {
-    this.menuEl.classList.add('hidden');
-    this.createEl.classList.remove('hidden');
-    this.renderCreateControls();
-    this.refreshPreview();
-    this.updatePreviewName();
-    const n = document.getElementById('in-name') as HTMLInputElement;
-    const s = document.getElementById('in-surname') as HTMLInputElement;
-    const a = document.getElementById('in-age') as HTMLInputElement;
-    if (n) this.createName = n.value;
-    if (s) this.createSurname = s.value;
-    if (a) this.createAge = parseInt(a.value) || 19;
+  private renderSidebar(p: Person) {
+    const w = this.w!;
+    const sp = speciesOf(p.species);
+    const bars: [string, number, string][] = [
+      ['Здоровье', p.stats.health, 'hp'],
+      ['Счастье', p.stats.happiness, 'mood'],
+      ['Рассудок', p.stats.sanity, 'sanity'],
+      ['Интеллект', p.stats.intelligence, 'int'],
+      ['Харизма', p.stats.charisma, 'chr'],
+      ['Внешность', p.stats.looks, 'look'],
+      ['Магия', p.stats.magic, 'mag'],
+    ];
+    const fam = familyOf(w, p);
+    return `
+      <div class="charcard">
+        ${this.avatarHtml(p, 96)}
+        <div class="charname">${esc(p.name)}<br/>${esc(p.surname)}</div>
+        <div class="charkind">${sp.name}${p.hybridOf ? ` (${SPECIES_MAP[p.hybridOf[0]].name} × ${SPECIES_MAP[p.hybridOf[1]].name})` : ''}</div>
+        <div class="chartemper">${p.temperament} · ${p.gender === 'm' ? 'муж.' : 'жен.'}</div>
+        <div class="chardesc">${sp.desc}</div>
+        ${fam ? `<div class="charfam">Род: <b>${esc(fam.name)}</b> · влияние ${Math.round(fam.influence)}</div>` : ''}
+      </div>
+      <div class="bars">
+        ${bars.map(([label, v, cls]) => `<div class="bar-row"><span>${label}</span><div class="bar"><i class="${cls}" style="width:${clamp(v, 0, 100)}%"></i></div><b>${Math.round(v)}</b></div>`).join('')}
+      </div>
+      <div class="repbox">
+        <div class="boxtitle">Репутация</div>
+        ${this.repRow('Известность', p.rep.public)}
+        ${this.repRow('Среди людей', p.rep.human)}
+        ${this.repRow('Среди существ', p.rep.supernatural)}
+        ${this.repRow('Политика', p.rep.political)}
+        ${this.repRow('Семья', p.rep.family)}
+        ${this.repRow('Криминал', p.rep.criminal)}
+        ${this.repRow('Наука', p.rep.academic)}
+      </div>
+      <div class="traits">
+        <div class="boxtitle">Характер</div>
+        <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+        <div class="tags">${p.values.map((t) => `<span class="tag alt">${esc(t)}</span>`).join('')}</div>
+        <div class="mini">Боится: ${p.fears.map(esc).join(', ')}</div>
+        <div class="mini">Хочет: ${p.desires.map(esc).join(', ')}</div>
+        <div class="mini">Амбиция: ${esc(p.ambition)}</div>
+      </div>`;
   }
 
-  private randomizeCreate(): void {
-    const rnd = (a: unknown[]) => a[Math.floor(Math.random() * a.length)] as never;
-    this.createLook = {
-      gender: Math.random() < 0.5 ? 'm' : 'f',
-      hair: Math.floor(Math.random() * HAIR_STYLES.length),
-      hairColor: rnd(HAIR_COLORS),
-      eyeColor: rnd(EYE_COLORS),
-      outfit: Math.floor(Math.random() * OUTFITS.length),
-      outfitColor: rnd(OUTFIT_COLORS),
-      accessory: Math.floor(Math.random() * ACCESSORIES.length),
-      build: Math.floor(Math.random() * 3),
-      height: Math.floor(Math.random() * 4),
-      skin: ['#f2c8a0', '#e8b48c', '#d9a878', '#c89060', '#8a5a3a', '#f7d6b8'][Math.floor(Math.random() * 6)],
-    };
-    const names = ['Кайто', 'Рэн', 'Юки', 'Аои', 'Сора', 'Хару', 'Мира', 'Такэси', 'Нана', 'Рэй'];
-    const surnames = ['Мори', 'Амамия', 'Кагами', 'Фудзивара', 'Оку', 'Тачибана', 'Куро', 'Хосино'];
-    this.createName = names[Math.floor(Math.random() * names.length)];
-    this.createSurname = surnames[Math.floor(Math.random() * surnames.length)];
-    this.createAge = 17 + Math.floor(Math.random() * 20);
-    (document.getElementById('in-name') as HTMLInputElement).value = this.createName;
-    (document.getElementById('in-surname') as HTMLInputElement).value = this.createSurname;
-    (document.getElementById('in-age') as HTMLInputElement).value = String(this.createAge);
-    (document.getElementById('in-height') as HTMLInputElement).value = String(this.createLook.height);
-    this.renderCreateControls();
-    this.refreshPreview();
-    this.updatePreviewName();
+  private repRow(label: string, v: number) {
+    return `<div class="rep-row"><span>${label}</span><div class="mini-bar"><i style="width:${clamp(v, 0, 100)}%"></i></div><b>${Math.round(v)}</b></div>`;
   }
 
-  private renderCreateControls(): void {
-    const mk = (
-      id: string,
-      items: { label: string; val: string; cls?: string }[],
-      group: string,
-      sel: string,
-      preview?: 'head' | 'torso',
-    ) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.innerHTML = items
-        .map((it) => {
-          if (it.cls === 'color') {
-            return `<button class="sw color ${it.val === sel ? 'on' : ''}" data-sw data-group="${group}" data-val="${it.val}" title="${it.label}" style="background:${it.val}"></button>`;
-          }
-          if (preview) {
-            return `<button class="sw preview ${it.val === sel ? 'on' : ''}" data-sw data-group="${group}" data-val="${it.val}" title="${it.label}"><canvas width="28" height="28"></canvas></button>`;
-          }
-          return `<button class="sw ${it.val === sel ? 'on' : ''}" data-sw data-group="${group}" data-val="${it.val}" title="${it.label}">${it.label}</button>`;
-        })
-        .join('');
-      if (!preview) return;
-      el.querySelectorAll<HTMLElement>('[data-sw]').forEach((b, i) => {
-        const cv = b.querySelector('canvas') as HTMLCanvasElement | null;
-        if (!cv) return;
-        const c2 = cv.getContext('2d');
-        if (!c2) return;
-        c2.imageSmoothingEnabled = false;
-        const variant = {
-          ...this.createLook,
-          [group]: parseInt(items[i].val, 10),
-        } as Look;
-        const spr = characterCanvas(variant, 0, 0);
-        if (preview === 'head') c2.drawImage(spr, 7, 2, 14, 14, 0, 0, 28, 28);
-        else c2.drawImage(spr, 7, 14, 14, 14, 0, 0, 28, 28);
-      });
-    };
-    mk('sw-hair', HAIR_STYLES.map((h, i) => ({ label: h, val: String(i) })), 'hair', String(this.createLook.hair), 'head');
-    mk('sw-haircolor', HAIR_COLORS.map((c) => ({ label: c, val: c, cls: 'color' })), 'hairColor', this.createLook.hairColor);
-    mk('sw-eyecolor', EYE_COLORS.map((c) => ({ label: c, val: c, cls: 'color' })), 'eyeColor', this.createLook.eyeColor);
-    mk('sw-outfit', OUTFITS.map((h, i) => ({ label: h, val: String(i) })), 'outfit', String(this.createLook.outfit), 'torso');
-    mk('sw-outfitcolor', OUTFIT_COLORS.map((c) => ({ label: c, val: c, cls: 'color' })), 'outfitColor', this.createLook.outfitColor);
-    mk('sw-accessory', ACCESSORIES.map((h, i) => ({ label: h, val: String(i) })), 'accessory', String(this.createLook.accessory), 'head');
-    const g = document.getElementById('seg-gender');
-    if (g) g.querySelectorAll<HTMLElement>('[data-gender]').forEach((b) => b.classList.toggle('on', b.dataset.gender === this.createLook.gender));
-    const bd = document.getElementById('seg-build');
-    if (bd) bd.querySelectorAll<HTMLElement>('[data-build]').forEach((b) => b.classList.toggle('on', parseInt(b.dataset.build as string) === this.createLook.build));
-  }
-
-  private updatePreviewName(): void {
-    const el = document.getElementById('preview-name');
-    if (!el) return;
-    const n = (document.getElementById('in-name') as HTMLInputElement)?.value || 'Новый житель';
-    el.textContent = `${n} ${(document.getElementById('in-surname') as HTMLInputElement)?.value || ''}`.trim();
-  }
-
-  private refreshPreview(): void {
-    if (!this.previewCanvas) return;
-    const ctx = this.previewCanvas.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, 196, 294);
-    const g = ctx.createLinearGradient(0, 0, 0, 294);
-    g.addColorStop(0, 'rgba(255,255,255,0.04)');
-    g.addColorStop(1, 'rgba(0,0,0,0.2)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 196, 294);
-    const sprite = characterCanvas(this.createLook, this.createDir, 0);
-    ctx.drawImage(sprite, 0, 0, 28, 42, 196 / 2 - 84, 40, 168, 252);
-  }
-
-  private startNewGame(): void {
-    const name = ((document.getElementById('in-name') as HTMLInputElement)?.value || '').trim() || 'Кайто';
-    const surname = ((document.getElementById('in-surname') as HTMLInputElement)?.value || '').trim() || 'Мори';
-    const age = clampN(parseInt((document.getElementById('in-age') as HTMLInputElement)?.value || '19'), 16, 45);
-    const state = createInitialState(name, surname, age, { ...this.createLook });
-    this.launchGame(state);
-  }
-
-  private continueGame(): void {
-    const s = loadGame();
-    if (!s) {
-      this.toast('Сохранение не найдено.');
-      return;
-    }
-    this.launchGame(s);
-  }
-
-  private launchGame(state: GameState): void {
-    cancelAnimationFrame(this.menuRaf);
-    const w = window as any;
-    const input = w.__bitghoul_input || new Input(document.getElementById('game') as HTMLCanvasElement);
-    const audio = w.__bitghoul_audio || new AudioEngine();
-    w.__bitghoul_input = input;
-    w.__bitghoul_audio = audio;
-    const g = new Game(state, input, audio);
-    this.game = g;
-    g.attachUI(this);
-    g.audio.setMode('day');
-    this.menuEl.classList.add('hidden');
-    this.createEl.classList.add('hidden');
-    this.endingEl.classList.add('hidden');
-    this.hud.classList.remove('hidden');
-    this.closePanel();
-    this.refresh();
-    this.toast(`Добро пожаловать, ${state.player.name}.`);
-  }
-
-  // ---------- HUD ----------
-  update(dt: number): void {
-    if (!this.game) return;
-    this.fps = this.fps * 0.95 + (1 / Math.max(0.001, dt)) * 0.05;
-    if (this.showFps) {
-      const el = document.getElementById('fps');
-      if (el) el.textContent = Math.round(this.fps) + ' FPS';
-    }
-    this.lastHud += dt;
-    if (this.lastHud > 0.12) {
-      this.lastHud = 0;
-      this.refresh();
-    }
-    this.promptEl.textContent = this.game.promptLabel || '';
-    this.promptEl.classList.toggle('hidden', !this.game.promptLabel || !!this.game.dialogue);
-    this.lastMap += dt;
-    if (this.lastMap > 0.4) {
-      this.lastMap = 0;
-      this.drawMinimap();
-    }
-    if (this.quality === 'low') {
-      // reduce effects handled by renderer via settings
+  private renderTab(p: Person) {
+    switch (this.tab) {
+      case 'family': return this.tabFamily(p);
+      case 'rel': return this.tabRelations(p);
+      case 'dynasty': return this.tabDynasty(p);
+      case 'orgs': return this.tabOrgs(p);
+      case 'artifacts': return this.tabArtifacts(p);
+      case 'history': return this.tabHistory();
+      case 'world': return this.tabWorld(p);
+      default: return this.tabLife(p);
     }
   }
 
-  refresh(): void {
-    if (!this.game) return;
-    const g = this.game;
-    const s = g.state;
-    const p = s.player;
-    const setBar = (id: string, v: number, max: number) => {
-      const el = document.getElementById('bar-' + id) as HTMLElement;
-      if (el) el.style.width = clampN((v / max) * 100, 0, 100) + '%';
-    };
-    setBar('hp', p.hp, p.maxHp);
-    setBar('energy', p.energy, p.maxEnergy);
-    setBar('mood', p.mood, 100);
-    setBar('hunger', p.hunger, 100);
-    setBar('rc', s.ghoul.hunger, 100);
-    const setVal = (id: string, v: number) => {
-      const el = document.getElementById('val-' + id);
-      if (el) el.textContent = String(Math.round(v));
-    };
-    setVal('hp', p.hp);
-    setVal('energy', p.energy);
-    setVal('mood', p.mood);
-    setVal('hunger', p.hunger);
-    setVal('rc', s.ghoul.hunger);
-    const gh = document.getElementById('ghoul-row');
-    if (gh) gh.classList.toggle('hidden', !isGhoul(s));
-    const nameEl = document.getElementById('hud-name');
-    if (nameEl) nameEl.textContent = `${p.name} ${p.surname}`;
-    const moneyEl = document.getElementById('hud-money');
-    if (moneyEl) moneyEl.textContent = fmtMoney(p.money);
-    const clock = document.getElementById('hud-clock');
-    const t = gameTimeString(s.time);
-    if (clock) clock.textContent = t.label;
-    const date = document.getElementById('hud-date');
-    if (date) date.textContent = `${WEEK_DAYS[t.weekday]}, день ${t.day}`;
-    const dist = document.getElementById('hud-district');
-    if (dist) dist.textContent = g.map.name;
-    this.drawPortrait();
-    this.renderQuestTracker();
-    if (this.panelName === 'shop' || this.panelName === 'work') this.renderPanel();
+  // ── жизнь ────────────────────────────────────────────────────────────────
+  private tabLife(p: Person) {
+    const w = this.w!;
+    const acts = availableActions(w, p);
+    const log = w.log.slice(-120).map((l) => {
+      const i = l.indexOf('|');
+      return `<div class="logline"><span class="logyear">${esc(l.slice(0, i))}</span>${esc(l.slice(i + 1))}</div>`;
+    }).join('');
+    return `
+      <div class="life">
+        <div class="logbox"><div class="boxtitle">Летопись жизни</div><div class="log">${log || '<div class="muted">История только начинается…</div>'}</div></div>
+        <div class="actions">
+          <div class="boxtitle">Действия <span class="ap">Очки: ${this.ap}</span></div>
+          ${this.actionGroups(acts)}
+          <div class="yearrow">
+            <button class="btn primary big" id="endyear">Завершить год →</button>
+            ${this.pending ? '<button class="btn warn" id="open-event">⚠ Событие!</button>' : ''}
+          </div>
+        </div>
+      </div>`;
   }
 
-  private drawPortrait(): void {
-    if (!this.game || !this.portraitCanvas) return;
-    const ctx = this.portraitCanvas.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, 72, 72);
-    ctx.fillStyle = '#10121c';
-    ctx.fillRect(0, 0, 72, 72);
-    const sprite = characterCanvas(this.game.state.player.look, 0, 0);
-    ctx.drawImage(sprite, 5, 1, 18, 18, 8, 6, 56, 63);
-  }
-
-  private renderQuestTracker(): void {
-    const el = document.getElementById('quest-tracker');
-    if (!el || !this.game) return;
-    const s = this.game.state;
-    const active = Object.entries(s.quests)
-      .filter(([, q]) => q.status === 'active')
-      .map(([id]) => QUESTS[id])
-      .filter(Boolean)
-      .slice(0, 3);
-    if (!active.length) {
-      el.innerHTML = '';
-      return;
-    }
-    el.innerHTML = active
-      .map((q) => {
-        const st = s.quests[q.id].stage;
-        const obj = q.objectives[Math.min(st, q.objectives.length - 1)];
-        return `<div class="qt"><div class="qt-title">${q.title}</div><div class="qt-obj">▸ ${obj}</div></div>`;
+  private actionGroups(acts: typeof ACTIONS) {
+    const groups: [string, string[]][] = [
+      ['Учёба и работа', ['study', 'read', 'work', 'enrollAcademy', 'invest', 'business']],
+      ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'parent', 'educateChild', 'giveArtifact', 'help']],
+      ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden']],
+      ['Тело и дух', ['sport', 'rest', 'magic', 'travel']],
+    ];
+    return groups
+      .map(([name, ids]) => {
+        const list = acts.filter((a) => ids.includes(a.id));
+        if (!list.length) return '';
+        return `<div class="agroup"><div class="agroup-title">${name}</div><div class="actiongrid">
+          ${list.map((a) => `<button class="action" data-act="${a.id}" ${this.ap < a.cost ? 'disabled' : ''}><b>${a.label}</b><span>${a.hint}</span><em>${a.cost} очк.</em></button>`).join('')}
+        </div></div>`;
       })
       .join('');
   }
 
-  private drawMinimap(): void {
-    if (!this.game) return;
-    const ctx = this.minimap.getContext('2d')!;
-    const map = this.game.maps.city;
-    ctx.clearRect(0, 0, 440, 320);
-    ctx.fillStyle = '#0a0c12';
-    ctx.fillRect(0, 0, 440, 320);
-    const sx = 440 / map.w;
-    const sy = 320 / map.h;
-    for (const d of DISTRICTS) {
-      ctx.fillStyle = d.color + '33';
-      ctx.fillRect(d.x * sx, d.y * sy, d.w * sx, d.h * sy);
-    }
-    // roads
-    ctx.fillStyle = '#2a2d38';
-    ctx.fillRect(0, 52 * sy, 440, 6 * sy);
-    ctx.fillRect(0, 104 * sy, 440, 6 * sy);
-    ctx.fillRect(62 * sx, 0, 6 * sx, 320);
-    ctx.fillRect(148 * sx, 0, 6 * sx, 320);
-    // buildings
-    ctx.fillStyle = '#4a4f5c';
-    for (const b of this.game.world.buildings) {
-      ctx.fillRect(b.x * sx, b.y * sy, b.w * sx, b.h * sy);
-    }
-    // npcs
-    for (const n of this.game.npcs) {
-      if (n.mapId !== 'city') continue;
-      ctx.fillStyle = '#7ad0ff';
-      ctx.fillRect((n.x / 24) * sx - 1, (n.y / 24) * sy - 1, 3, 3);
-    }
-    // player + viewport
-    const p = this.game.player;
-    if (p.mapId === 'city') {
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(this.game.cam.x * sx, this.game.cam.y * sy, 960 * sx, 540 * sy);
-      const pulse = 4 + Math.sin(performance.now() / 220) * 1.2;
-      ctx.fillStyle = 'rgba(255,58,90,0.25)';
-      ctx.beginPath();
-      ctx.arc((p.x / 24) * sx, (p.y / 24) * sy, pulse + 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ff3a5a';
-      ctx.beginPath();
-      ctx.arc((p.x / 24) * sx, (p.y / 24) * sy, pulse, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-    // border
-    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-    ctx.strokeRect(0.5, 0.5, 439, 319);
+  // ── семья ────────────────────────────────────────────────────────────────
+  private tabFamily(p: Person) {
+    const w = this.w!;
+    const fam = familyOf(w, p);
+    const members = fam ? fam.members.map((id) => w.people.get(id)).filter((x): x is Person => !!x) : [];
+    const tree = this.treeHtml(p, 0, new Set());
+    return `
+      <div class="twocol">
+        <div class="card">
+          <div class="boxtitle">Генеалогическое древо</div>
+          <div class="tree">${tree}</div>
+        </div>
+        <div class="card">
+          <div class="boxtitle">Род ${fam ? esc(fam.name) : '—'}</div>
+          ${fam ? `
+            <div class="crest" style="--crest:${fam.crest.split('|')[0]}">${this.crestIcon(fam.crest.split('|')[1])}</div>
+            <div class="motto">«${esc(fam.motto)}»</div>
+            <div class="kv"><span>Основан</span><b>${fmtYear(fam.founded)}</b></div>
+            <div class="kv"><span>Влияние</span><b>${Math.round(fam.influence)}</b></div>
+            <div class="kv"><span>Репутация</span><b>${Math.round(fam.reputation)}</b></div>
+            <div class="kv"><span>Богатство</span><b>${fmtMoney(fam.wealth)}</b></div>
+            <div class="kv"><span>Титулы</span><b>${fam.titles.map(esc).join(', ') || '—'}</b></div>
+            <div class="kv"><span>Поместья</span><b>${fam.estates.map(esc).join(', ') || '—'}</b></div>
+            <div class="mini">Секреты: ${fam.secrets.map(esc).join('; ') || '—'}</div>
+            <div class="boxtitle" style="margin-top:12px">Члены рода (${members.filter((m) => m.alive).length} живых)</div>
+            <div class="memberlist">${members.map((m) => this.personRow(m)).join('')}</div>
+          ` : '<p class="hint">Твой род ещё не основан. Он появится, когда у тебя будут дети или титул.</p>'}
+        </div>
+      </div>`;
   }
 
-  get panelOpen(): boolean {
-    return this.panelName !== null;
+  private treeHtml(p: Person, depth: number, seen: Set<number>): string {
+    if (depth > 3 || seen.has(p.id)) return '';
+    seen.add(p.id);
+    const w = this.w!;
+    const anc = [p.mother, p.father].filter((x): x is number => x != null).map((id) => w.people.get(id)).filter((x): x is Person => !!x);
+    const kids = p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x);
+    const self = `<div class="treenode ${p.alive ? '' : 'dead'}">${this.avatarHtml(p, 34)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`}</span></div></div>`;
+    return `<div class="treebranch">
+      ${anc.length ? `<div class="treeanc">${anc.map((a) => this.treeHtml(a, depth + 1, seen)).join('')}</div>` : ''}
+      ${self}
+      ${kids.length ? `<div class="treedes">${kids.map((k) => this.treeHtml(k, depth + 1, seen)).join('')}</div>` : ''}
+    </div>`;
   }
 
-  dialogueAdvance(): void {
-    this.dialogueClick();
+  private personRow(p: Person) {
+    const w = this.w!;
+    return `<div class="personrow">${this.avatarHtml(p, 30)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`} · ${p.job || 'без Profession'}</span></div></div>`;
   }
 
-  toast(text: string): void {
-    if (!this.toastEl) return;
-    const d = document.createElement('div');
-    d.className = 'toast';
-    d.textContent = text;
-    this.toastEl.appendChild(d);
-    setTimeout(() => {
-      d.classList.add('out');
-      setTimeout(() => d.remove(), 400);
-    }, 3200);
-    while (this.toastEl.children.length > 5) this.toastEl.firstChild?.remove();
-  }
-
-  chapterCard(title: string, text: string): void {
-    const t = document.getElementById('chapter-title');
-    const p = document.getElementById('chapter-text');
-    if (t) t.textContent = title;
-    if (p) p.textContent = text;
-    this.chapterEl.classList.remove('hidden');
-    this.chapterEl.classList.add('show');
-    this.game?.audio.sfx('levelup');
-    setTimeout(() => {
-      this.chapterEl.classList.add('hidden');
-      this.chapterEl.classList.remove('show');
-    }, 4200);
-  }
-
-  // ---------- DIALOGUE ----------
-  openDialogue(node: DlgNode, npcName: string, nodes: DlgNode[]): void {
-    this.currentNodes = nodes;
-    this.dialogueEl.classList.remove('hidden');
-    const nameEl = document.getElementById('dlg-name');
-    if (nameEl) nameEl.textContent = node.speaker || npcName || '';
-    const textEl = document.getElementById('dlg-text');
-    const choicesEl = document.getElementById('dlg-choices');
-    if (!textEl || !choicesEl) return;
-    choicesEl.innerHTML = '';
-    this.fullText = (node.text || '').replace(/\{name\}/g, this.game?.state.player.name || '');
-    this.typingIndex = 0;
-    this.typingDone = false;
-    textEl.textContent = '';
-    if (this.typeTimer) clearInterval(this.typeTimer);
-    this.typeTimer = window.setInterval(() => {
-      this.typingIndex += 2;
-      textEl.textContent = this.fullText.slice(0, this.typingIndex);
-      if (this.typingIndex >= this.fullText.length) {
-        if (this.typeTimer) clearInterval(this.typeTimer);
-        this.typeTimer = null;
-        this.typingDone = true;
-        this.showChoices(node, choicesEl);
-      }
-    }, 18);
-    this.drawDlgPortrait(npcName || node.speaker || '');
-    this.game && (this.game.paused = false);
-  }
-
-  private showChoices(node: DlgNode, choicesEl: HTMLElement): void {
-    if (!node.choices) return;
-    const available = node.choices.filter((c) => !c.cond || c.cond(this.game!.state));
-    choicesEl.innerHTML = available
-      .map((c, i) => `<button class="dlg-choice" data-act="choice" data-i="${node.choices!.indexOf(c)}">▸ ${c.text}</button>`)
-      .join('');
-  }
-
-  private drawDlgPortrait(name: string): void {
-    const cv = document.getElementById('dlg-portrait') as HTMLCanvasElement;
-    if (!cv) return;
-    const ctx = cv.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#0d0f16';
-    ctx.fillRect(0, 0, 96, 96);
-    const npc = Object.values(NPCS).find((n) => n.name === name);
-    let look = npc?.look;
-    if (!look && this.game) {
-      if (name === this.game.state.player.name) look = this.game.state.player.look;
-    }
-    if (!look) {
-      ctx.fillStyle = '#3a3f4a';
-      ctx.beginPath();
-      ctx.arc(48, 48, 24, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-    const sprite = characterCanvas(look, 0, 0);
-    ctx.drawImage(sprite, 5, 1, 18, 18, 8, 6, 80, 86);
-  }
-
-  private dialogueClick(): void {
-    if (!this.game || !this.game.dialogue) return;
-    if (!this.typingDone) {
-      if (this.typeTimer) clearInterval(this.typeTimer);
-      this.typeTimer = null;
-      this.typingDone = true;
-      const textEl = document.getElementById('dlg-text');
-      if (textEl) textEl.textContent = this.fullText;
-      const node = this.game.dialogue[this.game.dialogueIndex];
-      this.showChoices(node, document.getElementById('dlg-choices') as HTMLElement);
-      return;
-    }
-    const node = this.game.dialogue[this.game.dialogueIndex];
-    if (node?.choices && node.choices.some((c) => !c.cond || c.cond(this.game!.state))) return;
-    this.game.advanceDialogue();
-  }
-
-  closeDialogue(): void {
-    this.dialogueEl.classList.add('hidden');
-    if (this.typeTimer) clearInterval(this.typeTimer);
-    this.typeTimer = null;
-  }
-
-  // ---------- PANELS ----------
-  togglePanel(name: PanelName): void {
-    if (!this.game) return;
-    if (this.panelName === name) {
-      this.closePanel();
-      return;
-    }
-    this.openPanel(name);
-  }
-
-  openPanel(name: PanelName | 'help'): void {
-    if (!this.game && name !== 'settings' && name !== 'help') return;
-    this.panelName = name as PanelName;
-    this.panelEl.classList.remove('hidden');
-    if (this.game) this.game.paused = true;
-    this.renderPanel();
-  }
-
-  closePanel(): void {
-    this.panelName = null;
-    this.panelEl.classList.add('hidden');
-    if (this.game) this.game.paused = false;
-  }
-
-  openShop(id: string): void {
-    this.shopId = id;
-    this.openPanel('shop');
-  }
-
-  openWork(id: string): void {
-    this.jobId = id;
-    this.openPanel('work');
-  }
-
-  openMetro(): void {
-    this.openPanel('metro');
-  }
-
-  confirm(text: string, cb: () => void): void {
-    const el = document.getElementById('confirm-text');
-    if (el) el.textContent = text;
-    document.getElementById('confirm')?.classList.remove('hidden');
-    this.confirmCb = cb;
-  }
-
-  hideConfirm(): void {
-    document.getElementById('confirm')?.classList.add('hidden');
-    this.confirmCb = null;
-  }
-
-  private renderPanel(): void {
-    const card = document.getElementById('panel-card');
-    if (!card) return;
-    if (!this.game && this.panelName !== 'settings' && this.panelName !== 'help') return;
-    const g = this.game as Game;
-    const s = g?.state;
-    const closeBtn = `<button class="panel-close" data-act="close-panel">✕</button>`;
-    let html = '';
-    switch (this.panelName) {
-      case 'pause':
-        html = `<div class="panel-head"><h2>Пауза</h2>${closeBtn}</div>
-          <div class="pause-grid">
-            <button class="mbtn" data-act="resume">Продолжить</button>
-            <button class="mbtn" data-act="open-inventory">Инвентарь</button>
-            <button class="mbtn" data-act="open-phone">Телефон</button>
-            <button class="mbtn" data-act="open-journal">Журнал</button>
-            <button class="mbtn" data-act="open-map">Карта</button>
-            <button class="mbtn" data-act="open-skills">Способности</button>
-            <button class="mbtn" data-act="save-game">Сохранить</button>
-            <button class="mbtn" data-act="load-game">Загрузить</button>
-            <button class="mbtn" data-act="open-settings">Настройки</button>
-            <button class="mbtn danger" data-act="to-main-menu">В главное меню</button>
+  // ── отношения ────────────────────────────────────────────────────────────
+  private tabRelations(p: Person) {
+    const w = this.w!;
+    const rows = p.rels
+      .map((r) => ({ r, o: w.people.get(r.with) }))
+      .filter((x) => !!x.o)
+      .sort((a, b) => b.r.sympathy + b.r.romance - (a.r.sympathy + a.r.romance));
+    return `<div class="card"><div class="boxtitle">Отношения</div>
+      ${rows.length ? rows.map(({ r, o }) => `
+        <div class="relrow">
+          ${this.avatarHtml(o!, 34)}
+          <div class="relmain"><b>${esc(o!.name)} ${esc(o!.surname)}</b><span>${this.relLabel(r.type)} · ${o!.alive ? `${ageOf(w, o!)} лет` : 'мёртв'}</span></div>
+          <div class="relbars">
+            <div class="mini-bar"><i class="symp" style="width:${clamp((r.sympathy + 100) / 2, 0, 100)}%"></i></div>
+            <div class="mini-bar"><i class="trust" style="width:${r.trust}%"></i></div>
+            <div class="mini-bar"><i class="rom" style="width:${r.romance}%"></i></div>
           </div>
-          <div class="panel-foot">Автосохранение происходит каждый игровой час.</div>`;
-        break;
-      case 'inventory': {
-        const items = Object.entries(s.inventory);
-        const eq = s.equipment;
-        html = `<div class="panel-head"><h2>Инвентарь</h2>${closeBtn}</div>
-          <div class="inv-cols">
-            <div>
-              <div class="section-title">Сумка</div>
-              <div class="inv-list">${
-                items.length
-                  ? items
-                      .map(([id, count]) => {
-                        const it = ITEMS[id];
-                        if (!it) return '';
-                        const eqNow = eq.weapon === id;
-                        return `<div class="inv-item">
-                          <div class="inv-icon ${it.kind}"></div>
-                          <div class="inv-info"><div class="inv-name">${it.name}${count > 1 ? ' ×' + count : ''}</div><div class="inv-desc">${it.desc}</div></div>
-                          <div class="inv-actions">${
-                            it.kind === 'weapon'
-                              ? `<button class="mini ${eqNow ? 'on' : ''}" data-act="equip-weapon" data-id="${id}">${eqNow ? 'В руках' : 'Экипировать'}</button>`
-                              : it.kind === 'clothing'
-                              ? `<button class="mini" data-act="use-item" data-id="${id}">${it.outfit === -1 ? 'Маска' : 'Надеть'}</button>`
-                              : it.effects
-                              ? `<button class="mini" data-act="use-item" data-id="${id}">Использовать</button>`
-                              : ''
-                          }</div>
-                        </div>`;
-                      })
-                      .join('')
-                  : '<div class="empty">Пусто. Загляни в магазин.</div>'
-              }</div>
-              <div class="section-title">Экипировка</div>
-              <div class="equip-row">Оружие: <b>${eq.weapon ? ITEMS[eq.weapon]?.name : 'Кулаки'}</b> <span class="muted">(урон ${g.weaponDmg})</span></div>
-              <div class="equip-row">Маска: <b>${eq.mask ? 'надета' : 'нет'}</b> <button class="mini" data-act="toggle-mask">${eq.mask ? 'Снять' : 'Надеть'}</button></div>
-            </div>
-            <div class="char-sheet">
-              <div class="section-title">Персонаж</div>
-              <div class="cs-row"><span>Имя</span><b>${s.player.name} ${s.player.surname}, ${s.player.age}</b></div>
-              <div class="cs-row"><span>Здоровье</span><b>${Math.round(s.player.hp)} / ${s.player.maxHp}</b></div>
-              <div class="cs-row"><span>Энергия</span><b>${Math.round(s.player.energy)}</b></div>
-              <div class="cs-row"><span>Настроение</span><b>${Math.round(s.player.mood)}</b></div>
-              <div class="cs-row"><span>Голод</span><b>${Math.round(s.player.hunger)}</b></div>
-              <div class="cs-row"><span>Стресс</span><b>${Math.round(s.stats.stress)}</b></div>
-              <div class="cs-row"><span>Деньги</span><b>${fmtMoney(s.player.money)}</b></div>
-              <div class="section-title">Навыки</div>
-              ${Object.entries(s.stats)
-                .filter(([k]) => !['stress', 'repHuman', 'repGhoul', 'repCCG'].includes(k))
-                .map(([k, v]) => `<div class="cs-row"><span>${skillName(k)}</span><b>${Math.round(v as number)}</b></div>`)
-                .join('')}
-              <div class="section-title">Репутация</div>
-              <div class="cs-row"><span>Люди</span><b>${Math.round(s.stats.repHuman)}</b></div>
-              <div class="cs-row"><span>Гули</span><b>${Math.round(s.stats.repGhoul)}</b></div>
-              <div class="cs-row"><span>CCG</span><b>${Math.round(s.stats.repCCG)}</b></div>
-            </div>
-          </div>`;
-        break;
-      }
-      case 'phone': {
-        for (const m of s.messages) m.read = true;
-        const contacts = Object.values(NPCS).filter((n) => n.phone);
-        const msgs = s.messages.slice(-14).reverse();
-        html = `<div class="panel-head"><h2>Телефон</h2>${closeBtn}</div>
-          <div class="phone-cols">
-            <div>
-              <div class="section-title">Контакты</div>
-              ${contacts
-                .map((n) => {
-                  const rel = s.relations[n.id];
-                  if (!rel?.met) return '';
-                  return `<div class="contact">
-                    <div class="contact-dot" style="background:${n.color}"></div>
-                    <div class="contact-info"><div>${n.name} ${n.surname}</div><div class="muted">${n.role}</div></div>
-                    <div class="aff">${Math.round(rel.affinity)}</div>
-                    <button class="mini" data-act="call-npc" data-id="${n.id}">Позвонить</button>
-                    <button class="mini" data-act="reply-npc" data-id="${n.id}" data-i="0">Написать</button>
-                    ${rel.affinity >= 25 ? `<button class="mini" data-act="date-npc" data-id="${n.id}">Свидание</button>` : ''}
-                    ${rel.affinity < 0 ? `<button class="mini" data-act="reconcile-npc" data-id="${n.id}">Извиниться</button>` : ''}
-                  </div>`;
-                })
-                .join('')}
-            </div>
-            <div>
-              <div class="section-title">Сообщения</div>
-              <div class="msg-list">${
-                msgs.length
-                  ? msgs
-                      .map(
-                        (m) =>
-                          `<div class="msg"><div class="msg-from">${m.from}</div><div class="msg-text">${m.text}</div><div class="msg-time">${gameTimeString(m.time).label}</div></div>`,
-                      )
-                      .join('')
-                  : '<div class="empty">Нет сообщений.</div>'
-              }</div>
-            </div>
-          </div>`;
-        break;
-      }
-      case 'journal': {
-        const active = Object.entries(s.quests).filter(([, q]) => q.status === 'active');
-        const done = Object.entries(s.quests).filter(([, q]) => q.status === 'done');
-        html = `<div class="panel-head"><h2>Журнал</h2>${closeBtn}</div>
-          <div class="journal-cols">
-            <div>
-              <div class="section-title">Активные задания</div>
-              ${active
-                .map(([id, q]) => {
-                  const def = QUESTS[id];
-                  if (!def) return '';
-                  return `<div class="quest"><div class="q-title">${def.title}</div><div class="q-desc">${def.desc}</div><ol class="q-obj">${def.objectives
-                    .map((o, i) => `<li class="${i <= q.stage ? 'done' : ''}">${o}</li>`)
-                    .join('')}</ol></div>`;
-                })
-                .join('') || '<div class="empty">Нет активных заданий. Исследуй город.</div>'}
-              <div class="section-title">Завершённые</div>
-              ${done.map(([id]) => `<div class="q-done">✓ ${QUESTS[id]?.title || id}</div>`).join('') || '<div class="empty">Пока ничего.</div>'}
-            </div>
-            <div>
-              <div class="section-title">Связи</div>
-              ${Object.entries(s.relations)
-                .filter(([, r]) => r.met)
-                .map(([id, r]) => {
-                  const n = NPCS[id];
-                  if (!n) return '';
-                  return `<div class="rel"><div class="rel-name" style="color:${n.color}">${n.name}</div><div class="rel-bars"><span>Симпатия ${Math.round(r.affinity)}</span><span>Доверие ${Math.round(r.trust)}</span></div></div>`;
-                })
-                .join('') || '<div class="empty">Познакомься с жителями города.</div>'}
-              <div class="section-title">Дневник</div>
-              <div class="log-list">${s.log
-                .slice(-12)
-                .reverse()
-                .map((l) => `<div class="log-line">${l}</div>`)
-                .join('')}</div>
-            </div>
-          </div>`;
-        break;
-      }
-      case 'map': {
-        html = `<div class="panel-head"><h2>Карта города</h2>${closeBtn}</div>
-          <div class="map-layout">
-            <canvas id="bigmap" width="660" height="480"></canvas>
-            <div class="map-legend">
-              <div class="section-title">Районы</div>
-              ${DISTRICTS.map(
-                (d) => `<div class="legend-row"><span class="lg-dot" style="background:${d.color}"></span><span>${d.name}</span><span class="muted">${d.danger > 0.3 ? 'опасно' : d.danger > 0.1 ? 'ночной' : 'спокойно'}</span></div>`,
-              ).join('')}
-              <div class="section-title">Метро</div>
-              <button class="mbtn small" data-act="close-panel">Выйти на улицу</button>
-            </div>
-          </div>`;
-        break;
-      }
-      case 'settings':
-        html = `<div class="panel-head"><h2>Настройки</h2>${closeBtn}</div>
-          <div class="settings">
-            <label class="set-row">Общая громкость <input type="range" id="set-master" min="0" max="1" step="0.05" value="${this.game?.audio.volMaster ?? 0.7}" /></label>
-            <label class="set-row">Музыка <input type="range" id="set-music" min="0" max="1" step="0.05" value="${this.game?.audio.volMusic ?? 0.55}" /></label>
-            <label class="set-row">Звуки <input type="range" id="set-sfx" min="0" max="1" step="0.05" value="${this.game?.audio.volSfx ?? 0.8}" /></label>
-            <div class="set-row">Качество графики
-              <select id="set-quality">
-                <option value="low">Низкое</option>
-                <option value="medium">Среднее</option>
-                <option value="high">Высокое</option>
-              </select>
-            </div>
-            <div class="set-row"><button class="mbtn small" data-act="toggle-fps">Показать FPS</button></div>
-            <div class="set-row"><label class="chk"><input type="checkbox" id="set-mouse-attack" ${this.game?.options.mouseAttack !== false ? 'checked' : ''} /> Атака по клику мыши</label></div>
-            <div class="set-row"><label class="chk"><input type="checkbox" id="set-autosave" ${this.game?.options.autosave !== false ? 'checked' : ''} /> Автосохранение каждый час</label></div>
-            <div class="set-row"><button class="mbtn small danger" data-act="delete-save">Удалить сохранение</button></div>
-            <div class="panel-foot">Управление: WASD/стрелки — движение, E — действие, Пробел/J — атака, Shift — уклонение, 1-4 — способности, I/P/L/M — меню.</div>
-          </div>`;
-        break;
-      case 'help':
-        html = `<div class="panel-head"><h2>Как играть</h2>${closeBtn}</div>
-          <div class="help">
-            <p><b>Карасу-Сити</b> живёт своей жизнью: у каждого жителя есть расписание, а у города — день и ночь.</p>
-            <p><b>Выживай.</b> Следи за здоровьем, энергией, голодом и стрессом. Спи дома, ешь в кафе, не гуляй ночью в опасных районах без нужды.</p>
-            <p><b>Зарабатывай.</b> Работа в кафе, магазине, офисе или лаборатории. Карьера растёт с каждой сменой.</p>
-            <p><b>Выбирай.</b> Говори с людьми, помогай, предавай, дружи. Они запомнят. Один выбор может закрыть целую ветку.</p>
-            <p><b>Сражайся.</b> Пробел — атака, Shift — уклонение, 1-4 — способности гуля. У людей — оружие из инвентаря.</p>
-            <p><b>Два пути.</b> Человек или гул. Следователь или хищник. Или третий путь — тот, что между.</p>
-            <p class="muted">Сохранение — F5, загрузка — F9. Автосохранение — каждый игровой час.</p>
-          </div>`;
-        break;
-      case 'shop': {
-        const shop = SHOPS_LOCAL[this.shopId] || SHOPS_LOCAL.store;
-        const items = shop.items.map((id) => ITEMS[id]).filter(Boolean);
-        html = `<div class="panel-head"><h2>${shop.name}</h2>${closeBtn}</div>
-          <div class="shop-cols">
-            <div>
-              <div class="section-title">Купить</div>
-              <div class="shop-list">${items
-                .map(
-                  (it) => `<div class="shop-item">
-                    <div class="inv-icon ${it.kind}"></div>
-                    <div class="inv-info"><div class="inv-name">${it.name}</div><div class="inv-desc">${it.desc}</div></div>
-                    <div class="shop-price">${fmtMoney(it.price)}</div>
-                    <button class="mini" data-act="buy-item" data-id="${it.id}" ${s.player.money < it.price ? 'disabled' : ''}>Купить</button>
-                  </div>`,
-                )
-                .join('')}</div>
-            </div>
-            <div>
-              <div class="section-title">Продать</div>
-              <div class="shop-list">${Object.entries(s.inventory)
-                .map(([id, count]) => {
-                  const it = ITEMS[id];
-                  if (!it || it.quest || it.price <= 0) return '';
-                  return `<div class="shop-item"><div class="inv-name">${it.name} ×${count}</div><div class="shop-price">${fmtMoney(it.sell)}</div><button class="mini" data-act="sell-item" data-id="${id}">Продать</button></div>`;
-                })
-                .join('') || '<div class="empty">Нечего продать.</div>'}</div>
-              <div class="section-title">Кошелёк</div>
-              <div class="money-big">${fmtMoney(s.player.money)}</div>
-            </div>
+          <div class="mini">симп. ${Math.round(r.sympathy)} · дов. ${Math.round(r.trust)} · ром. ${Math.round(r.romance)}</div>
+        </div>`).join('') : '<p class="hint">Пока никого. Общайся и ходи на свидания.</p>'}
+    </div>`;
+  }
+
+  private relLabel(t: string) {
+    return ({ friend: 'Друг', rival: 'Соперник', enemy: 'Враг', lover: 'Возлюбленный', spouse: 'Супруг', ex: 'Бывший', parent: 'Родитель', child: 'Ребёнок', sibling: 'Брат/сестра', relative: 'Родственник' } as Record<string, string>)[t] || t;
+  }
+
+  // ── династия ─────────────────────────────────────────────────────────────
+  private tabDynasty(p: Person) {
+    const w = this.w!;
+    const fams = [...w.families.values()].sort((a, b) => b.influence - a.influence);
+    return `<div class="card"><div class="boxtitle">Династии мира</div>
+      ${fams.map((f) => `
+        <div class="dynrow">
+          <div class="crest small" style="--crest:${f.crest.split('|')[0]}">${this.crestIcon(f.crest.split('|')[1])}</div>
+          <div class="dynmain"><b>${esc(f.name)}</b><span>«${esc(f.motto)}» · основан ${fmtYear(f.founded)}</span></div>
+          <div class="dynstats">
+            <span>Влияние ${Math.round(f.influence)}</span>
+            <span>Реп. ${Math.round(f.reputation)}</span>
+            <span>${fmtMoney(f.wealth)}</span>
+            <span>${f.titles.map(esc).join(', ') || 'без титула'}</span>
           </div>
-          ${
-            this.shopId === 'clothing'
-              ? `<div class="salon">
-                  <div class="section-title">Салон «Кагэ» — сменить образ (800¥)</div>
-                  <div class="salon-row"><span>Причёска</span><div class="swatches">${HAIR_STYLES.map(
-                    (h, i) => `<button class="sw ${s.player.look.hair === i ? 'on' : ''}" data-act="set-hair" data-val="${i}" title="${h}">${i + 1}</button>`,
-                  ).join('')}</div></div>
-                  <div class="salon-row"><span>Цвет волос</span><div class="swatches colors">${HAIR_COLORS.map(
-                    (c) => `<button class="sw color ${s.player.look.hairColor === c ? 'on' : ''}" style="background:${c}" data-act="set-haircolor" data-val="${c}"></button>`,
-                  ).join('')}</div></div>
-                  <div class="salon-row"><span>Цвет глаз</span><div class="swatches colors">${EYE_COLORS.map(
-                    (c) => `<button class="sw color ${s.player.look.eyeColor === c ? 'on' : ''}" style="background:${c}" data-act="set-eyecolor" data-val="${c}"></button>`,
-                  ).join('')}</div></div>
-                </div>`
-              : ''
-          }`;
-        break;
-      }
-      case 'work': {
-        const job = JOBS[this.jobId];
-        if (!job) break;
-        const cur = s.job;
-        const lvl = cur?.id === job.id ? cur.level : 0;
-        html = `<div class="panel-head"><h2>${job.name}</h2>${closeBtn}</div>
-          <div class="work-card">
-            <p>${job.desc}</p>
-            <div class="work-stats">
-              <div><span>Оплата за смену</span><b>${fmtMoney(job.pay * (1 + Math.max(0, lvl - 1) * 0.3))}</b></div>
-              <div><span>Длительность</span><b>${job.hours} ч</b></div>
-              <div><span>Навык</span><b>${skillName(job.skill)}</b></div>
-              <div><span>Карьера</span><b>${lvl ? job.titles[Math.min(lvl - 1, job.titles.length - 1)] : 'Не устроен'}</b></div>
-            </div>
-            <div class="req">Требования: ${job.req.stat ? `${skillName(job.req.stat)} ${job.req.level}` : 'нет'}</div>
-            <button class="mbtn primary" data-act="work-start" data-job="${job.id}">Отработать смену (${job.hours} ч)</button>
-          </div>`;
-        break;
-      }
-      case 'metro':
-        html = `<div class="panel-head"><h2>Метро «Карасу»</h2>${closeBtn}</div>
-          <div class="metro-list">
-            ${METRO_STOPS.map(
-              (m) => `<button class="metro-stop" data-act="metro-go" data-x="${m.x}" data-y="${m.y}"><b>${m.name}</b><span>${m.desc}</span><em>150¥</em></button>`,
-            ).join('')}
+        </div>`).join('')}
+    </div>`;
+  }
+
+  // ── организации ──────────────────────────────────────────────────────────
+  private tabOrgs(p: Person) {
+    const w = this.w!;
+    const orgs = [...w.orgs.values()].sort((a, b) => b.power - a.power);
+    return `<div class="card"><div class="boxtitle">Организации</div>
+      ${orgs.map((o) => {
+        const my = o.members.find((m) => m.person === p.id);
+        const leader = o.leader != null ? w.people.get(o.leader) : null;
+        return `<div class="orgrow">
+          <div class="orgmain"><b>${esc(o.name)}</b><span>${esc(o.type)} · ${esc(o.territory)}</span>
+          <em>${esc(o.ideology)}</em></div>
+          <div class="orgstats">
+            <span>Сила ${Math.round(o.power)}</span>
+            <span>Казна ${fmtMoney(o.treasury)}</span>
+            <span>Членов ${o.members.length}</span>
+            <span>Лидер: ${leader ? esc(leader.name) : '—'}</span>
+            ${my ? `<span class="you">Ты: ранг ${my.rank + 1}/6</span>` : ''}
           </div>
-          <div class="panel-foot">Поездка занимает 20 минут игрового времени.</div>`;
-        break;
-      case 'skills': {
-        const gh = s.ghoul;
-        html = `<div class="panel-head"><h2>Способности</h2>${closeBtn}</div>
-          <div class="skills">
-            <div class="section-title">Статус</div>
-            <div class="cs-row"><span>Путь</span><b>${isGhoul(s) ? 'Гул' : 'Человек'}</b></div>
-            <div class="cs-row"><span>Кагуне</span><b>${gh.type ? KAGUNE_TYPES.find((k) => k.id === gh.type)?.name : 'не пробуждён'}</b></div>
-            <div class="cs-row"><span>Уровень</span><b>${gh.level}</b></div>
-            <div class="cs-row"><span>Очки навыков</span><b>${gh.points}</b></div>
-            ${
-              gh.type
-                ? `<div class="section-title">Дерево способностей</div>
-                  <div class="skill-list">${(GHoul_SKILLS[gh.type] || [])
-                    .map((sk, i) => {
-                      const lvl = gh.skills[i] || 0;
-                      const unlocked = lvl > 0;
-                      return `<div class="skill ${unlocked ? 'unlocked' : ''}">
-                        <div class="skill-info"><div class="skill-name">${sk.name} ${unlocked ? '· ур.' + lvl : ''}</div><div class="skill-desc">${sk.desc}</div></div>
-                        <button class="mini" data-act="skill-up" data-i="${i}" ${!unlocked && gh.points < sk.cost ? 'disabled' : ''}>${unlocked ? 'Улучшить' : 'Открыть'} (${sk.cost})</button>
-                      </div>`;
-                    })
-                    .join('')}</div>`
-                : '<div class="empty">Кагуне ещё не пробуждён. Продолжай сюжет.</div>'
-            }
-            <div class="section-title">Маска</div>
-            <button class="mbtn small" data-act="toggle-mask">${s.equipment.mask ? 'Снять маску' : 'Надеть маску'}</button>
-          </div>`;
-        break;
-      }
-      default:
-        html = closeBtn;
-    }
-    card.innerHTML = html;
-    if (this.panelName === 'map') this.drawBigMap();
-    if (this.panelName === 'settings') this.bindSettings();
+        </div>`;
+      }).join('')}
+      <p class="hint">Вступить в организацию можно в разделе «Жизнь» → «Вступить в организацию». Повышение даёт власть и деньги, но и врагов.</p>
+    </div>`;
   }
 
-  private bindSettings(): void {
-    const opt = this.game?.options;
-    const mouseEl = document.getElementById('set-mouse-attack') as HTMLInputElement | null;
-    if (mouseEl && opt) {
-      mouseEl.addEventListener('change', () => {
-        opt.mouseAttack = mouseEl.checked;
-        saveOptions(opt);
-      });
-    }
-    const autoEl = document.getElementById('set-autosave') as HTMLInputElement | null;
-    if (autoEl && opt) {
-      autoEl.addEventListener('change', () => {
-        opt.autosave = autoEl.checked;
-        saveOptions(opt);
-        this.toast(opt.autosave ? 'Автосохранение включено.' : 'Автосохранение выключено.');
-      });
-    }
-    const a = this.game?.audio;
-    if (!a) return;
-    const bind = (id: string, cb: (v: number) => void) => {
-      const el = document.getElementById(id) as HTMLInputElement | null;
-      if (!el) return;
-      el.addEventListener('input', () => cb(parseFloat(el.value)));
-    };
-    bind('set-master', (v) => {
-      a.volMaster = v;
-      a.applyVolumes();
+  // ── артефакты ────────────────────────────────────────────────────────────
+  private tabArtifacts(p: Person) {
+    const w = this.w!;
+    const mine = p.artifacts.map((id) => w.artifacts.get(id)).filter((x): x is NonNullable<typeof x> => !!x);
+    const all = [...w.artifacts.values()].sort((a, b) => b.year - a.year).slice(0, 40);
+    return `<div class="twocol">
+      <div class="card"><div class="boxtitle">Твоя коллекция</div>
+        ${mine.length ? mine.map((a) => this.artifactHtml(a, p)).join('') : '<p class="hint">Артефактов нет. Ищи их в расследованиях или получай по наследству.</p>'}
+      </div>
+      <div class="card"><div class="boxtitle">Известные артефакты мира</div>
+        <div class="artlist">${all.map((a) => this.artifactHtml(a, p, true)).join('')}</div>
+      </div>
+    </div>`;
+  }
+
+  private artifactHtml(a: any, p: Person, short = false) {
+    const w = this.w!;
+    const owner = a.owner != null ? w.people.get(a.owner) : null;
+    return `<div class="artrow">
+      <div class="artrarity ${a.rarity}">${a.rarity}</div>
+      <div class="artmain"><b>${esc(a.name)}</b><span>${a.kind} · ${esc(a.origin)} · ${fmtYear(a.year)}</span>
+      <em>${esc(a.effect)}</em>${a.curse ? `<div class="curse">⚠ ${esc(a.curse)}</div>` : ''}
+      ${short ? '' : `<div class="mini">${owner ? `Владелец: ${esc(owner.name)} ${esc(owner.surname)}` : 'Владелец: неизвестен'}</div>`}
+      </div>
+    </div>`;
+  }
+
+  // ── история ──────────────────────────────────────────────────────────────
+  private tabHistory() {
+    const w = this.w!;
+    const filtered = this.eraFilter ? w.history.filter((e) => e.era === this.eraFilter) : w.history;
+    const events = filtered.slice().reverse().slice(0, 160);
+    return `<div class="twocol">
+      <div class="card"><div class="boxtitle">Летопись мира <span class="muted">(${w.history.length} записей)</span></div>
+        <div class="row" style="margin-bottom:10px"><select id="erafilter" class="field" style="margin:0">
+          <option value="">Все эпохи</option>
+          ${ERAS.map((e) => `<option ${this.eraFilter === e.name ? 'selected' : ''}>${e.name}</option>`).join('')}
+        </select></div>
+        <div class="histlist">${events.map((e) => `
+          <div class="histrow imp-${Math.min(9, e.importance)}">
+            <span class="histyear">${fmtYear(e.year)}</span>
+            <div><b>${esc(e.title)}</b><span>${esc(e.text)}</span></div>
+            <em>${esc(e.era)}</em>
+          </div>`).join('')}</div>
+      </div>
+      <div class="card"><div class="boxtitle">Легенды</div>
+        ${w.legends.slice().reverse().slice(0, 40).map((l) => `
+          <div class="legendrow"><b>${esc(l.title)}</b><span>${esc(l.text)}</span>
+          <div class="mini">${fmtYear(l.year)} · искажение ${l.distortion}% · ${esc(l.region)}</div></div>`).join('') || '<p class="hint">Легенды ещё не сложились.</p>'}
+        <div class="boxtitle" style="margin-top:14px">Статистика</div>
+        <div class="kv"><span>Население</span><b>${populationOf(w)}</b></div>
+        <div class="kv"><span>Рождений</span><b>${w.stats.births}</b></div>
+        <div class="kv"><span>Смертей</span><b>${w.stats.deaths}</b></div>
+        <div class="kv"><span>Войн</span><b>${w.stats.wars}</b></div>
+        <div class="kv"><span>Легенд</span><b>${w.stats.legends}</b></div>
+        <div class="kv"><span>Колоний</span><b>${w.colony}</b></div>
+      </div>
+    </div>`;
+  }
+
+  // ── мир ──────────────────────────────────────────────────────────────────
+  private tabWorld(p: Person) {
+    const w = this.w!;
+    const towns = [...w.settlements.values()].sort((a, b) => b.population - a.population);
+    return `<div class="card"><div class="boxtitle">Города и поселения</div>
+      <div class="towns">${towns.map((s) => `
+        <div class="townrow">
+          <div><b>${esc(s.name)}</b> ${s.hidden ? '<span class="tag alt">скрытый</span>' : ''}
+          <span>${s.kind} · ${s.government}</span></div>
+          <div class="orgstats">
+            <span>Нас. ${s.population.toLocaleString('ru-RU')}</span>
+            <span>Богатство ${s.wealth}</span>
+            <span>Опасность ${s.danger}</span>
+          </div>
+        </div>`).join('')}</div>
+      <div class="boxtitle" style="margin-top:14px">Войны</div>
+      ${w.wars.slice(-12).map((x) => `<div class="kv"><span>${esc(x.name)}</span><b>${fmtYear(x.start)} — ${x.end ? fmtYear(x.end) : 'идёт'}</b></div>`).join('') || '<p class="hint">Мир пока живёт без больших войн.</p>'}
+      <div class="boxtitle" style="margin-top:14px">Ты</div>
+      <div class="kv"><span>Локация</span><b>${esc(w.settlements.get(p.location)?.name || p.location)}</b></div>
+      <div class="kv"><span>Работа</span><b>${p.job || '—'}</b></div>
+      <div class="kv"><span>Образование</span><b>${p.education ? (p.education.graduated ? `${p.education.stage} (окончено)` : p.education.stage) : '—'}</b></div>
+    </div>`;
+  }
+
+  // ── действия ─────────────────────────────────────────────────────────────
+  private doAction(id: string) {
+    const w = this.w!;
+    const p = player(w);
+    if (!p) return;
+    const act = ACTIONS.find((a) => a.id === id);
+    if (!act || this.ap < act.cost) return;
+    this.ap -= act.cost;
+    const res = act.run(w, this.rng!, p);
+    res.lines.forEach((l) => w.log.push(`${w.year}|${l}`));
+    if (res.event) this.pending = res.event;
+    if (this.ap <= 0) this.ap = 0;
+    this.renderGame();
+  }
+
+  private endYear() {
+    const w = this.w!;
+    const p = player(w);
+    if (!p) return;
+    // мир живёт
+    yearTick(w, this.rng!);
+    // игрок
+    const res = playerYear(w, this.rng!);
+    res.lines.forEach((l) => w.log.push(`${w.year}|${l}`));
+    this.ap = 2;
+    if (res.event) this.pending = res.event;
+    this.renderGame();
+    if (res.died) this.showDeath();
+  }
+
+  private openPending() {
+    if (!this.pending) return;
+    const ev = this.pending;
+    const root = this.q('#modal-root');
+    if (!root) return;
+    root.innerHTML = `<div class="modal"><div class="modalcard">
+      <div class="modal-kicker">Событие · ${fmtYear(this.w!.year)}</div>
+      <h2>${esc(ev.title)}</h2>
+      <p>${esc(ev.text)}</p>
+      <div class="modal-opts">${ev.options.map((o, i) => `<button class="btn" data-opt="${i}">${esc(o.label)}</button>`).join('')}</div>
+    </div></div>`;
+    root.querySelectorAll('[data-opt]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const i = parseInt((b as HTMLElement).dataset.opt!, 10);
+        const p = player(this.w!);
+        if (p) {
+          const lines = resolveEvent(this.w!, this.rng!, p, ev, i);
+          lines.forEach((l) => this.w!.log.push(`${this.w!.year}|${l}`));
+        }
+        this.pending = null;
+        root.innerHTML = '';
+        this.renderGame();
+      }),
+    );
+  }
+
+  private showDeath() {
+    const w = this.w!;
+    const p = player(w);
+    if (!p) return;
+    const ending = this.endingFor(p);
+    w.ending = ending.title;
+    const heirs = heirsOf(w, p);
+    const root = this.q('#modal-root');
+    if (!root) return;
+    const age = w.year - p.born;
+    recordEvent(w, 'Смерть', `Смерть игрока: ${p.name}`, `${p.name} ${p.surname} умер(ла) в ${age} лет. ${ending.title}.`, 8, [p.id], p.familyId != null ? [p.familyId] : [], []);
+    saveWorld(w);
+    root.innerHTML = `<div class="modal"><div class="modalcard death">
+      <div class="modal-kicker">Конец жизни · ${fmtYear(w.year)}</div>
+      <h2>${esc(p.name)} ${esc(p.surname)}</h2>
+      <div class="ending">${esc(ending.title)}</div>
+      <p class="endingdesc">${esc(ending.desc)}</p>
+      <div class="kv"><span>Возраст</span><b>${age}</b></div>
+      <div class="kv"><span>Вид</span><b>${speciesOf(p.species).name}</b></div>
+      <div class="kv"><span>Деньги</span><b>${fmtMoney(p.money)}</b></div>
+      <div class="kv"><span>Дети</span><b>${p.children.length}</b></div>
+      <div class="kv"><span>Артефакты</span><b>${p.artifacts.length}</b></div>
+      <div class="modal-opts">
+        ${heirs.length ? '<button class="btn primary big" data-heir>Продолжить как наследника</button>' : ''}
+        <button class="btn" id="newlife">Новая жизнь</button>
+      </div>
+    </div></div>`;
+    this.on('#newlife', 'click', () => { root.innerHTML = ''; this.renderMenu(); });
+    this.on('[data-heir]', 'click', () => {
+      const heir = this.continueHeir();
+      root.innerHTML = '';
+      if (heir) { this.renderGame(); this.toast(`Теперь ты — ${heir.name} ${heir.surname}`); }
     });
-    bind('set-music', (v) => {
-      a.volMusic = v;
-      a.applyVolumes();
+  }
+
+  private endingFor(p: Person) {
+    const w = this.w!;
+    const fam = familyOf(w, p);
+    if (p.stats.magic >= 90 && w.eraIndex >= 6) return { title: 'Вознесшийся', desc: 'Ты перестал быть просто существом. Оставшиеся смотрят в небо.' };
+    if (p.rep.public >= 85 && w.legends.some((l) => l.subject === p.id)) return { title: 'Легенда', desc: 'О тебе рассказывают истории. Ими пугают детей и утешают стариков.' };
+    if (fam && fam.influence >= 70) return { title: 'Основатель династии', desc: 'Твой род переживёт века. Его имя вырубят на камне.' };
+    if (p.rep.criminal >= 80 || p.rep.political >= 80) return { title: 'Тёмный владыка', desc: 'Ты держал город в тени. Страх — тоже память.' };
+    if (p.rep.academic >= 80) return { title: 'Хранитель знаний', desc: 'Твои записки изучают в академиях. Ты стал частью истории.' };
+    if (p.causeOfDeath === 'война') return { title: 'Павший на войне', desc: 'Ты умер так, как жил — в гуще событий.' };
+    return { title: 'Забытый', desc: 'Мир не заметил твоего ухода. Но ты жил — и это было.' };
+  }
+
+  private continueHeir(): Person | null {
+    const w = this.w!;
+    const p = player(w);
+    if (!p) return null;
+    const heirs = heirsOf(w, p);
+    if (!heirs.length) return null;
+    const heir = heirs.sort((a, b) => a.born - b.born)[0];
+    p.isPlayer = false;
+    heir.isPlayer = true;
+    w.playerId = heir.id;
+    w.playerDead = false;
+    w.ending = null;
+    recordEvent(w, 'Наследие', `Наследник: ${heir.name}`, `${heir.name} ${heir.surname} продолжает род после смерти ${p.name}.`, 6, [heir.id], heir.familyId != null ? [heir.familyId] : [], []);
+    this.ap = 2;
+    return heir;
+  }
+
+  // ── аватар ───────────────────────────────────────────────────────────────
+  private avatarHtml(p: Person, size: number) {
+    const w = this.w!;
+    const tint = SPECIES_TINT[p.species] || '#e8b48c';
+    const hair = p.species === 'vampire' ? '#1a1420' : p.species === 'fae' ? '#7ad0a0' : p.species === 'demon' ? '#8a1f2b' : p.species === 'witch' ? '#5a2b6e' : '#3a2a22';
+    const eyes = p.species === 'vampire' ? '#e0243c' : p.species === 'demon' ? '#ffb020' : p.species === 'fae' ? '#40e0a0' : '#2f4b8a';
+    const id = `av${p.id}_${size}_${Math.floor(Math.random() * 9999)}`;
+    queueMicrotask(() => {
+      const cv = document.getElementById(id) as HTMLCanvasElement | null;
+      if (!cv) return;
+      let c: CanvasRenderingContext2D | null = null;
+      try { c = cv.getContext('2d'); } catch { c = null; }
+      if (!c) return;
+      const S = 16;
+      const px = (x: number, y: number, w2: number, h2: number, col: string) => { c.fillStyle = col; c.fillRect(x, y, w2, h2); };
+      px(0, 0, S, S, '#141824');
+      px(2, 3, 12, 10, tint);
+      px(3, 2, 10, 2, hair);
+      px(2, 4, 1, 6, hair);
+      px(13, 4, 1, 6, hair);
+      px(4, 6, 2, 2, '#fff');
+      px(10, 6, 2, 2, '#fff');
+      px(4, 6, 1, 2, eyes);
+      px(11, 6, 1, 2, eyes);
+      px(7, 9, 2, 1, '#c88');
+      px(6, 11, 4, 1, p.species === 'vampire' ? '#7a1420' : '#b06a6a');
+      px(5, 13, 6, 3, p.species === 'vampire' ? '#3a1420' : '#2a3a5a');
+      if (p.species === 'demon') { px(3, 1, 1, 2, '#8a1f2b'); px(12, 1, 1, 2, '#8a1f2b'); }
+      if (p.species === 'fae') { px(1, 7, 1, 1, '#7ad0a0'); px(14, 7, 1, 1, '#7ad0a0'); }
     });
-    bind('set-sfx', (v) => {
-      a.volSfx = v;
-      a.applyVolumes();
-    });
-    const q = document.getElementById('set-quality') as HTMLSelectElement | null;
-    if (q) {
-      q.value = this.quality;
-      q.addEventListener('change', () => {
-        this.quality = q.value as typeof this.quality;
-        this.toast('Качество: ' + q.value);
-      });
-    }
+    return `<canvas class="avatar" id="${id}" width="16" height="16" style="width:${size}px;height:${size}px"></canvas>`;
   }
 
-  private drawBigMap(): void {
-    const cv = document.getElementById('bigmap') as HTMLCanvasElement;
-    if (!cv || !this.game) return;
-    const ctx = cv.getContext('2d')!;
-    const map = this.game.maps.city;
-    ctx.fillStyle = '#0a0c12';
-    ctx.fillRect(0, 0, 660, 480);
-    const sx = 660 / map.w;
-    const sy = 480 / map.h;
-    for (const d of DISTRICTS) {
-      ctx.fillStyle = d.color + '44';
-      ctx.fillRect(d.x * sx, d.y * sy, d.w * sx, d.h * sy);
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.font = '10px "Courier New", monospace';
-      ctx.fillText(d.name.split('«')[0].trim(), d.x * sx + 6, d.y * sy + 14);
-    }
-    ctx.fillStyle = '#2a2d38';
-    ctx.fillRect(0, 52 * sy, 660, 6 * sy);
-    ctx.fillRect(0, 104 * sy, 660, 6 * sy);
-    ctx.fillRect(62 * sx, 0, 6 * sx, 480);
-    ctx.fillRect(148 * sx, 0, 6 * sx, 480);
-    ctx.fillStyle = '#565c6a';
-    for (const b of this.game.world.buildings) ctx.fillRect(b.x * sx, b.y * sy, b.w * sx, b.h * sy);
-    const p = this.game.player;
-    ctx.fillStyle = '#ff3a5a';
-    ctx.beginPath();
-    ctx.arc((p.x / 24) * sx, (p.y / 24) * sy, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#fff';
-    ctx.stroke();
+  private crestIcon(kind: string) {
+    const map: Record<string, string> = { wolf: '🐺', raven: '🐦', moon: '☾', rose: '✿', blade: '⚔', eye: '◉' };
+    return map[kind] || '◈';
   }
 
-  private changeStyle(kind: 'hair' | 'hairColor' | 'eyeColor', val: string): void {
-    if (!this.game) return;
-    const COST = 800;
-    if (this.game.state.player.money < COST) {
-      this.toast('Не хватает денег на смену образа.');
-      return;
-    }
-    const look = this.game.state.player.look as any;
-    if (look[kind] === (kind === 'hair' ? parseInt(val) : val)) return;
-    this.game.state.player.money -= COST;
-    if (kind === 'hair') look.hair = parseInt(val);
-    else look[kind] = val;
-    this.game.audio.sfx('pickup');
-    this.toast('Новый образ готов.');
-    this.renderPanel();
-    this.refresh();
-  }
-
-  private buyItem(id: string): void {
-    if (!this.game) return;
-    const it = ITEMS[id];
-    if (!it) return;
-    if (this.game.state.player.money < it.price) {
-      this.toast('Недостаточно денег.');
-      return;
-    }
-    this.game.state.player.money -= it.price;
-    this.game.addItem(id, 1);
-    this.game.notePurchase();
-    this.renderPanel();
-    this.refresh();
-  }
-
-  private sellItem(id: string): void {
-    if (!this.game) return;
-    const it = ITEMS[id];
-    if (!it || !this.game.state.inventory[id]) return;
-    this.game.state.inventory[id]--;
-    if (this.game.state.inventory[id] <= 0) delete this.game.state.inventory[id];
-    this.game.state.player.money += it.sell;
-    this.game.audio.sfx('pickup');
-    this.renderPanel();
-    this.refresh();
-  }
-
-  private upgradeSkill(i: number): void {
-    if (!this.game) return;
-    const gh = this.game.state.ghoul;
-    if (!gh.type) return;
-    const sk = (GHoul_SKILLS[gh.type] || [])[i];
-    if (!sk) return;
-    const lvl = gh.skills[i] || 0;
-    if (gh.points < sk.cost) {
-      this.toast('Недостаточно очков навыков.');
-      return;
-    }
-    gh.points -= sk.cost;
-    gh.skills[i] = lvl + 1;
-    this.game.state.stats.ghoulPower += 0.5;
-    this.game.audio.sfx('levelup');
-    this.toast(`Способность открыта: ${sk.name}`);
-    this.renderPanel();
-  }
-
-  private callNpc(id: string): void {
-    if (!this.game) return;
-    const n = NPCS[id];
-    const rel = this.game.state.relations[id];
-    if (!n || !rel) return;
-    if (rel.affinity < 15) {
-      this.toast(`${n.name} не отвечает.`);
-      return;
-    }
-    rel.affinity = Math.min(100, rel.affinity + 2);
-    const lines = [
-      'Привет. Рад(а) слышать тебя.',
-      'Сейчас не очень удобно. Перезвони позже?',
-      'Я как раз думал(а) о тебе. Что-то случилось?',
-      'Давай встретимся в «Акари». Мне нужно поговорить.',
-    ];
-    this.toast(`${n.name}: «${lines[Math.floor(Math.random() * lines.length)]}»`);
-    this.game.audio.sfx('pickup2');
-    this.renderPanel();
-  }
-
-  private replyNpc(id: string, i: number): void {
-    if (!this.game) return;
-    const rel = this.game.state.relations[id];
-    if (!rel) return;
-    const delta = i === 0 ? 3 : i === 1 ? 1 : -2;
-    rel.affinity = Math.max(-100, Math.min(100, rel.affinity + delta));
-    this.toast('Сообщение отправлено.');
-    this.renderPanel();
-  }
-
-  showEnding(id: string): void {
-    const e = ENDINGS[id] || ENDINGS.ending_normal;
-    this.closePanel();
-    this.hud.classList.add('hidden');
-    if (this.game) this.game.paused = true;
-    this.dialogueEl.classList.add('hidden');
-    this.endingEl.classList.remove('hidden');
-    const k = document.getElementById('ending-kicker');
-    if (k) k.textContent = e.tone === 'secret' ? 'СЕКРЕТНАЯ КОНЦОВКА' : e.tone === 'good' ? 'ХОРОШАЯ КОНЦОВКА' : e.tone === 'bad' ? 'ТЬМА' : 'КОНЦОВКА';
-    const t = document.getElementById('ending-title');
-    if (t) t.textContent = e.title;
-    const p = document.getElementById('ending-text');
-    if (p) p.textContent = e.text;
-    const st = document.getElementById('ending-stats');
-    if (st && this.game) {
-      const s = this.game.state;
-      st.innerHTML = `<div><span>Дней прожито</span><b>${s.day}</b></div><div><span>Побед</span><b>${s.kills}</b></div><div><span>Друзей</span><b>${
-        Object.values(s.relations).filter((r) => r.affinity > 60).length
-      }</b></div><div><span>Деньги</span><b>${fmtMoney(s.player.money)}</b></div>`;
-    }
-    this.game?.audio.setMode('sad');
+  private toast(text: string) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(() => el.classList.add('out'), 2600);
+    setTimeout(() => el.remove(), 3100);
   }
 }
-
-function clampN(v: number, a: number, b: number): number {
-  return v < a ? a : v > b ? b : v;
-}
-
-function skillName(k: string): string {
-  const map: Record<string, string> = {
-    strength: 'Сила',
-    intellect: 'Интеллект',
-    charisma: 'Харизма',
-    observation: 'Наблюдательность',
-    combat: 'Боевой навык',
-    ghoulPower: 'Сила гуля',
-    repHuman: 'Репутация (люди)',
-    repGhoul: 'Репутация (гули)',
-    repCCG: 'Репутация (CCG)',
-    stress: 'Стресс',
-  };
-  return map[k] || k;
-}
-
-const SHOPS_LOCAL: Record<string, { name: string; items: string[] }> = {
-  cafe: { name: 'Кафе «Акари»', items: ['coffee', 'cake', 'sandwich', 'water'] },
-  store: { name: 'Магазин 24/7', items: ['onigiri', 'sandwich', 'water', 'energy_drink', 'bandage', 'medicine'] },
-  clothing: { name: '«Кагэ-Мод»', items: ['clothes_hoodie', 'clothes_jacket', 'clothes_coat', 'clothes_school', 'clothes_kimono', 'clothes_tshirt', 'mask_half'] },
-  mall: { name: '«Юмэ-Плаза»', items: ['clothes_hoodie', 'clothes_jacket', 'clothes_tshirt', 'umbrella', 'charm'] },
-  blackmarket: { name: 'Тайный продавец', items: ['knife', 'pipe', 'mask_half', 'rc_cell'] },
-};
-
-const METRO_STOPS = [
-  { name: 'Ханами', desc: 'Жилой район', x: 30, y: 46 },
-  { name: 'Торговая улица', desc: 'Магазины и кафе', x: 26, y: 60 },
-  { name: 'Центр', desc: 'Больница, полиция, офисы', x: 104, y: 60 },
-  { name: 'Ночной квартал', desc: 'Клубы и бары', x: 167, y: 60 },
-  { name: 'Заброшенный квартал', desc: 'Склады и руины', x: 20, y: 112 },
-  { name: 'Университет', desc: 'Кампус «Тэйто»', x: 170, y: 20 },
-];

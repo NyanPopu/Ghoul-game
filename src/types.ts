@@ -1,236 +1,235 @@
-export type Dir = 0 | 1 | 2 | 3; // 0 down, 1 left, 2 right, 3 up
+// ─── Типы мира ────────────────────────────────────────────────────────────
+export type Gender = 'm' | 'f';
+export type SpeciesId = 'human' | 'vampire' | 'werewolf' | 'witch' | 'banshee' | 'fae' | 'demon' | 'hybrid';
+export type Orientation = 'hetero' | 'homo' | 'bi';
+export type Rank = 0 | 1 | 2 | 3 | 4 | 5;
 
-export const DIRS: Dir[] = [0, 1, 2, 3];
-export const DIR_DX = [0, -1, 1, 0];
-export const DIR_DY = [1, 0, 0, -1];
-
-export interface Look {
-  gender: 'm' | 'f';
-  hair: number;
-  hairColor: string;
-  eyeColor: string;
-  outfit: number;
-  outfitColor: string;
-  accessory: number;
-  build: number;
-  height: number;
-  skin: string;
-}
-
-export const HAIR_STYLES = ['Короткая', 'Растрёпанная', 'Боб', 'Хвост', 'Ирокез', 'Длинная', 'Косички', 'Пучок'];
-export const HAIR_COLORS = ['#141019', '#2c1d16', '#5a3423', '#8a5a2b', '#c99a4b', '#b8b8c8', '#d94b6a', '#4b7bd9', '#5a3b8a', '#e8e0d0'];
-export const EYE_COLORS = ['#3a2a22', '#6b4a2f', '#2f6b4a', '#2f4b8a', '#7a2f5a', '#b03a3a', '#8a8a8a', '#d0c090'];
-export const OUTFITS = ['Худи', 'Куртка', 'Школьная форма', 'Пальто', 'Футболка', 'Кимоно'];
-export const OUTFIT_COLORS = ['#2a3a5a', '#5a2a3a', '#2a4a3a', '#3a3a44', '#6a5a3a', '#8a3a2a', '#3a2a5a', '#e8e0d0'];
-export const ACCESSORIES = ['Без аксессуара', 'Очки', 'Маска', 'Серьга', 'Шарф', 'Наушники'];
-export const BUILDS = ['Худощавое', 'Среднее', 'Крепкое'];
-
-export interface KaguneState {
-  type: 'ukaku' | 'koukaku' | 'rinkaku' | 'bikaku' | null;
-  awakened: boolean;
-  level: number;
-  points: number;
-  skills: Record<string, number>;
-  hunger: number;
-  exposed: number;
-  mask: boolean;
-}
-
-export interface Relation {
-  affinity: number;
-  trust: number;
-  met: boolean;
-  notes: string[];
-  romance: number;
-}
-
-export interface Message {
-  from: string;
-  text: string;
-  time: number;
-  read: boolean;
+export interface Species {
+  id: SpeciesId;
+  name: string;
+  plural: string;
+  lifespan: [number, number];
+  magic: number;
+  strength: number;
+  aggression: number;
+  rarity: number;
+  desc: string;
+  weakness: string;
 }
 
 export interface Stats {
-  strength: number;
-  intellect: number;
+  health: number;
+  happiness: number;
+  intelligence: number;
   charisma: number;
-  observation: number;
-  combat: number;
-  ghoulPower: number;
-  repHuman: number;
-  repGhoul: number;
-  repCCG: number;
-  stress: number;
+  looks: number;
+  magic: number;
+  sanity: number;
 }
 
-export interface PlayerState {
+export interface Reputation {
+  public: number; // известность
+  human: number; // среди людей
+  supernatural: number; // среди существ
+  political: number; // политическое влияние
+  family: number; // семейная репутация
+  criminal: number; // криминальная известность
+  academic: number; // академическая репутация
+}
+
+export interface Education {
+  institutionId: string;
+  stage: 'school' | 'college' | 'university' | 'academy' | 'military' | 'institute';
+  startYear: number;
+  endYear: number;
+  grades: number[];
+  graduated: boolean;
+  degree?: string;
+  major?: string;
+}
+
+export interface Relationship {
+  with: number;
+  type: 'friend' | 'rival' | 'enemy' | 'lover' | 'spouse' | 'ex' | 'parent' | 'child' | 'sibling' | 'relative';
+  sympathy: number; // -100..100
+  trust: number; // 0..100
+  romance: number; // 0..100
+  since: number;
+  married?: boolean;
+}
+
+export interface Person {
+  id: number;
   name: string;
   surname: string;
-  age: number;
-  look: Look;
-  mapId: string;
-  x: number;
-  y: number;
-  dir: Dir;
-  hp: number;
-  maxHp: number;
-  energy: number;
-  maxEnergy: number;
-  mood: number;
-  hunger: number;
-  stamina: number;
-  maxStamina: number;
-  money: number;
-  moveSpeed: number;
-}
-
-export interface GameState {
-  version: number;
-  createdAt: number;
-  player: PlayerState;
+  gender: Gender;
+  born: number;
+  died: number | null;
+  causeOfDeath: string | null;
+  species: SpeciesId;
+  hybridOf: [SpeciesId, SpeciesId] | null;
+  mother: number | null;
+  father: number | null;
+  children: number[];
+  familyId: number | null;
+  traits: string[];
+  temperament: string;
+  fears: string[];
+  desires: string[];
+  values: string[];
+  ambition: string;
+  orientation: Orientation;
   stats: Stats;
-  ghoul: KaguneState;
-  inventory: Record<string, number>;
-  equipment: { outfit: number; weapon: string | null; mask: boolean };
-  flags: Record<string, number | boolean | string>;
-  relations: Record<string, Relation>;
-  quests: Record<string, { status: 'active' | 'done' | 'failed'; stage: number }>;
-  time: number;
-  day: number;
-  job: { id: string; level: number; shifts: number } | null;
-  home: 'dorm' | 'apartment' | 'penthouse';
-  messages: Message[];
-  log: string[];
-  ending: string | null;
-  chapter: number;
-  playedMs: number;
-  deaths: number;
-  kills: number;
-  saveCount: number;
+  rep: Reputation;
+  money: number;
+  titles: string[];
+  artifacts: number[];
+  orgs: { orgId: number; rank: Rank; joined: number }[];
+  education: Education | null;
+  job: string | null;
+  employer: number | null; // org id
+  location: string;
+  alive: boolean;
+  memories: string[];
+  isPlayer: boolean;
+  adopted: boolean;
+  rels: Relationship[];
+  pregnant?: number; // год родов
+  lastBirth?: number;
 }
 
-export interface Door {
-  x: number;
-  y: number;
-  to: string;
-  tx: number;
-  ty: number;
-  label?: string;
+export interface Family {
+  id: number;
+  name: string;
+  motto: string;
+  crest: string; // svg path data seed
+  founded: number;
+  founder: number;
+  members: number[];
+  reputation: number;
+  wealth: number;
+  allies: number[];
+  enemies: number[];
+  estates: string[];
+  secrets: string[];
+  titles: string[];
+  influence: number;
 }
 
-export interface Prop {
+export interface Org {
+  id: number;
+  name: string;
+  type: string;
+  ideology: string;
+  founded: number;
+  leader: number | null;
+  members: { person: number; rank: Rank }[];
+  power: number;
+  territory: string;
+  treasury: number;
+  allies: number[];
+  enemies: number[];
+  secrets: string[];
+  history: string[];
+}
+
+export type Gov = 'Монархия' | 'Совет старейшин' | 'Клановое правление' | 'Выборное руководство' | 'Теократия' | 'Военная власть' | 'Независимая коммуна';
+
+export interface Settlement {
+  id: string;
+  name: string;
   kind: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  solid?: boolean;
-  layer?: 'ground' | 'over';
-  variant?: number;
-  text?: string;
-  color?: string;
-  color2?: string;
-  doorX?: number;
-  style?: string;
-  lit?: boolean;
+  population: number;
+  speciesMix: Record<string, number>;
+  government: Gov;
+  leader: number | null;
+  wealth: number;
+  danger: number;
+  founded: number;
+  hidden: boolean;
+  history: string[];
+  destroyed?: number;
 }
 
-export type Ambient = 'city' | 'indoor' | 'park' | 'sewer' | 'hideout';
+export type ArtifactKind = 'Реликвия' | 'Украшение' | 'Оружие' | 'Книга' | 'Печать' | 'Источник' | 'Технология' | 'Реликвия цивилизации';
+export type Rarity = 'Обычный' | 'Редкий' | 'Очень редкий' | 'Легендарный' | 'Мифический';
 
-export interface GameMap {
-  id: string;
+export interface Artifact {
+  id: number;
   name: string;
-  w: number;
-  h: number;
-  tiles: Uint8Array;
-  solid: Uint8Array;
-  props: Prop[];
-  doors: Door[];
-  npcs: { id: string; x: number; y: number }[];
-  ambient: Ambient;
-  light: number;
-  music: string;
-  spawn: { x: number; y: number };
-  danger?: number;
-  outdoor?: boolean;
-  base?: string;
+  kind: ArtifactKind;
+  rarity: Rarity;
+  origin: string;
+  year: number;
+  effect: string;
+  curse: string | null;
+  owner: number | null;
+  history: { year: number; owner: number | null; note: string }[];
 }
 
-export interface NpcPlacement {
-  id: string;
-  x: number;
-  y: number;
-}
-
-export interface NpcEntity {
-  id: string;
+export interface War {
+  id: number;
   name: string;
-  x: number;
-  y: number;
-  dir: Dir;
-  frame: number;
-  walkT: number;
-  moving: boolean;
-  look: Look;
-  color: string;
-  mapId: string;
-  homeX: number;
-  homeY: number;
-  wanderT: number;
-  talkT: number;
-  scheduleLabel: string;
-  targetX?: number;
-  targetY?: number;
+  start: number;
+  end: number | null;
+  sides: number[][]; // org ids
+  casualties: number;
+  cause: string;
+  winner: number | null;
 }
 
-export interface EnemyEntity {
-  id: string;
-  kind: string;
-  name: string;
-  x: number;
-  y: number;
-  dir: Dir;
-  frame: number;
-  walkT: number;
-  moving: boolean;
-  hp: number;
-  maxHp: number;
-  dmg: number;
-  speed: number;
-  range: number;
-  state: 'idle' | 'chase' | 'windup' | 'attack' | 'hurt' | 'dead';
-  stateT: number;
-  attackCd: number;
-  boss: boolean;
-  look: Look;
-  color: string;
-  hitFlash: number;
-  vx: number;
-  vy: number;
-  mapId: string;
-  loot: string[];
-  xp: number;
-}
-
-export interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
-  maxLife: number;
-  color: string;
-  size: number;
-  kind: 'spark' | 'blood' | 'smoke' | 'ring' | 'shard';
-}
-
-export interface FloatText {
-  x: number;
-  y: number;
+export interface HistoryEvent {
+  id: number;
+  year: number;
+  era: string;
+  type: string;
+  title: string;
   text: string;
-  color: string;
-  life: number;
-  vy: number;
-  size: number;
+  importance: number; // 1..10
+  people: number[];
+  families: number[];
+  orgs: number[];
+}
+
+export interface Legend {
+  id: number;
+  year: number;
+  title: string;
+  text: string;
+  distortion: number; // 0..100 — насколько искажена со временем
+  subject: number | null;
+  region: string;
+}
+
+export interface Era {
+  name: string;
+  from: number;
+  tech: number;
+  desc: string;
+}
+
+export interface World {
+  id: string;
+  name: string;
+  seed: number;
+  year: number;
+  tech: number;
+  eraIndex: number;
+  people: Map<number, Person>;
+  families: Map<number, Family>;
+  orgs: Map<number, Org>;
+  settlements: Map<string, Settlement>;
+  artifacts: Map<number, Artifact>;
+  wars: War[];
+  history: HistoryEvent[];
+  legends: Legend[];
+  playerId: number | null;
+  nextId: number;
+  log: string[];
+  flags: Record<string, boolean>;
+  colony: number;
+  playerDead: boolean;
+  ending: string | null;
+  lastHeir: number | null;
+  stats: { births: number; deaths: number; wars: number; legends: number };
 }
