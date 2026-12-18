@@ -1,6 +1,6 @@
 // ─── Игрок: жизнь, решения, события, наследие ──────────────────────────────
 import { clamp, Rng } from './core';
-import { CLUBS, ENDINGS, ERAS, INSTITUTIONS, JOBS, MAJORS, PLAYER_EVENTS, PLAYER_EVENTS_EXTRA } from './data';
+import { CLUBS, ENDINGS, ERAS, INSTITUTIONS, JOBS, MAJORS, PLAYER_EVENTS, PLAYER_EVENTS_EXTRA, TRAITS } from './data';
 import { makePerson, randomSpecies, speciesOf } from './model';
 import { addRel, ageOf, alivePeople, eraOf, findMate, getRel, inherit, killPerson, makeChild, recordEvent, relScore } from './sim';
 import type { Gender, Person, SpeciesId, World } from './types';
@@ -515,7 +515,8 @@ export const ACTIONS: Action[] = [
       if (!p.artifacts.length) return { lines: ['Продавать нечего.'] };
       const a = w.artifacts.get(p.artifacts[0]);
       if (!a) return { lines: ['Артефакт исчез.'] };
-      const price = { 'Обычный': 1500, 'Редкий': 6000, 'Очень редкий': 18000, 'Легендарный': 45000, 'Мифический': 120000 }[a.rarity] || 2000;
+      const eraK = 1 + w.eraIndex * 0.35;
+      const price = Math.round(({ 'Обычный': 1500, 'Редкий': 6000, 'Очень редкий': 18000, 'Легендарный': 45000, 'Мифический': 120000 }[a.rarity] || 2000) * eraK);
       p.artifacts = p.artifacts.filter((x) => x !== a.id);
       a.owner = null;
       a.history.push({ year: w.year, owner: null, note: `Продан ${p.name} ${p.surname} за ${price}.` });
@@ -530,13 +531,53 @@ export const ACTIONS: Action[] = [
       const free = [...w.artifacts.values()].filter((a) => a.owner == null);
       if (!free.length) return { lines: ['На рынке ничего нет.'] };
       const a = rng.pick(free);
-      const price = { 'Обычный': 2000, 'Редкий': 8000, 'Очень редкий': 25000, 'Легендарный': 60000, 'Мифический': 150000 }[a.rarity] || 3000;
+      const eraK = 1 + w.eraIndex * 0.35;
+      const price = Math.round(({ 'Обычный': 2000, 'Редкий': 8000, 'Очень редкий': 25000, 'Легендарный': 60000, 'Мифический': 150000 }[a.rarity] || 3000) * eraK);
       if (p.money < price) return { lines: [`Нужно ${price} ₽.`] };
       p.money -= price;
       a.owner = p.id;
       p.artifacts.push(a.id);
       a.history.push({ year: w.year, owner: p.id, note: `Куплен ${p.name} ${p.surname}.` });
       return { lines: [`Куплен «${a.name}» (${a.rarity}) за ${price} ₽.`] };
+    },
+  },
+  {
+    id: 'donateArtifact', label: 'Передать артефакт музею', hint: 'Наука и слава', minAge: 25, cost: 1,
+    run: (w, rng, p) => {
+      if (!p.artifacts.length) return { lines: ['Артефактов нет.'] };
+      const a = w.artifacts.get(p.artifacts[0]);
+      if (!a) return { lines: ['Артефакт исчез.'] };
+      p.artifacts = p.artifacts.filter((x) => x !== a.id);
+      a.owner = null;
+      a.history.push({ year: w.year, owner: null, note: `Передан музею ${p.name} ${p.surname}.` });
+      p.rep.academic = clamp(p.rep.academic + 12, 0, 100);
+      p.rep.public = clamp(p.rep.public + 5, 0, 100);
+      p.stats.happiness = clamp(p.stats.happiness + 3, 0, 100);
+      recordEvent(w, 'Наука', `${p.name} передал(а) «${a.name}» музею`, `Реликвия стала доступна исследователям.`, 4, [p.id], [], []);
+      return { lines: [`«${a.name}» теперь в музее. Учёные благодарны.`] };
+    },
+  },
+  {
+    id: 'followLegend', label: 'Идти по следам легенды', hint: 'Поиск древних мест', minAge: 18, cost: 2,
+    run: (w, rng, p) => {
+      if (!w.legends.length) return { lines: ['Легенд пока нет — мир слишком молод.'] };
+      const l = rng.pick(w.legends);
+      const roll = rng.next();
+      if (roll < 0.3) {
+        const free = [...w.artifacts.values()].filter((a) => a.owner == null);
+        if (free.length) {
+          const a = rng.pick(free);
+          a.owner = p.id;
+          p.artifacts.push(a.id);
+          a.history.push({ year: w.year, owner: p.id, note: `Найден ${p.name} по следам легенды.` });
+          return { lines: [`Легенда «${l.title}» привела к находке: «${a.name}».`] };
+        }
+      }
+      p.stats.intelligence = clamp(p.stats.intelligence + rng.range(3, 6), 1, 100);
+      p.rep.academic = clamp(p.rep.academic + 6, 0, 100);
+      p.stats.happiness = clamp(p.stats.happiness + 3, 0, 100);
+      if (rng.chance(0.4)) p.money += rng.range(1000, 6000);
+      return { lines: [`Ты прошёл(шла) по следам легенды «${l.title}». Мир стал понятнее.`] };
     },
   },
   {
@@ -993,6 +1034,18 @@ export function playerYear(w: World, rng: Rng): { lines: string[]; event: GameEv
       } else {
         lines.push(`${c.name} ${c.surname} строит собственную жизнь: ${c.job || 'ищет путь'}.`);
       }
+    }
+  }
+
+  // характер меняется с возрастом
+  if ((age === 18 || age === 40 || age === 60) && !w.flags[`trait_${p.id}_${age}`]) {
+    w.flags[`trait_${p.id}_${age}`] = true;
+    const poolByAge = age === 18 ? ['амбициозный', 'романтичный', 'упрямый', 'любопытный'] : age === 40 ? ['расчётливый', 'великодушный', 'циничный', 'осторожный'] : ['мудрый', 'спокойный', 'усталый', 'великодушный'];
+    const candidates = poolByAge.filter((t) => !p.traits.includes(t) && TRAITS.includes(t));
+    if (candidates.length && p.traits.length < 7) {
+      const t = rng.pick(candidates);
+      p.traits.push(t);
+      lines.push(`С возрастом в характере проявилось: ${t}.`);
     }
   }
 

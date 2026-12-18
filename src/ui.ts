@@ -457,7 +457,7 @@ export class UI {
       ['Учёба и работа', ['study', 'read', 'work', 'enrollAcademy', 'invest', 'business']],
       ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'arrangeMarriage', 'parent', 'educateChild', 'giveArtifact', 'help']],
       ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden', 'runForLeader', 'reform']],
-      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact']],
+      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend']],
       ['Тело и дух', ['sport', 'rest', 'magic', 'travel']],
     ];
     return groups

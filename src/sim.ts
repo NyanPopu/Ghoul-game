@@ -10,12 +10,18 @@ export function eraOf(w: World) {
   return ERAS[w.eraIndex];
 }
 
-export function updateEra(w: World): boolean {
+export function updateEra(w: World, rng: Rng): boolean {
   let idx = 0;
   for (let i = 0; i < ERAS.length; i++) if (w.year >= ERAS[i].from) idx = i;
   if (idx !== w.eraIndex) {
     w.eraIndex = idx;
     recordEvent(w, 'Эпоха', `Началась ${ERAS[idx].name}`, ERAS[idx].desc, 8, [], [], []);
+    // организации адаптируются к новой эпохе
+    for (const org of w.orgs.values()) {
+      org.power = clamp(org.power + rng.range(-10, 14), 5, 100);
+      org.treasury = Math.max(0, org.treasury + rng.range(-15000, 30000));
+      if (rng.chance(0.5)) org.history.push(`${w.year}: адаптация к эпохе «${ERAS[idx].name}».`);
+    }
     return true;
   }
   return false;
@@ -149,7 +155,7 @@ export function relScore(a: Person, bId: number): number {
 // ── основной шаг года ─────────────────────────────────────────────────────
 export function yearTick(w: World, rng: Rng): void {
   w.year++;
-  updateEra(w);
+  updateEra(w, rng);
   const era = eraOf(w);
   // технологический прогресс
   w.tech = clamp(w.tech + rng.range(0, 2) + (w.year % 7 === 0 ? 1 : 0), 0, 400);
