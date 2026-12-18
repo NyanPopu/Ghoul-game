@@ -214,6 +214,9 @@ export function yearTick(w: World, rng: Rng): void {
   if (w.year % 12 === 0) majorEvent(w, rng);
   if (w.eraIndex >= 6) spaceTick(w, rng);
 
+  // ── уборка мира
+  if (w.year % 20 === 0) pruneWorld(w);
+
   // ── контроль численности
   const alive = alivePeople(w);
   if (alive.length > MAX_POP + 60) {
@@ -560,6 +563,35 @@ export function prehistory(w: World, years: number, rng: Rng): void {
   for (let i = 0; i < years; i++) {
     yearTick(w, rng);
     if (i % 100 === 0 && w.history.length > 4000) w.history = w.history.filter((e) => e.importance >= 4);
+  }
+}
+
+/** Удаляет мёртвых, о которых никто не помнит, и подрезает архив. */
+export function pruneWorld(w: World): void {
+  const referenced = new Set<number>();
+  for (const p of w.people.values()) {
+    if (!p.alive) continue;
+    for (const r of p.rels) referenced.add(r.with);
+    for (const c of p.children) referenced.add(c);
+    if (p.mother != null) referenced.add(p.mother);
+    if (p.father != null) referenced.add(p.father);
+  }
+  for (const f of w.families.values()) {
+    f.members = f.members.filter((id) => {
+      const p = w.people.get(id);
+      return !!p && (p.alive || id === f.founder);
+    });
+    for (const id of f.members) referenced.add(id);
+  }
+  for (const a of w.artifacts.values()) if (a.owner != null) referenced.add(a.owner);
+  for (const [id, p] of w.people) {
+    if (p.alive) continue;
+    p.rels = [];
+    p.memories = p.memories.slice(-3);
+    if (p.died != null && w.year - p.died > 120 && !referenced.has(id)) w.people.delete(id);
+  }
+  if (w.history.length > 1800) {
+    w.history = w.history.filter((e, i) => e.importance >= 6 || i > w.history.length - 900);
   }
 }
 

@@ -1,6 +1,7 @@
 // ─── Сохранения: несколько независимых миров ───────────────────────────────
 import { Rng, mulberry32 } from './core';
 import type { World } from './types';
+import { pruneWorld } from './sim';
 
 const PREFIX = 'bitghoul_world_';
 
@@ -15,7 +16,7 @@ interface WorldDTO {
 export function serialize(w: World): string {
   const dto: WorldDTO = {
     id: w.id, name: w.name, seed: w.seed, year: w.year, tech: w.tech, eraIndex: w.eraIndex,
-    people: [...w.people.values()], families: [...w.families.values()], orgs: [...w.orgs.values()],
+    people: [...w.people.values()].map(compactPerson), families: [...w.families.values()], orgs: [...w.orgs.values()],
     settlements: [...w.settlements.values()], artifacts: [...w.artifacts.values()],
     wars: w.wars, history: w.history, legends: w.legends, playerId: w.playerId, nextId: w.nextId,
     log: w.log.slice(-600), flags: w.flags, colony: w.colony, playerDead: w.playerDead,
@@ -24,11 +25,30 @@ export function serialize(w: World): string {
   return JSON.stringify(dto);
 }
 
+/** Живые — целиком, мёртвые — только то, что нужно для древа и наследства. */
+function compactPerson(p: any) {
+  if (p.alive) return { ...p, memories: (p.memories || []).slice(-5), rels: p.rels || [] };
+  return {
+    id: p.id, name: p.name, surname: p.surname, gender: p.gender, born: p.born, died: p.died,
+    causeOfDeath: p.causeOfDeath, species: p.species, hybridOf: p.hybridOf, mother: p.mother,
+    father: p.father, children: p.children || [], familyId: p.familyId, alive: false,
+    isPlayer: !!p.isPlayer, adopted: !!p.adopted, titles: p.titles || [], artifacts: p.artifacts || [],
+  };
+}
+
+const PERSON_DEFAULTS = {
+  stats: { health: 50, happiness: 50, intelligence: 50, charisma: 50, looks: 50, magic: 10, sanity: 70 },
+  rep: { public: 0, human: 30, supernatural: 30, political: 0, family: 0, criminal: 0, academic: 0 },
+  traits: [], fears: [], desires: [], values: [], temperament: 'Флегматик', ambition: 'жить',
+  orientation: 'hetero', money: 0, orgs: [], education: null, job: null, employer: null,
+  location: 'karasu', memories: [], rels: [], titles: [], artifacts: [], children: [],
+};
+
 export function deserialize(json: string): World {
   const d = JSON.parse(json) as WorldDTO;
   const w: World = {
     id: d.id, name: d.name, seed: d.seed, year: d.year, tech: d.tech, eraIndex: d.eraIndex,
-    people: new Map(d.people.map((p: any) => [p.id, p])),
+    people: new Map(d.people.map((p: any) => [p.id, { ...PERSON_DEFAULTS, ...p }])),
     families: new Map(d.families.map((f: any) => [f.id, f])),
     orgs: new Map(d.orgs.map((o: any) => [o.id, o])),
     settlements: new Map(d.settlements.map((s: any) => [s.id, s])),
@@ -42,6 +62,7 @@ export function deserialize(json: string): World {
 
 export function saveWorld(w: World): void {
   try {
+    pruneWorld(w);
     localStorage.setItem(PREFIX + w.id, serialize(w));
   } catch (e) {
     console.warn('save failed', e);

@@ -213,7 +213,7 @@ export function makeArtifact(world: World, rng: Rng, t: (typeof ARTIFACTS)[numbe
 export function newWorld(seed: number, name: string): World {
   const rng = mulberry32(seed);
   const w: World = {
-    id: `w_${seed}`,
+    id: `w_${seed}_${Math.floor(Math.random() * 1e6)}`,
     name,
     seed,
     year: 0,

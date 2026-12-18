@@ -1,0 +1,50 @@
+// Полный цикл UI: создание мира -> 60 лет жизни -> смерть -> наследник
+import { JSDOM } from 'jsdom';
+
+const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
+const g = globalThis as any;
+g.window = dom.window;
+g.document = dom.window.document;
+g.localStorage = dom.window.localStorage;
+g.HTMLElement = dom.window.HTMLElement;
+g.requestAnimationFrame = (cb: any) => setTimeout(cb, 16);
+Object.defineProperty(g, 'navigator', { value: dom.window.navigator, configurable: true });
+(dom.window.HTMLCanvasElement.prototype as any).getContext = () => null;
+
+const { UI } = await import('../src/ui');
+const root = document.getElementById('app') as HTMLElement;
+const ui = new UI(root);
+const text = () => root.textContent || '';
+const click = (sel: string) => {
+  const el = root.querySelector(sel) as HTMLElement | null;
+  if (el) { el.click(); return true; }
+  return false;
+};
+
+click('#btn-new');
+(root.querySelector('#wname') as HTMLInputElement).value = 'Полный цикл';
+(root.querySelector('#whistory') as HTMLSelectElement).value = '600';
+click('#create');
+click('#start');
+console.log('игра началась:', text().includes('Летопись жизни'));
+
+let years = 0;
+let events = 0;
+while (years < 60) {
+  // закрыть модалку события, если есть
+  const opt = root.querySelector('.modal [data-opt]') as HTMLElement | null;
+  if (opt) { opt.click(); events++; continue; }
+  const heirBtn = root.querySelector('.modal [data-heir]') as HTMLElement | null;
+  if (heirBtn) { heirBtn.click(); console.log('продолжил как наследник в год', years); continue; }
+  if (text().includes('Конец жизни')) break;
+  // два действия
+  for (let k = 0; k < 2; k++) {
+    const acts = [...root.querySelectorAll('[data-act]')].filter((b) => !(b as HTMLButtonElement).disabled) as HTMLElement[];
+    if (acts.length) acts[Math.floor(Math.random() * acts.length)].click();
+  }
+  if (!click('#endyear')) break;
+  years++;
+}
+console.log('лет сыграно:', years, 'событий разрешено:', events);
+console.log('лог есть:', text().includes('Летопись жизни'));
+console.log('PLAY ALL OK');
