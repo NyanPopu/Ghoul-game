@@ -459,6 +459,7 @@ export class UI {
         </div>
         <div class="actions">
           <div class="boxtitle">Действия <span class="ap">Очки: ${this.ap}</span></div>
+          ${w.year - p.born <= 8 && !w.flags['tutorial_done'] ? `<div class="tutorial">Выбери действия (2 очка в год) и нажми «Завершить год». Каждый год — новые события.</div>` : ''}
           <div class="yearrow">
             <button class="btn primary big" id="endyear">Завершить год →</button>
             ${this.pending ? '<button class="btn warn" id="open-event">⚠ Событие!</button>' : ''}
@@ -865,6 +866,7 @@ export class UI {
     const p = player(w);
     if (!p) return;
     sound.play('year');
+    this.w!.flags['tutorial_done'] = true;
     // мир живёт
     yearTick(w, this.rng!);
     // игрок
@@ -893,13 +895,25 @@ export class UI {
       b.addEventListener('click', () => {
         const i = parseInt((b as HTMLElement).dataset.opt!, 10);
         const p = player(this.w!);
+        let resultText = '';
         if (p) {
           const lines = resolveEvent(this.w!, this.rng!, p, ev, i);
           lines.forEach((l) => this.w!.log.push(`${this.w!.year}|${l}`));
+          resultText = lines.join(' ');
         }
-        this.pending = null;
-        root.innerHTML = '';
-        this.renderGame();
+        const dead = this.w!.playerDead;
+        root.innerHTML = `<div class="modal"><div class="modalcard">
+          <div class="modal-kicker">Последствие · ${fmtYear(this.w!.year)}</div>
+          <h2>${esc(ev.title)}</h2>
+          <p>${esc(resultText)}</p>
+          <div class="modal-opts"><button class="btn primary big" id="close-result">Продолжить</button></div>
+        </div></div>`;
+        this.on('#close-result', 'click', () => {
+          root.innerHTML = '';
+          this.pending = null;
+          this.renderGame();
+          if (dead) this.showDeath();
+        });
       }),
     );
   }
