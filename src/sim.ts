@@ -276,6 +276,19 @@ function lifeDecision(w: World, rng: Rng, p: Person, age: number, pool: Person[]
       makeChild(w, rng, p, father || undefined);
     }
   }
+  // разводы у NPC
+  const spouseRel = p.rels.find((r) => r.type === 'spouse');
+  if (spouseRel && spouseRel.sympathy < -10 && rng.chance(0.08)) {
+    spouseRel.type = 'ex';
+    spouseRel.married = false;
+    const sp = w.people.get(spouseRel.with);
+    if (sp) {
+      const back = getRel(sp, p.id);
+      if (back) { back.type = 'ex'; back.married = false; }
+      recordEvent(w, 'Семья', `Развод: ${p.name} и ${sp.name}`, `${p.name} ${p.surname} и ${sp.name} ${sp.surname} развелись.`, 3, [p.id, sp.id], p.familyId != null ? [p.familyId] : [], []);
+    }
+  }
+
   // вступление в организацию
   if (rng.chance(0.02) && w.orgs.size) {
     const org = rng.pick([...w.orgs.values()]);
@@ -389,6 +402,20 @@ function settlementTick(w: World, rng: Rng, s: Settlement): void {
   s.population = Math.max(0, Math.round(s.population * (1 + growth / 100)));
   s.wealth = clamp(s.wealth + rng.range(-2, 2), 5, 100);
   s.danger = clamp(s.danger + rng.range(-2, 2), 5, 95);
+  // лидер поселения из влиятельного рода
+  if ((!s.leader || !w.people.get(s.leader)?.alive) && rng.chance(0.4)) {
+    const pool = alivePeople(w).filter((p) => p.rep.political > 20 && p.familyId != null);
+    if (pool.length) {
+      const cand = rng.pick(pool);
+      s.leader = cand.id;
+      const fam = w.families.get(cand.familyId!);
+      if (fam) {
+        fam.influence = clamp(fam.influence + 4, 0, 100);
+        fam.titles.push(`Лидер ${s.name}`);
+      }
+      if (rng.chance(0.5)) recordEvent(w, 'Политика', `Новый лидер ${s.name}`, `${cand.name} ${cand.surname} возглавил(а) ${s.name}.`, 4, [cand.id], fam ? [fam.id] : [], []);
+    }
+  }
   // смена власти
   if (rng.chance(0.03)) {
     const gov = ['Монархия', 'Совет старейшин', 'Клановое правление', 'Выборное руководство', 'Теократия', 'Военная власть', 'Независимая коммуна'];
@@ -540,6 +567,11 @@ export function formLegends(w: World, rng: Rng): void {
   };
   w.legends.push(legend);
   w.stats.legends++;
+  const subj = legend.subject != null ? w.people.get(legend.subject) : null;
+  if (subj && subj.familyId != null) {
+    const fam = w.families.get(subj.familyId);
+    if (fam) fam.reputation = clamp(fam.reputation + 3, 0, 100);
+  }
   if (w.legends.length > 240) w.legends = w.legends.slice(-200);
 }
 

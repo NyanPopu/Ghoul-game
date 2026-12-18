@@ -25,6 +25,7 @@ click('#btn-new');
 (root.querySelector('#wname') as HTMLInputElement).value = 'Полный цикл';
 (root.querySelector('#whistory') as HTMLSelectElement).value = '600';
 click('#create');
+await new Promise((r) => setTimeout(r, 150));
 click('#start');
 console.log('игра началась:', text().includes('Летопись жизни'));
 

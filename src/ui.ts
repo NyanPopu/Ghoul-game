@@ -96,8 +96,11 @@ export class UI {
       const name = (this.q<HTMLInputElement>('#wname')?.value || '').trim() || 'Безымянный мир';
       const seed = parseInt(this.q<HTMLInputElement>('#wseed')?.value || '1', 10) || 1;
       const years = parseInt(this.q<HTMLSelectElement>('#whistory')?.value || '1200', 10);
-      const w = this.newWorld(name, seed, years);
-      this.renderCharacterCreate(w);
+      this.set(`<div class="loading"><div class="spinner"></div><h2>Мир рождается…</h2><p class="muted">Династии, войны и легенды складываются прямо сейчас.</p></div>`);
+      setTimeout(() => {
+        const w = this.newWorld(name, seed, years);
+        this.renderCharacterCreate(w);
+      }, 50);
     });
   }
 
@@ -481,9 +484,14 @@ export class UI {
             <div class="kv"><span>Богатство</span><b>${fmtMoney(fam.wealth)}</b></div>
             <div class="kv"><span>Титулы</span><b>${fam.titles.map(esc).join(', ') || '—'}</b></div>
             <div class="kv"><span>Поместья</span><b>${fam.estates.map(esc).join(', ') || '—'}</b></div>
+            <div class="kv"><span>Союзники</span><b>${fam.allies.map((id) => esc(w.families.get(id)?.name || '—')).join(', ') || '—'}</b></div>
+            <div class="kv"><span>Враги</span><b>${fam.enemies.map((id) => esc(w.families.get(id)?.name || '—')).join(', ') || '—'}</b></div>
             <div class="mini">Секреты: ${fam.secrets.map(esc).join('; ') || '—'}</div>
+            ${fam.allies.length || fam.enemies.length ? `<div class="mini">Союзники и враги рода влияют на его судьбу.</div>` : ''}
             <div class="boxtitle" style="margin-top:12px">Члены рода (${members.filter((m) => m.alive).length} живых)</div>
             <div class="memberlist">${members.map((m) => this.personRow(m)).join('')}</div>
+            <div class="boxtitle" style="margin-top:12px">Хроника рода</div>
+            ${w.history.filter((e) => e.families.includes(fam.id)).slice(-10).reverse().map((e) => `<div class="mini">${fmtYear(e.year)} · ${esc(e.title)}</div>`).join('') || '<div class="mini">Пока пусто.</div>'}
           ` : '<p class="hint">Твой род ещё не основан. Он появится, когда у тебя будут дети или титул.</p>'}
         </div>
       </div>`;

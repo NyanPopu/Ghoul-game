@@ -22,6 +22,7 @@ console.log('world create screen:', text().includes('Новый мир'));
 (root.querySelector('#wname') as HTMLInputElement).value = 'Мир теста';
 (root.querySelector('#whistory') as HTMLSelectElement).value = '600';
 (root.querySelector('#create') as HTMLElement).click();
+await new Promise((r) => setTimeout(r, 150));
 console.log('character screen:', text().includes('Кто ты'));
 (root.querySelector('#start') as HTMLElement).click();
 console.log('game screen:', text().includes('Летопись жизни'), text().includes('Действия'));

@@ -323,3 +323,11 @@ p { margin: 0 0 10px; }
 .personstats b { display: block; color: var(--text); font-size: 13px; }
 .treenode, .personrow, .relmain { cursor: pointer; }
 .treenode:hover, .personrow:hover { background: rgba(255,255,255,0.03); border-radius: 8px; }
+
+.loading { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+.spinner {
+  width: 42px; height: 42px; border-radius: 50%;
+  border: 2px solid #2a2f3d; border-top-color: var(--red);
+  animation: spin 0.9s linear infinite; margin-bottom: 10px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }

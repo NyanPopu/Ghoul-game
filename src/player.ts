@@ -893,6 +893,16 @@ export function playerYear(w: World, rng: Rng): { lines: string[]; event: GameEv
     }
   }
 
+  // расходы на жизнь
+  const famNow = familyOf(w, p);
+  const upkeep = 1200 + p.children.filter((id) => w.people.get(id)?.alive).length * 250 + (famNow?.estates.length || 0) * 600;
+  p.money -= upkeep;
+  if (p.money < 0) {
+    p.stats.happiness = clamp(p.stats.happiness - 5, 0, 100);
+    p.rep.public = clamp(p.rep.public - 2, 0, 100);
+    if (w.year % 3 === 0) lines.push('Долги давят: расходы превышают доход.');
+  }
+
   // доход с предприятий
   for (const v of p.ventures) {
     const inc = rng.range(2500, 9000);
