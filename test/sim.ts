@@ -1518,7 +1518,7 @@ console.log('SIM: политика фракции — война, мир, дан
   w.playerId = leader.id;
   // население для вербовки (мир стартует пустым — растёт из семьи игрока)
   for (let i = 0; i < 6; i++) {
-    const npc = makePerson(w, rng, { race: 'human', born: w.year - rng.range(18, 50) });
+    const npc = makePerson(w, rng, { race: 'human', gender: rng.chance(0.5) ? 'm' : 'f', born: w.year - rng.range(18, 50) });
     w.people.set(npc.id, npc);
   }
   const mkF = (id: number, name: string, members: number[]): Faction => ({
