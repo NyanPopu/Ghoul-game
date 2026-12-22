@@ -4,7 +4,7 @@ import { ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear
 import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
-  addRel, ageOf, cureIllness, ensureRel, getRel, marry, personAlive, recordHistory, resolveEvent,
+  addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, personAlive, recordHistory, resolveEvent,
   yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
@@ -607,9 +607,18 @@ export class Game {
         <div class="kv"><span>Уровень</span><b>${p.stats.level}</b></div>
       </div>
       ${eduBlock}
+      ${age >= 65 && p.job ? `<div class="sectionbar sub">Пенсия</div>
+        <div class="cardrow" data-act="retire"><div class="cicon">🪑</div>
+          <div class="cbody"><div class="ctitle">Выйти на пенсию</div>
+          <div class="csub">Годовой доход ${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)} ₽ без работы</div></div>
+          <div class="chev">›</div></div>` : ''}
+      ${w.flags[`retired_${p.id}`] === true ? `<div class="sectionbar sub">Пенсия</div>
+        <div class="box"><div class="boxtitle">🪑 Заслуженный отдых</div>
+        <div class="kv"><span>Годовой доход</span><b>${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)} ₽</b></div>
+        <div class="mini muted">Можно вернуться к работе — найм отменяет пенсию.</div></div>` : ''}
       ${schoolRows ? `<div class="sectionbar sub">Обучение</div>${schoolRows}` : ''}
       ${jobRows ? `<div class="sectionbar sub">Вакансии</div>${jobRows}` : ''}
-      ${!schoolRows && !jobRows ? '<div class="empty">Свободных вакансий нет — прокачивай характеристики.</div>' : ''}`;
+      ${!schoolRows && !jobRows && !(age >= 65 && p.job) && w.flags[`retired_${p.id}`] !== true ? '<div class="empty">Свободных вакансий нет — прокачивай характеристики.</div>' : ''}`;
   }
 
   private activitiesHtml(w: W, p: Person): string {
@@ -982,6 +991,7 @@ export class Game {
       p.money -= s.cost;
       p.school = id;
       w.flags[`schoolAge_${p.id}`] = ageOf(w, p);
+      w.flags[`retired_${p.id}`] = false; // учёба — не пенсия
       p.bio.push({ year: w.year, text: `Поступил(а) в ${s.name}.` });
       this.toast(`Поступление: ${s.name}`);
       this.beep();
@@ -1936,6 +1946,19 @@ export class Game {
     if (w.year < cost) { this.toast('Уже заняты этим в этом году'); return; }
     let msg = '';
     switch (act) {
+      case 'retire': {
+        const age = ageOf(w, p);
+        if (age < 65) { this.toast('Пенсия с 65 лет'); return; }
+        if (!p.job) { this.toast('Ты и так не работаешь'); return; }
+        p.job = null;
+        w.flags[`retired_${p.id}`] = true;
+        const pens = 1200 + (p.careerLevel ?? 0) * 900;
+        bioLine(w, p, 'Вышел(ла) на пенсию.');
+        recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход ${pens} ₽.`, [p.id]);
+        msg = `Выход на пенсию: теперь ${pens} ₽/год без работы.`;
+        this.beep('event');
+        break;
+      }
       case 'cling': {
         const age = ageOf(w, p);
         if (age < 1 || age > 5) { this.toast('Это для малышей (1–5 лет)'); return; }

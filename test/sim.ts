@@ -1205,6 +1205,74 @@ console.log('SIM: события раннего детства');
   ok(sawKid, 'детское событие выпадает в пуле в возрасте 2 лет');
 }
 
+console.log('SIM: пенсия — доход после выхода на пенсию');
+{
+  const { pensionOf } = await import('../src/sim');
+  const mk = (seed: number) => {
+    const w = makeWorld(seed);
+    const rng = worldRng(w);
+    const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1134 }); // 66 лет
+    w.playerId = p.id;
+    p.job = null;
+    p.education = null;
+    p.stats.health = 100;
+    p.illnesses = [];
+    w.year = 1200;
+    return { w, p };
+  };
+  const a = mk(411);
+  const b = mk(411);
+  a.w.flags[`retired_${a.p.id}`] = true;
+  const pens = pensionOf(a.p);
+  yearTick(a.w);
+  yearTick(b.w);
+  ok(a.p.died == null && b.p.died == null, 'оба дожили до конца года');
+  ok(a.p.money - b.p.money === pens, `пенсионер получил ровно ${pens} ₽ больше: ${a.p.money - b.p.money}`);
+}
+
+console.log('SIM: события старости');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const ret = EV.find((e) => e.id === 'retirement')!;
+  const gk = EV.find((e) => e.id === 'grandkids')!;
+  const wis = EV.find((e) => e.id === 'old_wisdom')!;
+  ok(ret.minAge === 65 && gk.minAge === 65 && wis.minAge === 70, 'пороги: 65/65/70');
+
+  const w = makeWorld(413);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1134 }); // 66 лет
+  w.playerId = p.id;
+  w.year = 1200;
+  p.job = 'guard';
+  p.careerLevel = 3;
+  ok(!!ret.when && ret.when(w, p), 'пенсия доступна работающему');
+  const m0 = p.needs.mood;
+  ret.options[0].apply(w, rng, p); // уйти
+  ok(p.job === null && w.flags[`retired_${p.id}`] === true, 'выход на пенсию: работа снята, флаг стоит');
+  ok(p.needs.mood > m0, 'настроение от пенсии выросло');
+  ok(!(ret.when && ret.when(w, p)), 'после выхода событие больше не предлагается');
+
+  // внуки
+  const kid = spawnChild(w, rng, p, null);
+  const grand = spawnChild(w, rng, kid, null);
+  ok(!!gk.when && gk.when(w, p), 'внуки: событие доступно');
+  const fam0 = p.rep.family;
+  gk.options[0].apply(w, rng, p);
+  ok(p.rep.family > fam0, 'игры с внуками: семья растёт');
+  void grand;
+
+  // мудрость
+  const xp0 = p.stats.xp;
+  wis.options[0].apply(w, rng, p);
+  ok(p.stats.xp > xp0, 'мемуары: опыт растёт');
+
+  // достижения
+  const { checkAchievements } = await import('../src/unlock');
+  const earned = checkAchievements(w, p);
+  ok(earned.includes('Заслуженный отдых'), `достижение пенсии: ${earned.join(', ')}`);
+  ok(earned.includes('Пра-род'), 'достижение «Пра-род»');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

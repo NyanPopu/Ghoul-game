@@ -204,6 +204,96 @@ export const PLAYER_EVENTS: Ev[] = [
         } },
     ],
   },
+  // ── старость: пенсия и годы мудрости ──
+  {
+    id: 'retirement', title: 'Выход на пенсию', minAge: 65,
+    when: (w, p) => p.job != null && w.flags[`retired_${p.id}`] !== true,
+    text: (w, p) => `Стаж, седина и накопленное дело (${p.careerLevel ?? 0} ур. карьеры). Пора решать: продолжать или свобода?`,
+    options: [
+      { label: 'Уйти на пенсию', apply: (w, rng, p) => {
+          p.job = null;
+          w.flags[`retired_${p.id}`] = true;
+          p.needs.mood = clamp(p.needs.mood + 10);
+          p.stats.influence = clamp(p.stats.influence - 3);
+          bioLine(w, p, 'Вышел(ла) на пенсию.');
+          recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход — ${1200 + (p.careerLevel ?? 0) * 900} ₽.`, [p.id]);
+          return [`Пенсия! Доход теперь ${1200 + (p.careerLevel ?? 0) * 900} ₽/год без работы. Настроение +10, влияние −3.`];
+        } },
+      { label: 'Остаться работать', apply: (w, rng, p) => {
+          p.money += 5000;
+          p.stats.health = clamp(p.stats.health - 5, 1, 100);
+          p.stats.influence = clamp(p.stats.influence + 3);
+          p.needs.mood = clamp(p.needs.mood + 2);
+          return ['Работа даёт +5000 ₽ и +3 влияния, но здоровье −5.'];
+        } },
+      { label: 'Уйти и путешествовать', apply: (w, rng, p) => {
+          p.job = null;
+          w.flags[`retired_${p.id}`] = true;
+          const spend = Math.min(p.money, 10000);
+          p.money -= spend;
+          const dest = rng.pick(w.regions);
+          p.location = dest.id;
+          if (!p.visited.includes(dest.id)) p.visited.push(dest.id);
+          p.needs.mood = clamp(p.needs.mood + 15);
+          p.stats.influence = clamp(p.stats.influence - 2);
+          bioLine(w, p, `Ушёл(ла) на пенсию и уехал(а) в ${dest.name}.`);
+          return [`Пенсия в дороге: −${spend} ₽, новый дом — ${dest.name}, настроение +15.`];
+        } },
+    ],
+  },
+  {
+    id: 'grandkids', title: 'Внучата', minAge: 65,
+    when: (w, p) => p.children.some((id) => (w.people.get(id)?.children.length ?? 0) > 0),
+    text: () => 'Двор гудит от маленьких ножек. Это твои внуки.',
+    options: [
+      { label: 'Играть во дворе', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood + 12);
+          p.rep.family = clamp(p.rep.family + 5);
+          p.stats.stability = clamp(p.stats.stability + 2);
+          return ['Игры с внуками: настроение +12, семья +5, стабильность +2.'];
+        } },
+      { label: 'Покупать подарки', apply: (w, rng, p) => {
+          const spend = Math.min(p.money, 3000);
+          p.money -= spend;
+          p.rep.family = clamp(p.rep.family + 8);
+          p.needs.mood = clamp(p.needs.mood + 6);
+          return [`Сладости и игрушки: −${spend} ₽, семья +8, настроение +6.`];
+        } },
+      { label: 'Рассказывать истории', apply: (w, rng, p) => {
+          p.stats.xp += 40;
+          p.rep.family = clamp(p.rep.family + 4);
+          p.stats.influence = clamp(p.stats.influence + 2);
+          bioLine(w, p, 'Рассказывал(а) внукам истории рода.');
+          return ['Истории рода: +40 опыта, семья +4, влияние +2.'];
+        } },
+    ],
+  },
+  {
+    id: 'old_wisdom', title: 'Мудрость лет', minAge: 70,
+    text: () => 'Ты видел(а) столько, сколько не видели многие. Что делать с этим богатством?',
+    options: [
+      { label: 'Написать мемуары', apply: (w, rng, p) => {
+          p.stats.xp += 60;
+          p.stats.influence = clamp(p.stats.influence + 5);
+          p.stats.reputation = clamp(p.stats.reputation + 3);
+          p.needs.mood = clamp(p.needs.mood + 5);
+          bioLine(w, p, 'Начал(а) писать мемуары.');
+          return ['Мемуары: +60 опыта, влияние +5, репутация +3.'];
+        } },
+      { label: 'Наставлять молодых', apply: (w, rng, p) => {
+          p.stats.influence = clamp(p.stats.influence + 4);
+          p.rep.academic = clamp(p.rep.academic + 5);
+          p.needs.mood = clamp(p.needs.mood + 8);
+          return ['Мудрый голос: влияние +4, академическая репутация +5, настроение +8.'];
+        } },
+      { label: 'Наслаждаться покоем', apply: (w, rng, p) => {
+          p.stats.stability = clamp(p.stats.stability + 8);
+          p.needs.mood = clamp(p.needs.mood + 10);
+          p.stats.health = clamp(p.stats.health + 3, 1, 100);
+          return ['Тихая старость: стабильность +8, настроение +10, здоровье +3.'];
+        } },
+    ],
+  },
   // ── сезоны: праздники с последствиями ──
   {
     id: 'festival_winter', title: 'Зимний фестиваль', minAge: 8,

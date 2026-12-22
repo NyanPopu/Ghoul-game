@@ -168,9 +168,23 @@ function tickRace(w: W, rng: Rng, p: Person): void {
 }
 
 // ─── Работа, учёба, деньги ──────────────────────────────────────────────────
+/** Годовой доход пенсионера: зависит от карьерного роста. */
+export function pensionOf(p: Person): number {
+  return 1200 + (p.careerLevel ?? 0) * 900;
+}
+
 function tickJob(w: W, rng: Rng, p: Person): void {
   if (p.jailedUntil != null && p.jailedUntil > w.year) return; // в тюрьме
   const age = ageOf(w, p);
+  // пенсия: кто вышел на пенсию — получает годовой доход без работы
+  if (w.flags[`retired_${p.id}`] === true) {
+    if (age >= 65) {
+      p.money += pensionOf(p);
+      p.stats.xp += 5;
+      return;
+    }
+    w.flags[`retired_${p.id}`] = false; // моложе 65 (новая жизнь) — отмена
+  }
   if (p.school) {
     const sch = SCHOOLS.find((s) => s.id === p.school);
     if (sch) {
@@ -193,6 +207,13 @@ function tickJob(w: W, rng: Rng, p: Person): void {
     return;
   }
   if (p.job) {
+    // NPC уходят на пенсию в 65+
+    if (!p.isPlayer && age >= 65 && rng.chance(0.3)) {
+      p.job = null;
+      w.flags[`retired_${p.id}`] = true;
+      bioLine(w, p, 'Вышел(ла) на пенсию.');
+      return;
+    }
     const job = JOBS.find((j) => j.id === p.job);
     if (job) {
       const statVal = (p.stats as unknown as Record<string, number>)[job.stat] ?? 30;
@@ -206,7 +227,7 @@ function tickJob(w: W, rng: Rng, p: Person): void {
         if (p.isPlayer) logLine(w, `Повышение! Теперь ты ${job.name} (ур.${p.careerLevel}).`);
       }
     }
-  } else if (age >= 18 && age < 75 && p.education !== null) {
+  } else if (age >= 18 && age < 75 && p.education !== null && w.flags[`retired_${p.id}`] !== true) {
     // ищет работу сам
     const avail = JOBS.filter((j) => (!j.races || j.races.includes(p.race)) && j.minLevel <= Math.max(1, Math.floor(p.stats.level + (p.stats as unknown as Record<string, number>)[j.stat] / 40)));
     if (avail.length && rng.chance(0.5)) {
@@ -215,7 +236,7 @@ function tickJob(w: W, rng: Rng, p: Person): void {
       bioLine(w, p, `Устроился(лась) на работу: ${job.name}.`);
       if (p.isPlayer) logLine(w, `Новая работа: ${job.name}.`);
     }
-  } else if (age >= 18 && age < 75 && p.education === null && rng.chance(0.3)) {
+  } else if (age >= 18 && age < 75 && p.education === null && w.flags[`retired_${p.id}`] !== true && rng.chance(0.3)) {
     const avail = JOBS.filter((j) => (!j.races || j.races.includes(p.race)) && j.minLevel <= 1);
     if (avail.length) {
       p.job = rng.pick(avail).id;

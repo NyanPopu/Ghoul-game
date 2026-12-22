@@ -92,6 +92,8 @@ export const ACHIEVEMENTS: AchDef[] = [
   { id: 'jailbird', name: 'Птенец клетки', desc: 'Побывать в тюрьме', check: (w) => w.flags['ever_jailed'] === true },
   { id: 'reborn', name: 'Круговорот', desc: 'Переродиться после смерти', secret: true, check: (w) => (w.flags['reborn'] as number) > 0 },
   { id: 'story', name: 'Хронист рода', desc: 'Пройти расовую сюжетную цепочку', secret: true, check: (w) => Object.keys(w.flags).some((k) => k.startsWith('story_')) },
+  { id: 'retiree', name: 'Заслуженный отдых', desc: 'Выйти на пенсию', check: (w, p) => w.flags[`retired_${p.id}`] === true },
+  { id: 'grandparent', name: 'Пра-род', desc: 'Дожить до внуков', check: (w, p) => p.children.some((id) => (w.people.get(id)?.children.length ?? 0) > 0) },
 ];
 
 function countRelatives(w: W, p: Person): number {
