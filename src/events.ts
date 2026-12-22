@@ -1,6 +1,6 @@
 // ─── События игрока: выбор с последствиями ──────────────────────────────────
 import { clamp } from './core';
-import { FEARS, TRAITS, illnessById } from './data';
+import { FEARS, JOBS, TRAITS, illnessById } from './data';
 import { RACES } from './races';
 import { addRel, ageOf, bioLine, personAlive, recordHistory } from './sim';
 import { makePerson } from './model';
@@ -291,6 +291,77 @@ export const PLAYER_EVENTS: Ev[] = [
           p.needs.mood = clamp(p.needs.mood + 10);
           p.stats.health = clamp(p.stats.health + 3, 1, 100);
           return ['Тихая старость: стабильность +8, настроение +10, здоровье +3.'];
+        } },
+    ],
+  },
+  // ── карьера и утраты ──
+  {
+    id: 'job_fired', title: 'Сокращение', minAge: 18, maxAge: 64,
+    when: (w, p) => p.job != null,
+    text: (w, p) => {
+      const job = JOBS.find((j) => j.id === p.job);
+      return `На «${job?.name ?? 'работе'}» идут сокращения. Твоё имя — в первом списке.`;
+    },
+    options: [
+      { label: 'Бороться за место', apply: (w, rng, p) => {
+          const job = JOBS.find((j) => j.id === p.job);
+          const statVal = job ? ((p.stats as unknown as Record<string, number>)[job.stat] ?? 30) : 30;
+          if (rng.chance(0.35 + statVal / 300)) {
+            p.stats.influence = clamp(p.stats.influence + 2);
+            p.needs.mood = clamp(p.needs.mood + 3);
+            return [`Ты отстоял(а) своё место: ${job?.name ?? 'работа'} сохранена, влияние +2.`];
+          }
+          p.job = null;
+          p.needs.mood = clamp(p.needs.mood - 12);
+          p.stats.influence = clamp(p.stats.influence - 2);
+          bioLine(w, p, 'Проиграл(а) борьбу за рабочее место.');
+          return ['Рисковал(а) и проиграл(а): работа потеряна, настроение −12, влияние −2.'];
+        } },
+      { label: 'Уйти с компенсацией', apply: (w, rng, p) => {
+          const job = JOBS.find((j) => j.id === p.job);
+          const severance = (job?.pay ?? 1000) * 2;
+          p.money += severance;
+          p.job = null;
+          p.needs.mood = clamp(p.needs.mood - 5);
+          p.stats.influence = clamp(p.stats.influence + 1);
+          bioLine(w, p, 'Ушёл(ла) с работы с компенсацией.');
+          return [`Компенсация: +${severance} ₽, работа потеряна, настроение −5.`];
+        } },
+      { label: 'Уйти по-своему', apply: (w, rng, p) => {
+          p.job = null;
+          p.needs.mood = clamp(p.needs.mood - 10);
+          p.stats.stability = clamp(p.stats.stability + 4);
+          bioLine(w, p, 'Уволился(лась) по собственному желанию.');
+          return ['Свобода без плана: настроение −10, стабильность +4.'];
+        } },
+    ],
+  },
+  {
+    id: 'widow', title: 'Потеря', minAge: 18,
+    when: (w, p) => w.flags[`lost_${p.id}`] === w.year,
+    text: () => 'Супруг(а) не вернулся(лась) домой. Дом стал слишком тихим.',
+    options: [
+      { label: 'Гореть в тишине', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood - 20);
+          p.stats.stability = clamp(p.stats.stability - 10);
+          p.rep.family = clamp(p.rep.family + 4);
+          bioLine(w, p, 'Горел(ла) о потерянном супруге.');
+          return ['Тяжёлая скорбь: настроение −20, стабильность −10, но семья +4.'];
+        } },
+      { label: 'Найти утешение в работе', apply: (w, rng, p) => {
+          p.money += 8000;
+          p.needs.mood = clamp(p.needs.mood - 10);
+          p.stats.influence = clamp(p.stats.influence + 3);
+          bioLine(w, p, 'Залился работой после потери.');
+          return ['Работа спасает: +8000 ₽, влияние +3, настроение −10.'];
+        } },
+      { label: 'Сохранить память', apply: (w, rng, p) => {
+          p.stats.xp += 50;
+          p.needs.mood = clamp(p.needs.mood - 5);
+          p.rep.family = clamp(p.rep.family + 6);
+          p.stats.stability = clamp(p.stats.stability + 3);
+          bioLine(w, p, 'Сохранил(а) память о супруге: фотографии и истории.');
+          return ['Память светла: +50 опыта, семья +6, стабильность +3, настроение −5.'];
         } },
     ],
   },

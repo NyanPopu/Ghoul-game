@@ -214,6 +214,12 @@ function tickJob(w: W, rng: Rng, p: Person): void {
       bioLine(w, p, 'Вышел(ла) на пенсию.');
       return;
     }
+    // NPC увольняют: экономика не жалеет (авто-поиск найдёт новое место)
+    if (!p.isPlayer && age < 65 && rng.chance(0.04)) {
+      p.job = null;
+      bioLine(w, p, 'Уволен(а) с работы.');
+      return;
+    }
     const job = JOBS.find((j) => j.id === p.job);
     if (job) {
       const statVal = (p.stats as unknown as Record<string, number>)[job.stat] ?? 30;
@@ -259,6 +265,9 @@ function upgradeRel(a: Person, b: Person, year: number): void {
     ra.type = 'enemy';
   } else if (ra.attraction > 65 && ra.affection > 40 && cur < 3 && ra.met && ageOfSafe(a, b)) {
     ra.type = 'crush';
+  } else if (ra.met && ra.affection >= 65 && ra.trust >= 40 && cur < 3) {
+    // крепкая привязанность и доверие — дружба даже без «скорости» score
+    ra.type = 'friend';
   } else if (score > 75 && cur < 4 && ra.met && ra.type !== 'crush') {
     ra.type = 'friend';
     if (score > 90 && cur < 3) ra.type = 'bestfriend';
@@ -302,6 +311,8 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     if (!other) continue;
     if (r.met && r.affection > 0 && rng.chance(0.4)) r.affection = clamp(r.affection + rng.range(-3, 3));
     if (r.met && r.affection >= 55 && age >= 16 && rng.chance(0.3)) r.attraction = clamp(r.attraction + rng.range(1, 5));
+    // доверие растёт к тем, кого любишь: без этого дружба не случается никогда
+    if (r.met && r.affection >= 60 && r.trust < 95 && rng.chance(0.25)) r.trust = clamp(r.trust + rng.range(1, 4));
     if (r.type === 'student' && other.died == null && ageOf(w, other) < 70) {
       other.stats.xp += 12;
       other.stats.intelligence = clamp(other.stats.intelligence + 0.4);
@@ -313,12 +324,12 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     if (other.died != null) r.fear = clamp(r.fear - 1);
     upgradeRel(p, other, w.year);
   }
-  // брак и дети у NPC
-  if (age >= 18 && age < 70 && p.spouseIds.length === 0 && p.children.length < 6 && rng.chance(0.12)) {
+  // брак и дети у NPC (игрок женится только по своему решению)
+  if (!p.isPlayer && age >= 18 && age < 70 && p.spouseIds.length === 0 && p.children.length < 6 && rng.chance(0.12)) {
     const candidates: Person[] = [];
     for (let i = 0; i < 15 && aliveList.length > 0; i++) {
       const o = aliveList[rng.range(0, aliveList.length - 1)];
-      if (o.id !== p.id && o.spouseIds.length === 0 && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 25 &&
+      if (o.id !== p.id && !o.isPlayer && o.spouseIds.length === 0 && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 25 &&
           (o.orientation === 'hetero' ? o.gender !== p.gender : true)) candidates.push(o);
     }
     if (candidates.length) {
@@ -327,7 +338,7 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     }
   }
   const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((s): s is Person => !!s);
-  if (spouse && (w.flags['_alive'] as number) < POP_CAP && rng.chance(0.12)) {
+  if (spouse && !p.isPlayer && !spouse.isPlayer && (w.flags['_alive'] as number) < POP_CAP && rng.chance(0.12)) {
     if (ageOf(w, p) >= 18 && ageOf(w, spouse) >= 18 && p.children.length < 5 && spouse.children.length < 5 && rng.chance(0.4)) {
       spawnChild(w, rng, p, spouse);
       bioLine(w, p, `Родился ребёнок в семье ${p.surname}.`);
@@ -336,7 +347,7 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     }
   }
   // разводы
-  if (spouse && rng.chance(0.04)) {
+  if (spouse && !p.isPlayer && !spouse.isPlayer && rng.chance(0.04)) {
     divorce(w, rng, p, spouse);
   }
   // ограничение числа связей: семья и знакомства важнее случайных
@@ -395,6 +406,11 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
   p.deathCause = cause;
   p.isPlayer = false;
   if (w.playerId === p.id) w.playerDead = true;
+  // утрата супруга игроком — годовая скорбь (событие вне очереди)
+  const alivePl = w.playerId != null ? w.people.get(w.playerId) : null;
+  if (alivePl && alivePl.died == null && alivePl.spouseIds.includes(p.id)) {
+    w.flags[`lost_${alivePl.id}`] = w.year;
+  }
 
   recordHistory(w, 'Смерть', `${p.name} ${p.surname} умер(ла)`, `${cause}. Возраст: ${ageOf(w, p)}.`, [p.id]);
   bioLine(w, p, `Смерть: ${cause}.`);
@@ -1081,6 +1097,12 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
   if (((w.flags[`sick_${p.id}`] as number) ?? -1) === w.year && p.illnesses.some((x) => x.sev >= 15)) {
     const sickEv = PLAYER_EVENTS.find((e) => e.id === 'sick_event');
     if (sickEv && (!sickEv.when || sickEv.when(w, p))) return sickEv;
+  }
+
+  // утрата супруга: скорбь не ждёт очереди в пуле
+  if (w.flags[`lost_${p.id}`] === w.year) {
+    const wid = PLAYER_EVENTS.find((e) => e.id === 'widow');
+    if (wid && (!wid.when || wid.when(w, p))) return wid;
   }
 
   // тюрьма: каждый год — выбор

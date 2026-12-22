@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent } from '../src/sim';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
 import type { Person, World } from '../src/types';
@@ -876,7 +876,7 @@ console.log('SIM: развод даёт тип «бывшие», симпати�
   const x = makePerson(w2, rng2, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
   const y = makePerson(w2, rng2, { race: 'human', gender: 'f', born: 1182 });
   const { a: rx } = ensureRel(x, y, w2.year);
-  rx.met = true; rx.affection = 70; rx.attraction = 10;
+  rx.met = true; rx.affection = 70; rx.trust = 50; rx.attraction = 10;
   w2.playerId = x.id;
   for (let i = 0; i < 5; i++) yearTick(w2);
   ok(rx.attraction > 10, `влечение растёт при симпатии: ${rx.attraction}`);
@@ -1271,6 +1271,100 @@ console.log('SIM: события старости');
   const earned = checkAchievements(w, p);
   ok(earned.includes('Заслуженный отдых'), `достижение пенсии: ${earned.join(', ')}`);
   ok(earned.includes('Пра-род'), 'достижение «Пра-род»');
+}
+
+console.log('SIM: утрата супруга — событие вне очереди');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const wid = EV.find((e) => e.id === 'widow')!;
+  const w = makeWorld(417);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1160 });
+  const husb = makePerson(w, rng, { race: 'human', gender: 'm', born: 1158 });
+  w.playerId = p.id;
+  w.year = 1200;
+  marry(w, rng, p, husb);
+
+  // смерть постороннего — без флага
+  const stranger = makePerson(w, rng, { race: 'human', gender: 'm' });
+  killPerson(w, rng, stranger, 'Болезнь');
+  ok(w.flags[`lost_${p.id}`] == null, 'смерть постороннего не ставит флаг утраты');
+
+  killPerson(w, rng, husb, 'Несчастный случай');
+  ok(w.flags[`lost_${p.id}`] === 1200, 'смерть супруга поставила флаг утраты');
+  const ev = pickPlayerEvent(w, rng, p);
+  ok(!!ev && ev.id === 'widow', `в год смерти событие «Потеря»: ${ev?.id ?? 'null'}`);
+
+  const mood0 = p.needs.mood;
+  wid.options[0].apply(w, rng, p);
+  ok(p.needs.mood < mood0, 'скорбь бьёт по настроению');
+  w.year = 1201;
+  ok(!(wid.when && wid.when(w, p)), 'на следующий год событие не повторяется (флаг старше)');
+}
+
+console.log('SIM: сокращение на работе');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const fired = EV.find((e) => e.id === 'job_fired')!;
+  const w = makeWorld(419);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1170 });
+  w.playerId = p.id;
+  w.year = 1200;
+  p.job = 'guard';
+  ok(!!fired.when && fired.when(w, p), 'сокращение предлагается работающему');
+
+  // компенсация: ровно двойной оклад
+  const jobDef = (await import('../src/data')).JOBS.find((j) => j.id === 'guard')!;
+  const m0 = p.money;
+  p.job = 'guard';
+  fired.options[1].apply(w, rng, p);
+  ok(p.job === null && p.money - m0 === jobDef.pay * 2, `компенсация = 2 оклада (${p.money - m0})`);
+
+  // борьба: стат влияет на шанс, но исход всегда валиден
+  let kept = 0;
+  for (let i = 0; i < 40; i++) {
+    p.job = 'guard';
+    const before = p.job;
+    fired.options[0].apply(w, rng, p);
+    if (p.job === before) kept++;
+    p.job = null;
+  }
+  ok(kept > 0 && kept < 40, `борьба за место: удержал в ${kept}/40 случаев (шанс зависит от стата)`);
+}
+
+console.log('SIM: NPC увольняется с вероятностью каждый год');
+{
+  let firedSeen = false;
+  for (const seed of [421, 423, 427, 429]) {
+    const w = makeWorld(seed);
+    const rng = worldRng(w);
+    const npc = makePerson(w, rng, { race: 'human', gender: 'f', born: 1160 });
+    npc.job = 'guard';
+    npc.education = 'Нортвудская школа';
+    w.year = 1200;
+    for (let i = 0; i < 60 && !firedSeen; i++) {
+      yearTick(w);
+      if (npc.died != null) break;
+      if (npc.job === null && w.flags[`retired_${npc.id}`] !== true) firedSeen = true;
+    }
+    if (firedSeen) break;
+  }
+  ok(firedSeen, 'увольнение NPC случается (60 лет, 4 сида)');
+}
+
+console.log('SIM: игрок не женится без своего решения');
+{
+  const w = makeWorld(311); // раньше здесь NPC женился на игроке в первый же год
+  const rng = worldRng(w);
+  const x = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  const y = makePerson(w, rng, { race: 'human', gender: 'f', born: 1182 });
+  w.playerId = x.id;
+  for (let i = 0; i < 10; i++) {
+    yearTick(w);
+    ok(x.spouseIds.length === 0, `год ${i + 1}: у игрока нет навязанного супруга`);
+    if (x.spouseIds.length > 0) break;
+  }
 }
 
 if (failed) {
