@@ -281,6 +281,12 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     if (!other) continue;
     if (r.met && r.affection > 0 && rng.chance(0.4)) r.affection = clamp(r.affection + rng.range(-3, 3));
     if (r.met && r.affection >= 55 && age >= 16 && rng.chance(0.3)) r.attraction = clamp(r.attraction + rng.range(1, 5));
+    if (r.type === 'student' && other.died == null && ageOf(w, other) < 70) {
+      other.stats.xp += 12;
+      other.stats.intelligence = clamp(other.stats.intelligence + 0.4);
+      p.rep.academic = clamp(p.rep.academic + 0.3);
+      if (p.isPlayer && rng.chance(0.25)) logLine(w, `Ученик ${other.name} ${other.surname} подрос в знаниях.`);
+    }
     if (r.met && r.affection < 25 && rng.chance(0.2)) r.attraction = clamp(r.attraction - 2);
     if (r.trust > 0 && rng.chance(0.2)) r.trust = clamp(r.trust - 1);
     if (other.died != null) r.fear = clamp(r.fear - 1);
@@ -729,7 +735,12 @@ export function yearTick(w: W): YearResult {
         const d = PROPERTY_BY_ID.get(id);
         return !!d && d.region === p.location && d.kind !== 'vehicle' && d.kind !== 'collection';
       });
-      const lifeCost = Math.round((200 + (region?.wealth ?? 50) * 3) * era.tech * (hasHome ? 0.6 : 1));
+      const luxury = w.flags[`life_${p.id}`] === 'luxury';
+      const lifeCost = Math.round((200 + (region?.wealth ?? 50) * 3) * era.tech * (hasHome ? 0.6 : 1) * (luxury ? 2 : 1));
+      if (luxury && p.isPlayer) {
+        p.needs.mood = clamp(p.needs.mood + 2);
+        p.stats.reputation = clamp(p.stats.reputation + 0.4);
+      }
       const before = p.money;
       p.money = Math.max(0, p.money - lifeCost);
       if (before < lifeCost) {

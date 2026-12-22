@@ -43,6 +43,38 @@ function cureIllnessLocal(p: Person, rng: { chance(p: number): boolean }, bonus:
 }
 
 export const PLAYER_EVENTS: Ev[] = [
+  // ── день рождения ──
+  {
+    id: 'birthday', title: 'День рождения', minAge: 5, maxAge: 95,
+    when: (w, p) => (w.year - p.born) % 5 === 0,
+    text: (w, p) => `Сегодня твой день рождения — ${w.year - p.born} лет. Близкие не забыли.`,
+    options: [
+      { label: 'Праздник с друзьями', apply: (w, rng, p) => {
+          const spend = Math.min(p.money, 2000);
+          p.money -= spend;
+          p.needs.mood = clamp(p.needs.mood + 15);
+          p.rep.people = clamp(p.rep.people + 3);
+          const friends = p.rels.filter((r) => r.met && r.affection >= 60).length;
+          if (friends > 0) p.stats.xp += friends * 10;
+          bioLine(w, p, `Отпраздновал(а) день рождения (${w.year - p.born} лет).`);
+          return [`День рождения: −${spend} ₽, настроение +15${friends ? `, ${friends} близких поздравили (+${friends * 10} опыта)` : ''}.`];
+        } },
+      { label: 'Семейный ужин', apply: (w, rng, p) => {
+          p.rep.family = clamp(p.rep.family + 6);
+          p.needs.mood = clamp(p.needs.mood + 10);
+          p.stats.stability = clamp(p.stats.stability + 2);
+          const kids = p.children.filter((id) => (w.people.get(id)?.died ?? null) == null).length;
+          return [`Семейный ужин: семья +6, настроение +10${kids ? `, детей за столом: ${kids}` : ''}.`];
+        } },
+      { label: 'Подарок себе', apply: (w, rng, p) => {
+          if (p.money < 5000) { p.needs.mood = clamp(p.needs.mood + 4); return ['Денег мало — подарил(а) себе немного радости.']; }
+          p.money -= 5000;
+          p.stats.beauty = clamp(p.stats.beauty + 3);
+          p.needs.mood = clamp(p.needs.mood + 12);
+          return ['Щедрый подарок себе: −5000 ₽, красота +3, настроение +12.'];
+        } },
+    ],
+  },
   // ── сезоны: праздники с последствиями ──
   {
     id: 'festival_winter', title: 'Зимний фестиваль', minAge: 8,

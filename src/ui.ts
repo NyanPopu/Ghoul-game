@@ -705,6 +705,10 @@ export class Game {
           <button class="mbtn small" data-act="deposit">Положить в банк</button>
           <button class="mbtn small" data-act="withdraw">Снять</button>
         </div>
+        <div class="kv"><span>Образ жизни</span><b>${w.flags[`life_${p.id}`] === 'luxury' ? 'Роскошь (расходы ×2, +настроение/репутация)' : 'Скромный (базовые расходы)'}</b></div>
+        <div class="row-actions">
+          <button class="mbtn small" data-act="lifestyle">Переключить стиль жизни</button>
+        </div>
       </div>
       <div class="sectionbar sub">Имущество</div>
       ${props.map((pr) => `
@@ -1191,6 +1195,8 @@ export class Game {
           <button class="btn" data-talk="gift">Подарок (−500 ₽)</button>
           <button class="btn" data-talk="help">Помочь</button>
           <button class="btn" data-talk="confess">Признаться в симпатии</button>
+          ${ageOf(w, p) >= 25 && ageOf(w, other) <= ageOf(w, p) - 5 && p.stats.influence >= 40 && rel?.type !== 'mentor' && rel?.type !== 'student' ? '<button class="btn" data-talk="mentor">Взять в ученики</button>' : ''}
+          ${rel?.type === 'mentor' || rel?.type === 'student' ? `<button class="btn" data-talk="mentor">${rel.type === 'student' ? 'Мой ученик' : 'Мой наставник'}</button>` : ''}
           ${p.spouseIds.includes(other.id) ? '<button class="btn danger" data-talk="divorce">Развод</button>' : ''}
           ${!p.spouseIds.length && other.spouseIds.length === 0 && rel && rel.affection > 60 ? '<button class="btn primary" data-talk="marry">Предложить брак</button>' : ''}
           ` : `<div class="mini">Умер(ла) в ${other.died}. Причина: ${esc(other.deathCause ?? 'неизвестна')}.</div>`}
@@ -1291,6 +1297,30 @@ export class Game {
         p.needs.energy = clamp(p.needs.energy - 10);
         msg = 'Ты помог(ла) близкому. Преданность растёт.';
         break;
+      case 'mentor': {
+        if (a && a.type === 'student') {
+          // other — мой ученик
+          msg = `Твой ученик ${other.name} учится: +12 опыта ему каждый год, тебе — академическая репутация.`;
+          break;
+        }
+        if (a && a.type === 'mentor') {
+          // other — мой наставник
+          msg = `${other.name} — твой наставник. Бери пример и расти.`;
+          break;
+        }
+        if (ageOf(w, p) < 25) { this.toast('Нужно 25+ лет'); return; }
+        if (ageOf(w, other) > ageOf(w, p) - 5) { this.toast('Ученик должен быть младше на 5+ лет'); return; }
+        if (p.stats.influence < 40) { this.toast('Нужно влияние 40+'); return; }
+        a.type = 'student'; // другой — мой ученик
+        const relOther = other.rels.find((x) => x.with === p.id);
+        if (relOther) relOther.type = 'mentor'; // я — его наставник
+        addRel(p, other, w.year, { respect: 10, loyalty: 8 });
+        addRel(other, p, w.year, { respect: 15, loyalty: 12, trust: 10 });
+        p.rep.academic = clamp(p.rep.academic + 3);
+        msg = `${other.name} стал(а) твоим учеником: теперь он растёт каждый год (+опыт), тебе — академическая репутация.`;
+        this.beep('event');
+        break;
+      }
       case 'confess':
         if (a.affection > 55) {
           a.type = a.type === 'spouse' ? 'spouse' : 'lover';
@@ -1838,6 +1868,14 @@ export class Game {
     if (act === 'will') { this.willModal(); return; }
     if (p.jailedUntil != null && p.jailedUntil > w.year) {
       this.toast('Ты в тюрьме — выбор делается в событии года');
+      return;
+    }
+    if (act === 'lifestyle') {
+      const cur = w.flags[`life_${p.id}`] === 'luxury' ? 'luxury' : 'modest';
+      const next = cur === 'luxury' ? 'modest' : 'luxury';
+      w.flags[`life_${p.id}`] = next;
+      this.toast(next === 'luxury' ? 'Теперь ты живёшь на широкую ногу: расходы ×2, но настроение и репутация растут.' : 'Скромный образ жизни: расходы минимальны.');
+      this.renderGame();
       return;
     }
     if (act === 'pets') { this.petsModal(); return; }

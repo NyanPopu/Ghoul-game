@@ -1064,6 +1064,64 @@ console.log('SIM: помилование в тюрьме');
   ok(p.jailedUntil == null || p.needs.mood <= y0, `помилован или отклонено: ${p.jailedUntil}`);
 }
 
+console.log('SIM: день рождения каждые 5 лет');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const ev = EV.find((e) => e.id === 'birthday')!;
+  const w = makeWorld(367);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1180 });
+  w.year = 1200; // 20 лет — по годам
+  ok(!!ev.when && ev.when(w, p), 'юбилейный год (20)');
+  w.year = 1201;
+  ok(!!ev.when && !ev.when(w, p), 'не юбилейный год');
+  w.year = 1200;
+  const mood0 = p.needs.mood;
+  ev.options[1].apply(w, rng, p); // семейный ужин
+  ok(p.needs.mood > mood0 && p.rep.family > 0, `семейный ужин: настроение ${mood0}→${Math.round(p.needs.mood)}`);
+}
+
+console.log('SIM: образ жизни — роскошь дороже, но приятнее');
+{
+  const w = makeWorld(371);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, region: 'oldtown' });
+  p.money = 100000;
+  // скромный
+  const m0 = p.money;
+  yearTick(w);
+  const modestCost = m0 - p.money;
+  // роскошь
+  w.flags[`life_${p.id}`] = 'luxury';
+  const m1 = p.money;
+  const moodBefore = p.needs.mood;
+  yearTick(w);
+  const luxuryCost = m1 - p.money;
+  ok(luxuryCost > modestCost, `роскошь дороже: ${modestCost} → ${luxuryCost}`);
+  ok(p.needs.mood >= moodBefore, 'роскошь поднимает настроение');
+}
+
+console.log('SIM: наставничество — ученик растёт каждый год');
+{
+  const w = makeWorld(373);
+  const rng = worldRng(w);
+  const mentor = makePerson(w, rng, { race: 'witch', gender: 'f', isPlayer: true });
+  const student = makePerson(w, rng, { race: 'witch', gender: 'm', born: 1190 });
+  w.playerId = mentor.id;
+  w.year = 1200;
+  const { a: rM } = ensureRel(mentor, student, w.year);
+  const { a: rS } = ensureRel(student, mentor, w.year);
+  rM.met = true; rM.type = 'student'; // для наставника другой — ученик
+  rS.met = true; rS.type = 'mentor';  // для ученика другой — наставник
+  const xp0 = student.stats.xp;
+  const int0 = student.stats.intelligence;
+  const acad0 = mentor.rep.academic;
+  for (let i = 0; i < 5; i++) yearTick(w);
+  ok(student.stats.xp > xp0 + 20, `ученик получил опыт: ${xp0} → ${Math.round(student.stats.xp)}`);
+  ok(student.stats.intelligence > int0, `интеллект ученика: ${int0} → ${Math.round(student.stats.intelligence)}`);
+  ok(mentor.rep.academic > acad0, `академическая репутация ментора: ${acad0} → ${Math.round(mentor.rep.academic)}`);
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);
