@@ -275,3 +275,10 @@ input, select, textarea { font-family: inherit; font-size: 15px; }
 .box.secret .boxtitle { color: #d8b4ff; }
 .box.secret .mini { color: #b9a8d8; }
 .box.lockedform { opacity: .85; }
+
+.dynasty { background: linear-gradient(135deg, #14213d, #1a2f52); border: 1px solid #2a3f6a; }
+.dynasty .boxtitle { color: #ffd54a; font-size: 15px; }
+.dynasty .motto { font-style: italic; color: #cfe0f7; font-size: 13px; margin-bottom: 6px; }
+.dynasty .mini { color: #9fb6d4; }
+.legendbar { height: 6px; background: #e6eaef; border-radius: 4px; margin-top: 5px; overflow: hidden; }
+.legendbar div { height: 100%; background: linear-gradient(90deg, #a13bd9, #2b7de9); }

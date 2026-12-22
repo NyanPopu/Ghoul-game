@@ -126,6 +126,7 @@ export interface JobDef {
   stat: string;
   pay: number;
   races?: RaceId[];
+  repReq?: { axis: 'people' | 'creatures' | 'politics' | 'family' | 'criminal' | 'academic'; min: number; label: string };
 }
 
 export const JOBS: JobDef[] = [
@@ -134,10 +135,10 @@ export const JOBS: JobDef[] = [
   { id: 'scribe', name: 'Переписчик', desc: 'Хроники и письма.', minLevel: 1, stat: 'intelligence', pay: 1000 },
   { id: 'healer', name: 'Целитель', desc: 'Зелья и лечение ран.', minLevel: 2, stat: 'magic', pay: 1800, races: ['witch', 'human', 'kitsune', 'fairy', 'siren', 'fallen', 'hybrid'] },
   { id: 'hunter', name: 'Охотник на чудовищ', desc: 'Рискованная, но оплачиваемая работа.', minLevel: 2, stat: 'strength', pay: 2600, races: ['human', 'werewolf', 'hybrid'] },
-  { id: 'teacher', name: 'Преподаватель магии', desc: 'Обучение в Академии Эвермор.', minLevel: 3, stat: 'intelligence', pay: 3200, races: ['witch', 'human', 'kitsune', 'fairy', 'dragon', 'lich', 'hybrid'] },
-  { id: 'diplomat', name: 'Дипломат', desc: 'Переговоры между фракциями.', minLevel: 3, stat: 'influence', pay: 3500 },
+  { id: 'teacher', name: 'Преподаватель магии', desc: 'Обучение в Академии Эвермор.', minLevel: 3, stat: 'intelligence', pay: 3200, races: ['witch', 'human', 'kitsune', 'fairy', 'dragon', 'lich', 'hybrid'], repReq: { axis: 'academic', min: 50, label: 'академическая репутация 50+' } },
+  { id: 'diplomat', name: 'Дипломат', desc: 'Переговоры между фракциями.', minLevel: 3, stat: 'influence', pay: 3500, repReq: { axis: 'politics', min: 45, label: 'политический вес 45+' } },
   { id: 'archivist', name: 'Архивариус', desc: 'Хранитель знаний и тайн.', minLevel: 2, stat: 'intelligence', pay: 2200 },
-  { id: 'smuggler', name: 'Контрабандист', desc: 'Тайные грузы через границы.', minLevel: 2, stat: 'agility', pay: 4000 },
+  { id: 'smuggler', name: 'Контрабандист', desc: 'Тайные грузы через границы.', minLevel: 2, stat: 'agility', pay: 4000, repReq: { axis: 'criminal', min: 35, label: 'криминальный авторитет 35+' } },
   { id: 'alchemist', name: 'Алхимик', desc: 'Зелья, реактивы, редкости.', minLevel: 3, stat: 'magic', pay: 3800, races: ['witch', 'human', 'lich', 'kitsune', 'hybrid'] },
   { id: 'warrior', name: 'Воин клана', desc: 'Служба стае или клану.', minLevel: 2, stat: 'strength', pay: 2400 },
   { id: 'merchant', name: 'Торговец', desc: 'Рынок, караваны, барыши.', minLevel: 2, stat: 'intelligence', pay: 3000 },
@@ -151,6 +152,31 @@ export const SCHOOLS = [
   { id: 'evermore', name: 'Академия Эвермор', region: 'evermore', cost: 25000, years: 8 },
   { id: 'university', name: 'Университет Стального города', region: 'oldtown', cost: 15000, years: 4 },
 ];
+
+export const FEARS = [
+  'потерять близких', 'быть раскрытым', 'одинота', 'смерть', 'война', 'магия',
+  'предательство', 'бедность', 'забвение', 'собственная ярость', 'глубина', 'огонь',
+];
+
+export const DESIRES = [
+  'признание рода', 'богатство', 'знание', 'спокойствие', 'власть', 'любовь',
+  'бессмертие', 'месть', 'семья', 'приключения', 'искупление', 'свобода',
+];
+
+export const MOTTOES = [
+  'Кровь не выбирает, но помнит.',
+  'Тьма — лишь другая форма света.',
+  'Мы строим то, что переживёт века.',
+  'Сила без чести — просто ярость.',
+  'Пока дышим — помним.',
+  'Мир держится на тех, кто хранит тайны.',
+  'Первый шаг в бездну делают вместе.',
+  'Наследие важнее жизни.',
+  'Голос рода громче единого крика.',
+  'Терпение — оружие долгожителей.',
+];
+
+export const CRESTS = ['🐺', '🧛', '🌙', '🔥', '❄️', '🦊', '🐉', '⚓', '⚔️', '🔮', '👑', '🌿', '💀', '⚡', '🦉', '🌹'];
 
 export const PETS = [
   { id: 'cat', name: 'Кот', price: 500, desc: 'Тёплый и независимый.' },

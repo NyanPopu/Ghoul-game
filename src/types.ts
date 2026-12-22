@@ -144,11 +144,44 @@ export interface Person {
   school: string | null;
   education: string | null;
   pregnantBy: number | null;
+  rep: RepAxes;
+  fears: string[];
+  desires: string[];
   ghostOf: number | null;
   creator: number | null;
   packId: number | null;
   covenant: string | null;
   lastActiveYear: number;
+}
+
+export interface RepAxes {
+  people: number;      // отношение простых людей
+  creatures: number;   // уважение сверхъестественных
+  politics: number;    // вес в фракциях и дворах
+  family: number;      // авторитет в роду
+  criminal: number;    // криминальный авторитет
+  academic: number;    // академическая репутация
+}
+
+export interface Dynasty {
+  name: string;
+  founded: number;
+  crest: string;
+  motto: string;
+  peakWealth: number;
+  members: number;
+  alive: number;
+  bestRank: number;
+}
+
+export interface Legend {
+  id: number;
+  year: number;
+  title: string;
+  text: string;
+  distortion: number; // 0–100, растёт с годами
+  region: string;
+  used: boolean;
 }
 
 export interface Property {
@@ -207,9 +240,18 @@ export interface HistoryEvent {
   people: number[];
 }
 
+export interface OptionNeeds {
+  trait?: string;
+  stat?: string;
+  min?: number;
+  rep?: keyof RepAxes;
+  repMin?: number;
+}
+
 export interface EventOption {
   label: string;
   hint?: string;
+  needs?: OptionNeeds;
   apply: (w: World, rng: RngLike, p: Person) => string[];
 }
 
@@ -258,6 +300,8 @@ export interface World {
   marriages: number;
   playerChronicle: string[];
   raceMatrix: Record<string, number>;
+  dynasties: Record<string, Dynasty>;
+  legends: Legend[];
 }
 
 export interface SaveSlot {

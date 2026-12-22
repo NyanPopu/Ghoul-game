@@ -24,6 +24,8 @@ interface WorldDTO {
   marriages: number;
   playerChronicle: string[];
   raceMatrix: Record<string, number>;
+  dynasties: W['dynasties'];
+  legends: W['legends'];
 }
 
 /** Мёртвые: только ID, родство, имя и эпилог биографии. */
@@ -46,6 +48,9 @@ function compactDead(p: Person): Person {
     money: 0,
     bank: 0,
     job: null,
+    rep: { people: 20, creatures: 15, politics: 10, family: 25, criminal: 5, academic: 15 },
+    fears: [],
+    desires: [],
     school: null,
     careerLevel: 0,
   };
@@ -150,6 +155,8 @@ export function serializeWorld(w: W): string {
     marriages: w.marriages,
     playerChronicle: w.playerChronicle.slice(-400),
     raceMatrix: w.raceMatrix ?? {},
+    dynasties: w.dynasties ?? {},
+    legends: (w.legends ?? []).slice(-60),
   };
   return JSON.stringify(dto);
 }
@@ -177,6 +184,8 @@ export function deserializeWorld(json: string): W {
     marriages: d.marriages ?? 0,
     playerChronicle: d.playerChronicle ?? [],
     raceMatrix: d.raceMatrix ?? {},
+    dynasties: d.dynasties ?? {},
+    legends: d.legends ?? [],
   };
   // проверка целостности ссылок
   for (const p of w.people.values()) {
@@ -217,6 +226,9 @@ function normalizePerson(p: Person): Person {
     school: p.school ?? null,
     education: p.education ?? null,
     pregnantBy: p.pregnantBy ?? null,
+    rep: p.rep ?? { people: 25, creatures: 20, politics: 15, family: 30, criminal: 10, academic: 20 },
+    fears: p.fears ?? [],
+    desires: p.desires ?? [],
     ghostOf: p.ghostOf ?? null,
     creator: p.creator ?? null,
     packId: p.packId ?? null,

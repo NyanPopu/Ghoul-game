@@ -1,6 +1,6 @@
 // ─── Модель мира: создание мира, персонажей, семей ──────────────────────────
 import { clamp, makeRng, type Rng } from './core';
-import { FACTION_DEFS, PROPERTY_CATALOG, REGIONS, TRAIT_KEYS } from './data';
+import { DESIRES, FACTION_DEFS, FEARS, PROPERTY_CATALOG, REGIONS, TRAIT_KEYS } from './data';
 import { RACES, RACE_LIST, RACE_START, type RaceDef } from './races';
 import { makeFullName } from './names';
 import type { Faction, Gender, Person, Property, RaceId, Region, Stats, World } from './types';
@@ -59,6 +59,8 @@ export function makeWorld(seed: number): World {
     marriages: 0,
     playerChronicle: [],
     raceMatrix: {},
+    dynasties: {},
+    legends: [],
   };
 
   FACTION_DEFS.forEach((f, i) => {
@@ -158,6 +160,13 @@ export function makePerson(w: World, rng: Rng, opts: PersonOpts): Person {
     school: null,
     education: null,
     pregnantBy: null,
+    rep: {
+      people: rng.range(15, 45), creatures: rng.range(10, 40),
+      politics: rng.range(5, 30), family: rng.range(20, 50),
+      criminal: rng.range(0, 20), academic: rng.range(5, 35),
+    },
+    fears: [rng.pick(FEARS), rng.pick(FEARS)].filter((f, i, arr) => arr.indexOf(f) === i),
+    desires: [rng.pick(DESIRES), rng.pick(DESIRES)].filter((d, i, arr) => arr.indexOf(d) === i),
     ghostOf: null,
     creator: null,
     packId: null,

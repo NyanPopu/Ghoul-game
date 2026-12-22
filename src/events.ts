@@ -27,7 +27,7 @@ export const PLAYER_EVENTS: Ev[] = [
     id: 'school_bully', title: 'Травля', minAge: 7, maxAge: 17,
     text: (w, p) => `Одноклассники травят тебя: «Чудак», «Странный». Мир детства бывает жесток.`,
     options: [
-      { label: 'Дать сдачу', apply: (w, rng, p) => { p.stats.strength = clamp(p.stats.strength + 5); p.stats.reputation = clamp(p.stats.reputation + 3); p.stats.suspicion = clamp(p.stats.suspicion + 5); bioLine(w, p, 'Дал(а) сдачу обидчикам.'); return ['Обидчики запомнили. Некоторые уважают, некоторые ненавидят.']; } },
+      { label: 'Дать сдачу', needs: { stat: 'strength', min: 35 }, apply: (w, rng, p) => { p.stats.strength = clamp(p.stats.strength + 5); p.stats.reputation = clamp(p.stats.reputation + 3); p.rep.people = clamp(p.rep.people + 4); p.stats.suspicion = clamp(p.stats.suspicion + 5); bioLine(w, p, 'Дал(а) сдачу обидчикам.'); return ['Обидчики запомнили. Некоторые уважают, некоторые ненавидят.']; } },
       { label: 'Пожаловаться учителю', apply: (w, rng, p) => { p.stats.intelligence = clamp(p.stats.intelligence + 3); p.stats.reputation = clamp(p.stats.reputation - 2); bioLine(w, p, 'Пожаловался(ась) учителю.'); return ['Порядок наведен, но репутация «ябеды» держится.']; } },
       { label: 'Перетерпеть', apply: (w, rng, p) => { p.stats.stability = clamp(p.stats.stability + 4); p.needs.mood = clamp(p.needs.mood - 8); bioLine(w, p, 'Перетерпел(а) травлю.'); return ['Ты стёр(а) зубы на молчании. Характер закаляется.']; } },
     ],
@@ -68,8 +68,8 @@ export const PLAYER_EVENTS: Ev[] = [
     when: (w, p) => !!p.school || !!p.education,
     text: (w, p) => 'Впереди экзамены. Ставки высокие: оценка, репутация, будущее.',
     options: [
-      { label: 'Готовиться всерьёз', apply: (w, rng, p) => { p.stats.intelligence = clamp(p.stats.intelligence + rng.range(3, 7)); p.needs.energy = clamp(p.needs.energy - 15); p.stats.xp += 30; bioLine(w, p, 'Сдал(а) экзамены блестяще.'); return ['Экзамены сданы на «отлично». Знания растут.']; } },
-      { label: 'Списать', hint: 'риск', apply: (w, rng, p) => { if (rng.chance(0.35)) { p.stats.suspicion = clamp(p.stats.suspicion + 10); p.stats.reputation = clamp(p.stats.reputation - 6); return ['Тебя поймали на списывании. Репутация пострадала.']; } p.stats.intelligence = clamp(p.stats.intelligence + 3); return ['Ты списал(а) и не попался(ась). Экзамен сдан.']; } },
+      { label: 'Готовиться всерьёз', apply: (w, rng, p) => { p.stats.intelligence = clamp(p.stats.intelligence + rng.range(3, 7)); p.rep.academic = clamp(p.rep.academic + rng.range(4, 9)); p.needs.energy = clamp(p.needs.energy - 15); p.stats.xp += 30; bioLine(w, p, 'Сдал(а) экзамены блестяще.'); return ['Экзамены сданы на «отлично». Знания и академическая репутация растут.']; } },
+      { label: 'Списать', hint: 'риск', apply: (w, rng, p) => { if (rng.chance(0.35)) { p.stats.suspicion = clamp(p.stats.suspicion + 10); p.stats.reputation = clamp(p.stats.reputation - 6); p.rep.academic = clamp(p.rep.academic - 8); p.rep.criminal = clamp(p.rep.criminal + 5); return ['Тебя поймали на списывании. Репутация пострадала.']; } p.stats.intelligence = clamp(p.stats.intelligence + 3); p.rep.criminal = clamp(p.rep.criminal + 3); return ['Ты списал(а) и не попался(ась). Экзамен сдан.']; } },
       { label: 'Забить на учёбу', apply: (w, rng, p) => { p.needs.mood = clamp(p.needs.mood + 6); p.stats.intelligence = clamp(p.stats.intelligence - 3); bioLine(w, p, 'Провалил(а) экзамены.'); return ['Экзамены провалены, зато весело проведено время.']; } },
     ],
   },
@@ -193,7 +193,7 @@ export const PLAYER_EVENTS: Ev[] = [
     id: 'gamble', title: 'Азарт', minAge: 18,
     text: (w, p) => 'Карты, ставки, удача. Деньги любят смелых — и ненавидят жадных.',
     options: [
-      { label: 'Ставить всё', hint: 'риск', apply: (w, rng, p) => { if (rng.chance(0.4)) { p.money += p.money > 0 ? 5000 : 3000; p.needs.mood = clamp(p.needs.mood + 10); return ['Удача на твоей стороне: выигрыш!']; } p.money = Math.max(0, p.money - 3000); p.needs.mood = clamp(p.needs.mood - 10); return ['Ставка проиграна. Карман легче.']; } },
+      { label: 'Ставить всё', hint: 'риск', needs: { trait: 'greedy' }, apply: (w, rng, p) => { if (rng.chance(0.4)) { p.money += p.money > 0 ? 5000 : 3000; p.rep.criminal = clamp(p.rep.criminal + 2); p.needs.mood = clamp(p.needs.mood + 10); return ['Удача на твоей стороне: выигрыш!']; } p.money = Math.max(0, p.money - 3000); p.needs.mood = clamp(p.needs.mood - 10); return ['Ставка проиграна. Карман легче.']; } },
       { label: 'Ставить немного', apply: (w, rng, p) => { if (rng.chance(0.55)) { p.money += 800; return ['Маленький выигрыш: +800 ₽.']; } p.money = Math.max(0, p.money - 500); return ['Мелкий проигрыш: −500 ₽.']; } },
       { label: 'Не играть', apply: (w, rng, p) => { p.stats.stability = clamp(p.stats.stability + 2); return ['Ты сохранил(а) деньги и спокойствие.']; } },
     ],
@@ -218,6 +218,7 @@ export const PLAYER_EVENTS: Ev[] = [
           if (!kin) return ['Оказалось, тревога ложная.'];
           kin.stats.health = clamp(kin.stats.health + rng.range(5, 18));
           p.needs.energy = clamp(p.needs.energy - 15);
+          p.rep.family = clamp(p.rep.family + 5);
           addRel(p, kin, w.year, { loyalty: 10 });
           return ['Ты ухаживал(а) сам. Близкий признателен.'];
         } },
@@ -243,7 +244,7 @@ export const PLAYER_EVENTS: Ev[] = [
           return [`Ты переехал(а): теперь это ${p.location}.`];
         } },
       { label: 'Передать им ложный след', apply: (w, rng, p) => { if (rng.chance(0.6)) { p.stats.suspicion = clamp(p.stats.suspicion - 5); p.stats.intelligence = clamp(p.stats.intelligence + 2); return ['Ложный след сработал: охотники ушли не туда.']; } p.stats.suspicion = clamp(p.stats.suspicion + 15); p.stats.reputation = clamp(p.stats.reputation - 4); return ['Охотники раскусили обман. Подозрение растёт.']; } },
-      { label: 'Скрыться в толпе', apply: (w, rng, p) => { p.stats.suspicion = clamp(p.stats.suspicion + rng.range(-5, 5)); p.stats.agility = clamp(p.stats.agility + 2); return ['Ты растворился(ась) в городе.']; } },
+      { label: 'Скрыться в толпе', needs: { stat: 'agility', min: 50 }, apply: (w, rng, p) => { p.stats.suspicion = clamp(p.stats.suspicion + rng.range(-8, -2)); p.stats.agility = clamp(p.stats.agility + 2); p.rep.creatures = clamp(p.rep.creatures + 3); return ['Ты растворился(ась) в городе. Сородичи оценят.']; } },
     ],
   },
   {

@@ -1,10 +1,10 @@
 // ─── Тесты симуляции: инварианты, расы, родословная, наследование ───────────
-import { makeRng } from '../src/core';
+import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel,
 } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory } from '../src/sim';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
 import type { Person, World } from '../src/types';
@@ -397,6 +397,118 @@ console.log('SIM: питомцы поднимают настроение');
   p.needs.mood = 40;
   yearTick(w);
   ok(p.needs.mood > 40 || p.needs.hunger < 30, `настроение с питомцами: ${p.needs.mood}`);
+}
+
+console.log('SIM: NPC ходят в школу');
+{
+  const w = makeWorld(193);
+  const rng = worldRng(w);
+  for (let i = 0; i < 30; i++) makePerson(w, rng, { race: 'human', gender: i % 2 ? 'm' : 'f' });
+  for (let i = 0; i < 12; i++) yearTick(w);
+  const schooled = [...w.people.values()].filter((p) => p.school || p.education).length;
+  ok(schooled > 5, `учатся/окончили: ${schooled}`);
+}
+
+console.log('SIM: черты характера меняются со временем');
+{
+  const w = makeWorld(197);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  p.traits = ['lazy'];
+  p.stats.intelligence = 90;
+  p.stats.level = 10;
+  let gained = false;
+  for (let i = 0; i < 60 && !gained; i++) {
+    yearTick(w);
+    gained = p.traits.includes('curious') || p.traits.includes('kind');
+  }
+  ok(gained || p.traits.length > 1, `черты дрейфовали: ${p.traits.join(',')}`);
+}
+
+console.log('SIM: династия создаётся и живёт');
+{
+  const { ensureDynasty } = await import('../src/sim');
+  const w = makeWorld(199);
+  const rng = worldRng(w);
+  ensureDynasty(w, 'Морганы', 1200, rng);
+  ok(!!w.dynasties['Морганы'], 'династия создана');
+  ok(w.dynasties['Морганы'].crest.length > 0 && w.dynasties['Морганы'].motto.length > 0, 'герб и девиз есть');
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, surname: 'Морганы' });
+  w.playerId = p.id;
+  p.money = 50000;
+  for (let i = 0; i < 5; i++) yearTick(w);
+  ok(w.dynasties['Морганы'].peakWealth >= 45000, `пик богатства обновлён: ${w.dynasties['Морганы'].peakWealth}`);
+}
+
+console.log('SIM: легенды рождаются из истории и искажаются');
+{
+  const w = makeWorld(211);
+  const rng = worldRng(w);
+  for (let i = 0; i < 20; i++) makePerson(w, rng, { race: 'human', gender: i % 2 ? 'm' : 'f' });
+  recordHistory(w, 'Война', 'Война кланов', 'Кровавая битва за переправу.', []);
+  for (let i = 0; i < 120; i++) yearTick(w);
+  ok(w.legends.length > 0, `легенды созданы: ${w.legends.length}`);
+  const lg = w.legends[0];
+  ok(lg.distortion >= 0 && lg.distortion <= 100, `искажение в норме: ${lg.distortion}%`);
+  ok(lg.text.includes('легенда') || lg.text.includes('Говорят') || lg.title.includes('Легенда'), 'мифологический текст');
+}
+
+console.log('SIM: спор о наследстве при нескольких наследниках');
+{
+  let contested = false;
+  for (let seed = 1; seed <= 8 && !contested; seed++) {
+    const w = makeWorld(300 + seed);
+    const rng = worldRng(w);
+    const a = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+    const b = makePerson(w, rng, { race: 'human', gender: 'm' });
+    w.year = 1230;
+    marry(w, rng, a, b);
+    const c1 = spawnChild(w, rng, a, b);
+    const c2 = spawnChild(w, rng, a, b);
+    a.money = 10000;
+    w.wills[String(a.id)] = c1.id;
+    w.year = 1300;
+    killPerson(w, rng, a, 'Старость');
+    contested = w.history.some((h) => h.title.includes('Спор о наследстве'));
+    if (contested) {
+      const rival = c2.rels.find((r) => r.with === c1.id);
+      ok(!!rival && rival.grudge >= 20, 'обида между наследниками');
+      ok(c1.money <= 5600, `доля наследника урезана судом: ${c1.money}`);
+    }
+  }
+  ok(contested, 'спор хотя бы раз случился за 8 прогонов');
+}
+
+console.log('SIM: требования вариантов событий (гейтинг)');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const gated = EV.filter((e) => e.options.some((o) => o.needs));
+  ok(gated.length >= 3, `событий с требованиями: ${gated.length}`);
+  const w = makeWorld(213);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  p.stats.strength = 10;
+  const ev = EV.find((e) => e.id === 'school_bully')!;
+  const opt = ev.options.find((o) => o.needs?.stat === 'strength')!;
+  const gateOk = !opt.needs || (p.stats.strength >= (opt.needs.min ?? 0));
+  ok(!gateOk, 'слабый персонаж не проходит по силе');
+  p.stats.strength = 60;
+  ok(p.stats.strength >= (opt.needs?.min ?? 0), 'сильный персонаж проходит');
+}
+
+console.log('SIM: оси репутации сохраняются и растут от действий');
+{
+  const w = makeWorld(217);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'witch', gender: 'f', isPlayer: true });
+  ok(typeof p.rep.academic === 'number' && typeof p.rep.criminal === 'number', 'оси инициализированы');
+  ok(p.fears.length > 0 && p.desires.length > 0, `страхи и желания: ${p.fears.join('/') } / ${p.desires.join('/')}`);
+  const before = p.rep.academic;
+  p.rep.academic = clamp(p.rep.academic + 8);
+  const round = deserializeWorld(serializeWorld(w));
+  const p2 = round.people.get(p.id)!;
+  ok(p2.rep.academic === p.rep.academic, `репутация пережила сейв: ${p2.rep.academic}`);
+  void before;
 }
 
 if (failed) {

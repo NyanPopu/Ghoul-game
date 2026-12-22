@@ -15,6 +15,7 @@ import { ACHIEVEMENTS, checkAchievements, checkUnlocks, isUnlocked, lockHint } f
 import {
   makePerson, makeWorld, spawnChild, worldRng, WORLD_VERSION,
 } from './model';
+import { ensureDynasty } from './sim';
 import type { GameEvent, Gender, Person, RaceId, World as W } from './types';
 
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -26,6 +27,8 @@ const SEASON_FLAVOR = [
   'Длинные дни: ярмарки, праздники и лишние свидетели.',
   'Листопад и туманы — время тихих сделок.',
 ] as const;
+const fmtYearSafe = (y: number): string => `${y} г.`;
+
 const KNOWLEDGE_LABEL: Record<string, string> = {
   personal: 'лично знаком', stories: 'знает по рассказам', documents: 'знает по документам',
   legend: 'слышал легенды', none: 'не знает',
@@ -339,6 +342,7 @@ export class Game {
 
     w.playerId = player.id;
     w.playerDead = false;
+    ensureDynasty(w, player.surname, w.year, rng);
     recordHistory(w, 'Рождение', `${player.name} ${player.surname} родился(ась)`, `${RACES[player.race].name}, регион ${c.region}.`, [player.id]);
     this.startWorld(w);
   }
@@ -455,6 +459,7 @@ export class Game {
     const chronicle = w.playerChronicle.slice(-10).reverse().map((c) => `<div class="logline">${esc(c)}</div>`).join('');
     return `
       ${this.secretFormHtml(w, p)}
+      ${this.dynastyHtml(w, p)}
       <div class="box">
         <div class="boxtitle">${def.icon} ${esc(p.name)} ${esc(p.surname)} · ${def.stages[p.rank]}</div>
         <div class="mini">Место: ${esc(p.location)} · Деньги: ${fmtMoney(p.money)} · Опыт: ${p.stats.level} ур.</div>
@@ -551,13 +556,16 @@ export class Game {
       </div>`).join('');
 
     const availJobs = JOBS.filter((j) => (!j.races || j.races.includes(p.race)) && j.minLevel <= Math.max(1, p.stats.level) && j.id !== p.job);
-    const jobRows = age >= 16 ? availJobs.map((j) => `
-      <div class="cardrow" data-job="${j.id}">
+    const jobRows = age >= 16 ? availJobs.map((j) => {
+      const gate = j.repReq && (p.rep[j.repReq.axis] ?? 0) < j.repReq.min ? j.repReq.label : null;
+      return `
+      <div class="cardrow ${gate ? 'off' : ''}" data-job="${j.id}">
         <div class="cicon">💼</div>
         <div class="cbody"><div class="ctitle">${esc(j.name)}</div>
-          <div class="csub">${esc(j.desc)} · ${fmtMoney(j.pay)}/год</div></div>
-        <div class="chev">›</div>
-      </div>`).join('') : '';
+          <div class="csub">${gate ? '🔒 ' + esc(gate) : `${esc(j.desc)} · ${fmtMoney(j.pay)}/год`}</div></div>
+        <div class="chev">${gate ? '🔒' : '›'}</div>
+      </div>`;
+    }).join('') : '';
 
     return `
       <div class="box">
@@ -607,6 +615,8 @@ export class Game {
         <div class="cbody"><div class="ctitle">Лечебница</div><div class="csub">Восстановить здоровье (−1000 ₽)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="travel"><div class="cicon">🧭</div>
         <div class="cbody"><div class="ctitle">Путешествие</div><div class="csub">Сменить регион (−500 ₽)</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="legend"><div class="cicon">🗺️</div>
+        <div class="cbody"><div class="ctitle">Искать по легенде</div><div class="csub">−1000 ₽ · шанс артефакта (риск искажений)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="found"><div class="cicon">⚑</div>
         <div class="cbody"><div class="ctitle">Основать организацию</div><div class="csub">${p.factionId != null ? 'Ты уже в фракции' : '20 000 ₽ · влияние 30+'}</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="pets"><div class="cicon">🐾</div>
@@ -735,6 +745,14 @@ export class Game {
           </div>
           <div class="chev">›</div>
         </div>`).join('')}
+      <div class="sectionbar sub">Легенды (${w.legends.length})</div>
+      ${w.legends.slice(-6).reverse().map((lg) => `
+        <div class="histrow"><div style="flex:1">
+          <b>${esc(lg.title)}</b>
+          <div class="mini">${esc(lg.text)}</div>
+          <div class="legendbar"><div style="width:${clamp(100 - lg.distortion)}%"></div></div>
+          <div class="mini muted">${fmtYearSafe(lg.year)} · искажение ${lg.distortion}% · ${lg.distortion > 55 ? 'правду уже не узнать' : lg.distortion > 25 ? 'детали плывут' : 'близко к истине'}</div>
+        </div></div>`).join('') || '<div class="empty">Легенды ещё не сложились.</div>'}
       <div class="sectionbar sub">История мира</div>
       ${hist.map((e) => `
         <div class="histrow"><span class="histyear">${e.year}</span>
@@ -790,6 +808,17 @@ export class Game {
         </div>
       </div>
       <div class="mini muted">${def.name} · ${def.stages[p.rank]} · версия мира v${w.version}</div>`;
+  }
+
+  private dynastyHtml(w: W, p: Person): string {
+    const d = w.dynasties[p.surname];
+    if (!d) return '';
+    const status = d.alive === 0 ? 'род угас' : `${d.alive} живых из ${d.members}`;
+    return `<div class="box dynasty">
+      <div class="boxtitle">${d.crest} Род ${esc(d.name)}</div>
+      <div class="motto">«${esc(d.motto)}»</div>
+      <div class="mini">Основан ${d.founded} · ${status} · пик богатства ${fmtMoney(d.peakWealth)} · лучший ранг ${d.bestRank}</div>
+    </div>`;
   }
 
   private secretFormHtml(w: W, p: Person): string {
@@ -875,6 +904,11 @@ export class Game {
     }));
     this.root.querySelectorAll('[data-job]').forEach((el) => el.addEventListener('click', () => {
       const id = (el as HTMLElement).dataset.job!;
+      const jobDef = JOBS.find((x) => x.id === id);
+      if (jobDef?.repReq && (p.rep[jobDef.repReq.axis] ?? 0) < jobDef.repReq.min) {
+        this.toast(`Требование: ${jobDef.repReq.label}`);
+        return;
+      }
       p.job = id;
       p.careerLevel = 0;
       p.bio.push({ year: w.year, text: `Устроился(лась): ${JOBS.find((j) => j.id === id)?.name}.` });
@@ -1105,6 +1139,21 @@ export class Game {
       this.renderGame();
     });
     root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
+  /** null = можно; иначе текст требования. */
+  private gateLabel(p: Person, needs?: { trait?: string; stat?: string; min?: number; rep?: keyof Person['rep']; repMin?: number }): string | null {
+    if (!needs) return null;
+    if (needs.trait && !p.traits.includes(needs.trait)) return `нужна черта: ${TRAITS[needs.trait]?.name ?? needs.trait}`;
+    if (needs.stat && needs.min != null) {
+      const v = (p.stats as unknown as Record<string, number>)[needs.stat] ?? 0;
+      if (v < needs.min) return `нужно: ${needs.stat} ${needs.min}+ (сейчас ${Math.round(v)})`;
+    }
+    if (needs.rep && needs.repMin != null) {
+      const v = p.rep[needs.rep] ?? 0;
+      if (v < needs.repMin) return `нужна репутация: ${needs.repMin}+ (сейчас ${Math.round(v)})`;
+    }
+    return null;
   }
 
   private racialTalkLabel(race: RaceId): string {
@@ -1411,6 +1460,17 @@ export class Game {
         ${bar('Интеллект', p.stats.intelligence, '#2b7de9')}
         ${bar('Сила', p.stats.strength, '#d9822b')}
         ${bar('Магия', p.stats.magic, '#a13bd9')}
+        <div class="boxtitle" style="margin-top:10px">Репутация</div>
+        ${bar('Люди', p.rep.people, '#2b7de9')}
+        ${bar('Существа', p.rep.creatures, '#a13bd9')}
+        ${bar('Политика', p.rep.politics, '#d9822b')}
+        ${bar('Семья', p.rep.family, '#22a55b')}
+        ${bar('Криминал', p.rep.criminal, '#d93025')}
+        ${bar('Академия', p.rep.academic, '#1fa3a3')}
+        <div class="boxtitle" style="margin-top:10px">Психология</div>
+        <div class="kv"><span>Страхи</span><b>${p.fears.map(esc).join(', ') || '—'}</b></div>
+        <div class="kv"><span>Желания</span><b>${p.desires.map(esc).join(', ') || '—'}</b></div>
+        <div class="kv"><span>Черты</span><b>${p.traits.map((t) => TRAITS[t]?.name ?? t).join(', ') || '—'}</b></div>
         <div class="modal-opts"><button class="btn primary big" data-close>Закрыть</button></div>
       </div>`;
     root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
@@ -1650,6 +1710,35 @@ export class Game {
         msg = `Путешествие: ты теперь в ${p.location}.`;
         p.needs.mood = clamp(p.needs.mood + 6);
         break;
+      case 'legend': {
+        if (p.money < 1000) { this.toast('Нужно 1000 ₽'); return; }
+        const lg = w.legends.filter((x) => !x.used).pop() ?? w.legends[w.legends.length - 1];
+        if (!lg) { this.toast('Легенд пока нет'); return; }
+        p.money -= 1000;
+        lg.used = true;
+        const clarity = (100 - lg.distortion) / 100;
+        const chance = 0.15 + clarity * 0.45 + p.stats.intelligence / 500;
+        if (this.rng.chance(chance)) {
+          const free = [...w.artifacts.values()].find((a) => a.ownerId == null);
+          if (free) {
+            free.ownerId = p.id;
+            p.artifacts.push(free.id);
+            free.region = lg.region;
+            free.history.push({ year: w.year, text: `Найден по легенде «${lg.title}» (${p.name} ${p.surname}).` });
+            p.rep.academic = clamp(p.rep.academic + 5);
+            msg = `Легенда привела к артефакту «${free.name}»! Искажение было всего ${lg.distortion}%.`;
+            this.beep('event');
+          } else {
+            p.money += 2500;
+            msg = 'В указанном месте найдено старое кладбище монет: +2500 ₽.';
+          }
+        } else {
+          p.needs.mood = clamp(p.needs.mood - 4);
+          msg = `Легенда оказалась искажена (${lg.distortion}%) — следы ушли в тупик.`;
+        }
+        p.bio.push({ year: w.year, text: `Экспедиция по легенде «${lg.title}».` });
+        break;
+      }
       case 'mission':
         if (p.factionId == null) { this.toast('Ты не в фракции'); return; }
         if (this.rng.chance(0.6)) {
@@ -1735,7 +1824,11 @@ export class Game {
           <div><b>${esc(ev.title ?? 'Событие')}</b><span>${esc(p.name)} ${esc(p.surname)} · ${ageOf(w, p)} лет</span></div></div>
         <p class="eventtext">${esc(text)}</p>
         <div class="modal-opts">
-          ${ev.options.map((o, i) => `<button class="btn ${i === 0 ? 'primary' : ''}" data-opt="${i}">${esc(o.label)}${o.hint ? `<span class="hint">${esc(o.hint)}</span>` : ''}</button>`).join('')}
+          ${ev.options.map((o, i) => {
+            const gate = this.gateLabel(p, o.needs);
+            const disabled = gate !== null;
+            return `<button class="btn ${i === 0 && !disabled ? 'primary' : ''}" data-opt="${i}" ${disabled ? 'disabled' : ''}>${esc(o.label)}<span class="hint">${disabled ? esc(gate) : esc(o.hint ?? '')}</span></button>`;
+          }).join('')}
         </div>
       </div>`;
     root.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => {

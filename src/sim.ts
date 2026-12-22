@@ -1,6 +1,6 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, type Rng } from './core';
-import { JOBS, SCHOOLS, TRAITS, eraOfYear } from './data';
+import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   ageOf, ensureRel, lifespanOf, personAlive,
@@ -382,8 +382,20 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
     const willId = w.wills[String(p.id)];
     const chosen = willId ? heirs.find((h) => h.id === willId) : null;
     if (chosen) {
-      // завещание: 70% основному наследнику, остальное — поровну
-      const main = Math.round(p.money * 0.7);
+      // спор наследников: половина решается в суде
+      const contested = heirs.length > 1 && rng.chance(0.5);
+      const shareMain = contested ? 0.5 : 0.7;
+      if (contested) {
+        recordHistory(w, 'Наследство', `Спор о наследстве ${p.surname}`, `${heirs.length} наследника оспорили волю. Суд поделил имущество поровну.`, heirs.map((h) => h.id));
+        for (const h of heirs) {
+          if (h.id === chosen.id) continue;
+          const rel = h.rels.find((x) => x.with === chosen.id);
+          if (rel) rel.grudge = clamp(rel.grudge + 35);
+          else h.rels.push({ with: chosen.id, type: 'rival', trust: 5, affection: 0, respect: 0, jealousy: 20, grudge: 35, fear: 0, loyalty: 0, since: w.year, knowledge: 'personal', met: true });
+        }
+      }
+      // завещание: основная доля наследнику
+      const main = Math.round(p.money * shareMain);
       chosen.money += main;
       const others = heirs.filter((h) => h.id !== chosen.id);
       const share = others.length ? Math.round((p.money - main) / others.length) : 0;
@@ -480,6 +492,19 @@ export function yearTick(w: W): YearResult {
     if (age > 35) p.stats.endurance = clamp(p.stats.endurance - rng.range(0, 2));
     if (age > 55) p.stats.strength = clamp(p.stats.strength - rng.range(0, 2));
     if (age > 30 && rng.chance(0.3)) p.stats.beauty = clamp(p.stats.beauty - 1);
+
+    // NPC идут в школу
+    if (age === 6 && !p.school && !p.education && rng.chance(0.85)) {
+      p.school = 'town_school';
+      w.flags[`schoolAge_${p.id}`] = 6;
+    }
+    if (age === 10 && !p.school && !p.education && p.stats.magic >= 50 && rng.chance(0.6)) {
+      p.school = 'evermore';
+      w.flags[`schoolAge_${p.id}`] = 10;
+    }
+
+    // дрейф характера со временем и от выборов
+    if (rng.chance(0.07)) driftTrait(w, rng, p);
   }
 
   // рождаемость в мире — общий потолок населения
@@ -505,6 +530,10 @@ export function yearTick(w: W): YearResult {
       if (age > 35 && rng.chance(0.04)) killPerson(w, rng, p, 'Естественный отбор');
     }
   }
+
+  // династии и легенды
+  updateDynasties(w);
+  growLegends(w, rng);
 
   // мировые события
   worldEvent(w, rng, lines);
@@ -535,6 +564,98 @@ function addRelSafe(a: Person, b: Person, patch: Partial<{ trust: number; affect
   r.fear = clamp(r.fear + (patch.fear ?? 0));
   r.loyalty = clamp(r.loyalty + (patch.loyalty ?? 0));
   r.met = true;
+}
+
+// ─── Психология: черты меняются со временем ─────────────────────────────────
+const TRAIT_DRIFT: { gain?: string; lose?: string; when: (p: Person, w: W) => boolean }[] = [
+  { gain: 'kind', when: (p) => p.stats.humanity >= 80 && p.stats.cruelty <= 20 },
+  { gain: 'cruel', when: (p) => p.stats.cruelty >= 70 },
+  { gain: 'paranoid', when: (p) => p.stats.suspicion >= 65 },
+  { gain: 'brave', when: (p) => p.stats.selfControl >= 75 && p.stats.strength >= 65 },
+  { gain: 'curious', when: (p) => p.stats.intelligence >= 75 },
+  { gain: 'greedy', when: (p) => p.money >= 80000 },
+  { gain: 'poetic', when: (p) => p.stats.beauty >= 80 && p.stats.intelligence >= 60 },
+  { lose: 'lazy', when: (p) => p.stats.level >= 8 },
+  { lose: 'coward', when: (p) => p.stats.strength >= 70 },
+  { lose: 'cruel', when: (p) => p.stats.humanity >= 85 },
+  { lose: 'greedy', when: (p) => p.stats.humanity >= 85 && p.money < 5000 },
+];
+
+function driftTrait(w: W, rng: Rng, p: Person): void {
+  for (const rule of TRAIT_DRIFT) {
+    try {
+      if (!rule.when(p, w)) continue;
+      if (rule.gain && !p.traits.includes(rule.gain)) {
+        p.traits.push(rule.gain);
+        if (p.isPlayer) w.log.push(`${w.year}|Характер изменился: появилась черта «${TRAITS[rule.gain]?.name ?? rule.gain}».`);
+        return;
+      }
+      if (rule.lose && p.traits.includes(rule.lose)) {
+        p.traits = p.traits.filter((t) => t !== rule.lose);
+        if (p.isPlayer) w.log.push(`${w.year}|Характер изменился: черта «${TRAITS[rule.lose]?.name ?? rule.lose}» отступила.`);
+        return;
+      }
+    } catch { /* ignore */ }
+  }
+}
+
+// ─── Династии ───────────────────────────────────────────────────────────────
+export function ensureDynasty(w: W, surname: string, year: number, rng: Rng): void {
+  if (w.dynasties[surname]) return;
+  w.dynasties[surname] = {
+    name: surname, founded: year,
+    crest: rng.pick(CRESTS), motto: rng.pick(MOTTOES),
+    peakWealth: 0, members: 1, alive: 1, bestRank: 0,
+  };
+}
+
+function updateDynasties(w: W): void {
+  const counts = new Map<string, { total: number; alive: number }>();
+  for (const p of w.people.values()) {
+    const c = counts.get(p.surname) ?? { total: 0, alive: 0 };
+    c.total++;
+    if (p.died == null) c.alive++;
+    counts.set(p.surname, c);
+  }
+  for (const [surname, d] of Object.entries(w.dynasties)) {
+    const c = counts.get(surname);
+    d.members = c?.total ?? 0;
+    d.alive = c?.alive ?? 0;
+    if (d.alive === 0 && d.members > 3) {
+      // род угас — пометка в истории один раз
+      if (!d.motto.startsWith('†')) d.motto = `† ${d.motto}`;
+    }
+  }
+  const player = w.playerId != null ? w.people.get(w.playerId) : null;
+  if (player) {
+    const d = w.dynasties[player.surname];
+    if (d) {
+      d.peakWealth = Math.max(d.peakWealth, Math.round(player.money));
+      d.bestRank = Math.max(d.bestRank, player.rank);
+    }
+  }
+}
+
+// ─── Легенды: мифы из реальных событий, искажаются со временем ───────────────
+function growLegends(w: W, rng: Rng): void {
+  // старение: искажение растёт ~3% за десятилетие
+  for (const lg of w.legends) {
+    if (rng.chance(0.1)) lg.distortion = clamp(lg.distortion + rng.range(1, 4), 0, 96);
+  }
+  // новая легенда из старого события
+  if (w.legends.length < 40 && rng.chance(0.12) && w.history.length > 10) {
+    const candidates = w.history.filter((h) => w.year - h.year > 30 && ['Война', 'Секрет', 'Артефакты', 'Смерть', 'Фракции', 'Тьма'].includes(h.type));
+    if (candidates.length) {
+      const src = rng.pick(candidates);
+      const region = rng.pick(w.regions);
+      const distort = clamp(Math.floor((w.year - src.year) / 10) * 3, 0, 60);
+      w.legends.push({
+        id: w.nextId++, year: src.year, title: `Легенда: ${src.title}`,
+        text: `${src.text} Говорят, отголосок этого событий до сих пор в ${region.name}.`,
+        distortion: distort, region: region.id, used: false,
+      });
+    }
+  }
 }
 
 // ─── Секретная форма ────────────────────────────────────────────────────────
