@@ -120,6 +120,36 @@ if (personRow) {
   console.log('  · родственников пока нет — ок для раннего возраста');
 }
 
+console.log('PLAY: переключение на родственника без копий');
+{
+  click('[data-tab="family"]');
+  const yearBefore = text().match(/Прожить год · (\d+)/)?.[1];
+  const switchBtn = (() => {
+    const rows = Array.from(app.querySelectorAll('[data-person]')) as HTMLElement[];
+    for (const row of rows) {
+      row.click();
+      const sw = app.querySelector('#modal.show [data-switch]') as HTMLElement | null;
+      if (sw) return sw;
+      const close = app.querySelector('#modal.show [data-close]') as HTMLElement | null;
+      close?.click();
+    }
+    return null;
+  })();
+  if (switchBtn) {
+    const nameBefore = (app.querySelector('.who-name') as HTMLElement)?.textContent;
+    switchBtn.click();
+    const nameAfter = (app.querySelector('.who-name') as HTMLElement)?.textContent;
+    const yearAfter = text().match(/Прожить год · (\d+)/)?.[1];
+    ok(nameBefore !== nameAfter, `персонаж переключён: ${nameBefore} → ${nameAfter}`);
+    ok(yearBefore === yearAfter, `время не откатилось (${yearAfter})`);
+    // год идёт дальше за новым персонажем
+    ok(click('#g-year'), 'год можно проживать за новым персонажем');
+    settleEvent();
+  } else {
+    console.log('  · живых родственников нет — переключение недоступно (ок)');
+  }
+}
+
 console.log('PLAY: сохранение в слот и загрузка');
 click('[data-tab="summary"]');
 click('#sum-save');

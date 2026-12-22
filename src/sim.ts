@@ -40,6 +40,10 @@ function tickNeeds(w: W, rng: Rng, p: Person): void {
   if (p.needs.hunger < 30 && p.needs.energy > 50) p.stats.health = clamp(p.stats.health + rng.range(1, 3));
   if (p.needs.mood > 60 && p.needs.hunger < 50) p.stats.stability = clamp(p.stats.stability + 1);
   if (p.pets.length) p.needs.mood = clamp(p.needs.mood + Math.min(6, p.pets.length * 2));
+  const season = w.year % 4;
+  if (season === 0) p.needs.energy = clamp(p.needs.energy - 3);   // зима
+  if (season === 2) p.needs.mood = clamp(p.needs.mood + 2);      // лето
+  if (season === 3) p.needs.mood = clamp(p.needs.mood - 1);      // осень
   // автоматические мелкие траты на еду
   const food = Math.min(p.money, 40 + age * 2);
   if (food > 0) {

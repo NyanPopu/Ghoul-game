@@ -3,6 +3,7 @@ import { clamp } from './core';
 import { TRAITS } from './data';
 import { RACES } from './races';
 import { addRel, ageOf, bioLine, personAlive, recordHistory } from './sim';
+import { makePerson } from './model';
 import type { GameEvent, Person, RaceId, World as W } from './types';
 
 type Ev = GameEvent;
@@ -246,6 +247,33 @@ export const PLAYER_EVENTS: Ev[] = [
     ],
   },
   {
+    id: 'secret_child', title: 'Тайный ребёнок', minAge: 25,
+    when: (w, p) => p.exIds.length > 0 || p.rels.some((r) => r.type === 'lover'),
+    text: (w, p) => 'К тебе приходит человек, очень похожий на тебя. «У нас общий род», — говорит он(она).',
+    options: [
+      { label: 'Признать ребёнка', apply: (w, rng, p) => {
+          const cand = makeSecretChild(w, rng, p);
+          if (!cand) return ['Оказалось, ошиблись адресом.'];
+          p.bio.push({ year: w.year, text: `Узнал(а) о тайном ребёнке: ${cand.name}.` });
+          return [`Ты узнал(а) о потомке: ${cand.name} ${cand.surname}. Семья больше не та же.`];
+        } },
+      { label: 'Отправить прочь', apply: (w, rng, p) => {
+          p.stats.stability = clamp(p.stats.stability - 5);
+          p.needs.mood = clamp(p.needs.mood - 8);
+          return ['Дверь закрылась, но совесть — нет.'];
+        } },
+      { label: 'Проверить родство', apply: (w, rng, p) => {
+          p.stats.intelligence = clamp(p.stats.intelligence + 3);
+          if (rng.chance(0.7)) {
+            const cand = makeSecretChild(w, rng, p);
+            if (!cand) return ['Проверка показала: совпадений нет.'];
+            return [`Анализ подтвердил родство. ${cand.name} ${cand.surname} — твой(я) потомок.`];
+          }
+          return ['Анализ не нашёл совпадений. Ложная тревога.'];
+        } },
+    ],
+  },
+  {
     id: 'dream', title: 'Странный сон', minAge: 10,
     text: (w, p) => 'Странный сон: символы, голоса, знакомые лица из прошлого.',
     options: [
@@ -389,6 +417,21 @@ export const RACE_STORIES: RaceStory[] = [
         { label: 'Скрыться за анонимностью', apply: (w2, rng, pl) => { pl.stats.suspicion = clamp(pl.stats.suspicion - 15); pl.stats.stability = clamp(pl.stats.stability + 6); return ['Ты остался(ась) в тени — и это безопаснее.']; } },
       ] }) },
 ];
+
+function makeSecretChild(w: W, rng: { range(a: number, b: number): number; pick<T>(a: readonly T[]): T; chance(p: number): boolean }, p: Person): Person | null {
+  const gender = rng.chance(0.5) ? 'm' : 'f';
+  const child = makePerson(w, rng as never, {
+    race: p.race, gender, born: w.year - rng.range(18, 30),
+    region: p.location, surname: p.surname,
+  });
+  child.parents = [p.id];
+  p.children.push(child.id);
+  addRel(p, child, w.year, { affection: 30, trust: 20 });
+  addRel(child, p, w.year, { affection: 40, trust: 30 });
+  child.bio.push({ year: child.born, text: 'Тайное рождение: отец(мать) не знали о существовании.' });
+  recordHistory(w, 'Семья', `Тайный потомок: ${child.name} ${child.surname}`, `Родство с ${p.name} ${p.surname} скрывалось годами.`, [p.id, child.id]);
+  return child;
+}
 
 export function pickEvent(rng: { pick<T>(a: readonly T[]): T }, w: W, p: Person): GameEvent | null {
   const age = ageOf(w, p);
