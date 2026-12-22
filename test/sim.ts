@@ -968,6 +968,58 @@ console.log('SIM: богатые NPC покупают имущество');
   ok(bought || npc.died != null, `купил имущество: ${npc.properties.join(',') || 'умер до покупки'}`);
 }
 
+console.log('SIM: оценка жизни и известность');
+{
+  const { lifeScore, fameOf } = await import('../src/model');
+  const w = makeWorld(341);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  const s0 = lifeScore(w, p);
+  ok(s0.score >= 0 && s0.score <= 100 && s0.label.length > 3, `стартовая оценка: ${s0.score} (${s0.label})`);
+  p.money = 500000;
+  p.children.push(1, 2, 3);
+  p.stats.reputation = 95;
+  p.stats.influence = 90;
+  p.factionRank = 5;
+  w.achievements['x1'] = 1; w.achievements['x2'] = 1; w.achievements['x3'] = 1;
+  const s1 = lifeScore(w, p);
+  ok(s1.score > s0.score, `оценка растёт с заслугами: ${s0.score} → ${s1.score}`);
+  ok(s1.score >= 60 && s1.label !== s0.label, `высокая оценка: ${s1.score} ${s1.label}`);
+  const rich = makePerson(w, rng, { race: 'human', gender: 'm' });
+  ok(fameOf(p) > fameOf(rich), `известность богатого/славного выше: ${fameOf(p)} > ${fameOf(rich)}`);
+}
+
+console.log('SIM: сезонные праздники с выбором');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const w = makeWorld(347);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'witch', gender: 'f', isPlayer: true });
+  const pairs: [number, string][] = [
+    [1200, 'festival_winter'], [1201, 'festival_spring'],
+    [1202, 'festival_summer'], [1203, 'festival_autumn'],
+  ];
+  for (const [year, id] of pairs) {
+    w.year = year;
+    const ev = EV.find((e) => e.id === id)!;
+    ok(!!ev && !!ev.when && ev.when(w, p), `${id} активно в ${year}`);
+    const others = EV.filter((e) => e.id.startsWith('festival_') && e.id !== id);
+    ok(others.every((e) => !e!.when!(w, p)), `другие праздники не в сезон (${id})`);
+  }
+  // последствия выбора
+  w.year = 1200;
+  const fest = EV.find((e) => e.id === 'festival_winter')!;
+  const m0 = p.money; const mood0 = p.needs.mood;
+  fest.options[1].apply(w, rng, p); // щедрость
+  ok(p.rep.people > 0 && (p.money <= m0), `щедрость: деньги ${m0}→${p.money}, люди ${p.rep.people}`);
+  ok(p.needs.mood >= mood0, 'настроение не упало от щедрости');
+  const ev2 = EV.find((e) => e.id === 'festival_summer')!;
+  const before = p.money;
+  ev2.options[2].apply(w, rng, p); // гулять
+  ok(p.needs.energy < 100, 'гулянье тратит энергию');
+  void before;
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

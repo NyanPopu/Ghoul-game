@@ -13,7 +13,7 @@ import {
 } from './save';
 import { ACHIEVEMENTS, checkAchievements, checkUnlocks, isUnlocked, lockHint } from './unlock';
 import {
-  makePerson, makeWorld, rebirth, spawnChild, worldRng, WORLD_VERSION,
+  fameOf, lifeScore, makePerson, makeWorld, rebirth, spawnChild, worldRng, WORLD_VERSION,
 } from './model';
 import { ensureDynasty } from './sim';
 import type { GameEvent, Gender, Person, RaceId, World as W } from './types';
@@ -797,7 +797,22 @@ export class Game {
     const ach = Object.entries(w.achievements);
     const secrets = p.secrets.length ? p.secrets : ['нет открытых тайн'];
     const goals = p.goals.length ? p.goals : ['выжить и оставить след'];
+    const score = lifeScore(w, p);
+    const alive = [...w.people.values()].filter((x) => x.died == null);
+    const fame = alive.map((x) => ({ x, f: fameOf(x) })).sort((a, b) => b.f - a.f);
+    const myPlace = fame.findIndex((e) => e.x.id === p.id) + 1;
     return `
+      <div class="box">
+        <div class="boxtitle">⭐ Оценка жизни</div>
+        <div class="kv"><span>Текущая оценка</span><b>${score.score}/100 — ${esc(score.label)}</b></div>
+        <div class="statrow"><span>Оценка</span><div class="statbar"><div class="statfill" style="width:${score.score}%;background:linear-gradient(90deg,#ffd54a,#ff8a65)"></div></div><b>${score.score}</b></div>
+        <div class="kv"><span>Знаменитость в мире</span><b>${myPlace > 0 ? `#${myPlace} из ${alive.length}` : '—'}</b></div>
+      </div>
+      <div class="box">
+        <div class="boxtitle">🌟 Знаменитости мира</div>
+        ${fame.slice(0, 5).map((e, i) => `<div class="mini ${e.x.id === p.id ? 'achgot' : ''}">${i + 1}. ${e.x.isPlayer ? '⭐ ' : ''}${esc(e.x.name)} ${esc(e.x.surname)} — ${RACES[e.x.race].icon} известность ${e.f}</div>`).join('') || '<div class="mini">Пока никого.</div>'}
+        ${myPlace > 5 ? `<div class="mini achgot">…</div><div class="mini achgot">${myPlace}. ⭐ ты — известность ${fameOf(p)}</div>` : ''}
+      </div>
       <div class="box">
         <div class="boxtitle">🏆 Достижения (${ach.length}/${ACHIEVEMENTS.length})</div>
         ${ACHIEVEMENTS.map((a) => {
@@ -2171,6 +2186,7 @@ export class Game {
             <div class="kv"><span>Достижений</span><b>${Object.keys(w.achievements).length}</b></div>
             <div class="kv"><span>Событий истории</span><b>${w.history.length}</b></div>
             <div class="kv"><span>Богатство</span><b>${p ? fmtMoney(p.money) : '—'}</b></div>
+            ${p ? (() => { const sc = lifeScore(w, p); return `<div class="kv"><span>Оценка жизни</span><b>${sc.score}/100 — ${esc(sc.label)}</b></div>`; })() : ''}
           </div>
           ${p ? `<div class="boxtitle">Биография</div><div class="log deathlog">${p.bio.slice(-12).reverse().map((b) => `<div class="logline"><span>${b.year}</span>${esc(b.text)}</div>`).join('')}</div>` : ''}
           <div class="death-btns">

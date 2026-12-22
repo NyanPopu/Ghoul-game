@@ -164,6 +164,8 @@ console.log('UI: секретные достижения скрыты до от�
   const html = app.innerHTML;
   ok(html.includes('???') || html.includes('скрытое достижение'), 'секретные достижения скрыты');
   ok(!!app.querySelector('#sum-download'), 'кнопка «Скачать файл» на месте');
+  ok(html.includes('Оценка жизни') || app.innerHTML.includes('Оценка жизни'), 'оценка жизни в сводке');
+  ok(app.innerHTML.includes('Знаменитости мира'), 'рейтинг знаменитостей');
 }
 
 console.log('UI: адаптация — все обязательные вкладки из спека присутствуют');

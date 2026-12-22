@@ -24,6 +24,10 @@ function jailTime(w: W, p: Person, years: number): string[] {
   return [`Приговор: ${years} г. за решёткой. Работа потеряна, репутация и настроение упали. Каждый год в тюрьме — отдельный выбор.`];
 }
 
+function ageOfSafeEv(w: W, a: Person, b: Person): boolean {
+  return Math.abs(a.born - b.born) < 100 && w.year - Math.max(a.born, b.born) >= 14;
+}
+
 /** Лечение худшей болезни (локальная — чтобы не делать цикл с sim). */
 function cureIllnessLocal(p: Person, rng: { chance(p: number): boolean }, bonus: number): string | null {
   if (!p.illnesses.length) return null;
@@ -39,6 +43,129 @@ function cureIllnessLocal(p: Person, rng: { chance(p: number): boolean }, bonus:
 }
 
 export const PLAYER_EVENTS: Ev[] = [
+  // ── сезоны: праздники с последствиями ──
+  {
+    id: 'festival_winter', title: 'Зимний фестиваль', minAge: 8,
+    when: (w) => w.year % 4 === 0,
+    text: () => 'Мороз, огни и ярмарка. Город гудёт от гулянок.',
+    options: [
+      { label: 'Праздновать', apply: (w, rng, p) => {
+          if (p.money < 500) { p.needs.mood = clamp(p.needs.mood + 6); return ['Праздник без кошелька: зато душа легче.']; }
+          p.money -= 500;
+          p.needs.mood = clamp(p.needs.mood + 15);
+          const cand = [...w.people.values()].filter((o) => o.id !== p.id && o.died == null && ageOfSafeEv(w, p, o));
+          if (cand.length && rng.chance(0.4)) {
+            const other = rng.pick(cand);
+            addRel(p, other, w.year, { affection: 10, attraction: 15 });
+            addRel(other, p, w.year, { affection: 8, attraction: 12 });
+            return [`Фестиваль: −500 ₽, отличное настроение. Познакомился(ась) с ${other.name} ${other.surname}.`];
+          }
+          return ['Фестиваль удался: −500 ₽, настроение +15.'];
+        } },
+      { label: 'Помочь бедным', apply: (w, rng, p) => {
+          const give = Math.min(p.money, 1000);
+          p.money -= give;
+          p.rep.people = clamp(p.rep.people + 8);
+          p.rep.family = clamp(p.rep.family + 3);
+          p.needs.mood = clamp(p.needs.mood + 6);
+          return [`Щедрость: −${give} ₽, репутация среди людей +8.`];
+        } },
+      { label: 'Поработать на ярмарке', apply: (w, rng, p) => {
+          p.money += 2000;
+          p.needs.energy = clamp(p.needs.energy - 15);
+          p.needs.mood = clamp(p.needs.mood - 3);
+          return ['Ярмарка оплатила работу: +2000 ₽, но сил ушло много.'];
+        } },
+    ],
+  },
+  {
+    id: 'festival_spring', title: 'Весеннее равноденствие', minAge: 8,
+    when: (w) => w.year % 4 === 1,
+    text: () => 'Первый день, когда ночь короче дня. Мир просыпается — и магия тоже.',
+    options: [
+      { label: 'Ритуал обновления', apply: (w, rng, p) => {
+          p.stats.magic = clamp(p.stats.magic + 6);
+          p.stats.stability = clamp(p.stats.stability + 4);
+          p.stats.xp += 30;
+          bioLine(w, p, 'Провёл(ла) весенний ритуал.');
+          return ['Ритуал: +6 магии, +4 стабильности, +30 опыта.'];
+        } },
+      { label: 'Молитва у источника', apply: (w, rng, p) => {
+          p.stats.health = clamp(p.stats.health + 12);
+          p.needs.mood = clamp(p.needs.mood + 5);
+          return ['Источник услышал: здоровье +12.'];
+        } },
+      { label: 'Пикник с друзьями', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood + 10);
+          p.rep.people = clamp(p.rep.people + 3);
+          p.stats.beauty = clamp(p.stats.beauty + 1);
+          return ['Весна в кругу близких: настроение +10, общий вес +1.'];
+        } },
+    ],
+  },
+  {
+    id: 'festival_summer', title: 'Летняя ярмарка', minAge: 10,
+    when: (w) => w.year % 4 === 2,
+    text: () => 'Пыль, шатры, схватки и лотереи. Лето — время ставок.',
+    options: [
+      { label: 'Торговать на лотке', apply: (w, rng, p) => {
+          if (rng.chance(0.45 + p.stats.intelligence / 400)) {
+            const profit = Math.round(rng.range(1500, 5000));
+            p.money += profit;
+            p.rep.people = clamp(p.rep.people + 2);
+            return [`Лоток окупился: +${profit} ₽.`];
+          }
+          p.money = Math.max(0, p.money - 800);
+          p.needs.mood = clamp(p.needs.mood - 4);
+          return ['Товар залежался: −800 ₽.'];
+        } },
+      { label: 'Состязания', apply: (w, rng, p) => {
+          if (rng.chance(0.4 + p.stats.strength / 300)) {
+            p.money += 3000;
+            p.rep.people = clamp(p.rep.people + 6);
+            p.stats.strength = clamp(p.stats.strength + 1);
+            return ['Победа в турнире: +3000 ₽ и слава.'];
+          }
+          p.stats.health = clamp(p.stats.health - 8, 1, 100);
+          p.needs.mood = clamp(p.needs.mood - 5);
+          return ['Поражение с синяками: здоровье −8.'];
+        } },
+      { label: 'Гулять до утра', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood + 12);
+          p.needs.energy = clamp(p.needs.energy - 20);
+          p.stats.beauty = clamp(p.stats.beauty + 1);
+          return ['Ночь без сна: настроение +12, но сил меньше.'];
+        } },
+    ],
+  },
+  {
+    id: 'festival_autumn', title: 'День жатвы', minAge: 8,
+    when: (w) => w.year % 4 === 3,
+    text: () => 'Последний урожай перед холодами. Пора подвести итоги и запастись.',
+    options: [
+      { label: 'Благодарность', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood + 8);
+          p.rep.family = clamp(p.rep.family + 4);
+          p.stats.stability = clamp(p.stats.stability + 3);
+          return ['Благодарность роду: настроение +8, семья +4.'];
+        } },
+      { label: 'Запастись провизией', apply: (w, rng, p) => {
+          p.money += 1200;
+          p.needs.hunger = clamp(p.needs.hunger - 15);
+          return ['Закрома полны: +1200 ₽ и сытость.'];
+        } },
+      { label: 'Ночь суеверий', apply: (w, rng, p) => {
+          if (rng.chance(0.6)) {
+            p.stats.magic = clamp(p.stats.magic + 4);
+            p.stats.selfControl = clamp(p.stats.selfControl + 3);
+            return ['Деды были правы: суеверия сработали (+магия).'];
+          }
+          p.needs.mood = clamp(p.needs.mood - 6);
+          p.stats.suspicion = clamp(p.stats.suspicion + 3);
+          return ['Что-то шевельнулось в темноте… настроение вниз, подозрение +3.'];
+        } },
+    ],
+  },
   // ── болезнь ──
   {
     id: 'sick_event', title: 'Нездоровье', minAge: 5,

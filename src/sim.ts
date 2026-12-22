@@ -515,6 +515,9 @@ function tickIllnesses(w: W, rng: Rng, p: Person): void {
     p.needs.mood = clamp(p.needs.mood - ill.sev * 0.04);
     if (def?.magical && p.race !== 'human') p.stats.suspicion = clamp(p.stats.suspicion + 0.3);
   }
+  // игрок получает предложение лечения каждый год болезни
+  if (p.isPlayer && p.illnesses.length) w.flags[`sick_${p.id}`] = w.year;
+
   // лёгкие болезни проходят сами
   if (p.illnesses.length && rng.chance(0.12)) {
     const mild = p.illnesses.find((x) => x.sev < 20);
@@ -1037,6 +1040,12 @@ import { PLAYER_EVENTS } from './events';
 
 export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
   const age = ageOf(w, p);
+
+  // тяжёлая болезнь: лечение каждый год (вне очереди пула)
+  if (((w.flags[`sick_${p.id}`] as number) ?? -1) === w.year && p.illnesses.some((x) => x.sev >= 15)) {
+    const sickEv = PLAYER_EVENTS.find((e) => e.id === 'sick_event');
+    if (sickEv && (!sickEv.when || sickEv.when(w, p))) return sickEv;
+  }
 
   // тюрьма: каждый год — выбор
   if (p.jailedUntil != null && p.jailedUntil > w.year) {

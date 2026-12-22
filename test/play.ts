@@ -113,9 +113,19 @@ const personRow = app.querySelector('[data-person]') as HTMLElement | null;
 if (personRow) {
   personRow.click();
   ok(!!app.querySelector('#modal.show .phead'), 'карточка персонажа открыта');
-  const talk = app.querySelector('#modal.show [data-talk="chat"]') as HTMLElement | null;
-  talk?.click();
-  ok(!app.querySelector('#modal.show'), 'разговор прошёл, модалка закрылась');
+  // ищем живого собеседника с кнопкой чата (мёртвые — без кнопок)
+  const rows = Array.from(app.querySelectorAll('[data-person]')) as HTMLElement[];
+  let talked = false;
+  for (const row of rows) {
+    if (!app.querySelector('#modal.show')) row.click();
+    const talk = app.querySelector('#modal.show [data-talk="chat"]') as HTMLElement | null;
+    if (talk) {
+      talk.click();
+      if (!app.querySelector('#modal.show')) { talked = true; break; }
+    }
+    (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+  }
+  ok(talked, 'разговор прошёл, модалка закрылась');
 } else {
   console.log('  · родственников пока нет — ок для раннего возраста');
 }

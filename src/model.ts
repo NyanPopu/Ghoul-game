@@ -118,6 +118,35 @@ export function rebirth(w: World, rng: Rng, old: Person): Person {
   return baby;
 }
 
+/** Оценка жизни 0–100: деньги, достижения, семья, репутация, статус, долголетие. */
+export function lifeScore(w: World, p: Person): { score: number; label: string } {
+  const ach = Object.keys(w.achievements).length;
+  const age = w.year - p.born;
+  const raceStages = RACES[p.race].stages.length;
+  let score = 0;
+  score += Math.min(20, Math.floor(p.money / 10000));
+  score += Math.min(20, ach * 3);
+  score += Math.min(12, p.children.length * 3);
+  score += Math.min(15, Math.floor(p.stats.reputation / 7));
+  score += Math.min(10, Math.floor(p.stats.influence / 10));
+  score += Math.min(10, Math.floor((p.rank / Math.max(1, raceStages - 1)) * 10));
+  score += Math.min(8, Math.floor(age / 20));
+  score += Math.min(5, p.factionRank);
+  score = Math.max(0, Math.min(100, score));
+  let label = 'Жил(а) незаметно';
+  if (score >= 90) label = 'Легенда эпохи';
+  else if (score >= 75) label = 'Великая фигура';
+  else if (score >= 55) label = 'Заметный след';
+  else if (score >= 35) label = 'Обычная судьба';
+  else if (score >= 15) label = 'Тихий путь';
+  return { score, label };
+}
+
+/** Известность для рейтинга мира. */
+export function fameOf(p: Person): number {
+  return Math.round(p.stats.reputation + p.stats.influence + p.stats.level * 2 + p.stats.xp / 50);
+}
+
 export interface PersonOpts {
   race: RaceId;
   gender: Gender;
