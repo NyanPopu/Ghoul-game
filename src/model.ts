@@ -190,6 +190,8 @@ export function makePerson(w: World, rng: Rng, opts: PersonOpts): Person {
     memories: [],
     goals: [],
     secrets: [],
+    illnesses: [],
+    visited: [opts.region ?? 'oldtown'],
     rels: [],
     isPlayer: !!opts.isPlayer,
     school: null,

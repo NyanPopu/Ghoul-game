@@ -1,6 +1,6 @@
 // ─── События игрока: выбор с последствиями ──────────────────────────────────
 import { clamp } from './core';
-import { TRAITS } from './data';
+import { TRAITS, illnessById } from './data';
 import { RACES } from './races';
 import { addRel, ageOf, bioLine, personAlive, recordHistory } from './sim';
 import { makePerson } from './model';
@@ -23,7 +23,75 @@ function jailTime(w: W, p: Person, years: number): string[] {
   return [`Ты отсидел(а) ${years} г. Работа потеряна, репутация и настроение упали.`];
 }
 
+/** Лечение худшей болезни (локальная — чтобы не делать цикл с sim). */
+function cureIllnessLocal(p: Person, rng: { chance(p: number): boolean }, bonus: number): string | null {
+  if (!p.illnesses.length) return null;
+  const worst = [...p.illnesses].sort((a, b) => b.sev - a.sev)[0];
+  const def = illnessById(worst.id);
+  if (rng.chance(Math.min(0.95, (def?.cure ?? 0.5) + bonus))) {
+    p.illnesses = p.illnesses.filter((x) => !(x.id === worst.id && x.sev === worst.sev));
+    p.stats.health = clamp(p.stats.health + 4, 1, 100);
+    return def?.name ?? worst.id;
+  }
+  worst.sev = Math.max(4, worst.sev - 3);
+  return null;
+}
+
 export const PLAYER_EVENTS: Ev[] = [
+  // ── болезнь ──
+  {
+    id: 'sick_event', title: 'Нездоровье', minAge: 5,
+    when: (w, p) => p.illnesses.length > 0 && ((w.flags[`sick_${p.id}`] as number) ?? -1) === w.year,
+    text: (w, p) => {
+      const worst = [...p.illnesses].sort((a, b) => b.sev - a.sev)[0];
+      const name = illnessById(worst.id)?.name ?? worst.id;
+      return `Тебя настигла болезнь: ${name} (тяжесть ${worst.sev}). Лечить или терпеть?`;
+    },
+    options: [
+      { label: 'Лечиться в лечебнице', apply: (w, rng, p) => {
+          const worst = [...p.illnesses].sort((a, b) => b.sev - a.sev)[0];
+          const def = illnessById(worst.id);
+          const price = def?.price ?? 1000;
+          if (p.money < price) {
+            p.needs.mood = clamp(p.needs.mood - 6);
+            bioLine(w, p, 'Не смог(ла) оплатить лечение.');
+            return [`Лечение стоит ${price} ₽ — у тебя нет денег. Пришлось терпеть.`];
+          }
+          p.money -= price;
+          const cured = cureIllnessLocal(p, rng, 0.25);
+          if (cured) {
+            bioLine(w, p, `Вылечился(лась): ${cured}.`);
+            return [`Лечение удалось: ${cured} побеждена. −${price} ₽.`];
+          }
+          p.needs.mood = clamp(p.needs.mood - 4);
+          return [`Дорого, но без толка: болезнь ушла на неделю, потом вернулась. −${price} ₽.`];
+        } },
+      { label: 'Терпеть', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood - 8);
+          if (rng.chance(0.25)) {
+            const mild = p.illnesses.find((x) => x.sev < 20);
+            if (mild) {
+              p.illnesses = p.illnesses.filter((x) => x !== mild);
+              bioLine(w, p, 'Переболел(а) самостоятельно.');
+              return ['Организм справился сам.'];
+            }
+          }
+          p.stats.health = clamp(p.stats.health - 3, 1, 100);
+          bioLine(w, p, 'Терпел(а) болезнь.');
+          return ['Ты терпел(а). Здоровье уходит, настроение падает.'];
+        } },
+      { label: 'Магическое исцеление', needs: { stat: 'magic', min: 40 }, apply: (w, rng, p) => {
+          p.stats.magic = clamp(p.stats.magic - 5, 0, 100);
+          const def = illnessById(([...p.illnesses].sort((a, b) => b.sev - a.sev)[0] ?? { id: '' }).id);
+          const cured = cureIllnessLocal(p, rng, def?.magical ? 0.3 : 0.15);
+          if (cured) {
+            bioLine(w, p, `Исцелил(а) магией: ${cured}.`);
+            return [`Магия вытянула болезнь: ${cured}. −5 магии.`];
+          }
+          return ['Заклинание сорвалось — болезнь сильнее, чем казалась.'];
+        } },
+    ],
+  },
   // ── правосудие ──
   {
     id: 'jail_event', title: 'Правосудие', minAge: 16,

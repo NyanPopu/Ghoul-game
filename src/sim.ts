@@ -1,6 +1,6 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, type Rng } from './core';
-import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID } from './data';
+import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   ageOf, ensureRel, lifespanOf, personAlive,
@@ -431,6 +431,92 @@ export interface YearResult {
   lines: string[];
 }
 
+// ─── Желания: исполнение или фрустрация ────────────────────────────────────
+export function desireMet(w: W, p: Person, desire: string): boolean {
+  const age = ageOf(w, p);
+  switch (desire) {
+    case 'признание рода': return p.stats.reputation >= 70;
+    case 'богатство': return p.money >= 100000;
+    case 'знание': return p.stats.intelligence >= 85;
+    case 'спокойствие': return p.needs.mood >= 75 && p.stats.suspicion <= 25;
+    case 'власть': return p.factionRank >= 3 || p.stats.influence >= 75;
+    case 'любовь': return p.spouseIds.length > 0;
+    case 'бессмертие': return p.rank >= 4 || age >= 120;
+    case 'месть': return p.rels.some((r) => r.grudge >= 70 && (w.people.get(r.with)?.died ?? null) != null);
+    case 'семья': return p.children.length >= 2;
+    case 'приключения': return p.visited.length >= 3;
+    case 'искупление': return p.stats.cruelty <= 20 && p.stats.reputation >= 50;
+    case 'свобода': return p.factionId == null && p.stats.suspicion <= 20;
+    default: return false;
+  }
+}
+
+function tickAspirations(w: W, rng: Rng, p: Person): void {
+  if (ageOf(w, p) < 12 || p.desires.length === 0 || !rng.chance(0.12)) return;
+  const desire = rng.pick(p.desires);
+  if (desireMet(w, p, desire)) {
+    p.needs.mood = clamp(p.needs.mood + 10);
+    p.stats.xp += 20;
+    if (p.isPlayer) logLine(w, `Желание исполнено: ${desire}!`);
+    bioLine(w, p, `Исполнилось желание: ${desire}.`);
+  } else {
+    p.needs.mood = clamp(p.needs.mood - 3);
+    if (p.isPlayer && rng.chance(0.4)) logLine(w, `Мечта пока не сбылась: ${desire}.`);
+  }
+}
+
+// ─── Болезни ────────────────────────────────────────────────────────────────
+export function cureIllness(p: Person, rng: Rng, bonus = 0): { cured: string | null; failed: boolean } {
+  if (!p.illnesses.length) return { cured: null, failed: false };
+  const worst = [...p.illnesses].sort((a, b) => b.sev - a.sev)[0];
+  const def = illnessById(worst.id);
+  const chance = Math.min(0.95, (def?.cure ?? 0.5) + bonus);
+  if (rng.chance(chance)) {
+    p.illnesses = p.illnesses.filter((x) => !(x.id === worst.id && x.sev === worst.sev));
+    p.stats.health = clamp(p.stats.health + 4, 1, 100);
+    return { cured: def?.name ?? worst.id, failed: false };
+  }
+  worst.sev = Math.max(4, worst.sev - 3);
+  return { cured: null, failed: true };
+}
+
+function tickIllnesses(w: W, rng: Rng, p: Person): void {
+  const age = ageOf(w, p);
+  if (age < 5) return;
+  const region = w.regions.find((r) => r.id === p.location);
+  // заражение
+  if (p.illnesses.length < 3 && rng.chance(0.05 + (age > 55 ? 0.02 : 0) + (region?.danger ?? 30) / 1500 + (p.stats.health < 40 ? 0.03 : 0))) {
+    const pool = ILLNESSES.filter((d) => (d.minAge ?? 0) <= age);
+    if (pool.length) {
+      const total = pool.reduce((s, d) => s + d.freq, 0);
+      let roll = rng.range(1, total);
+      let picked = pool[pool.length - 1];
+      for (const d of pool) { roll -= d.freq; if (roll <= 0) { picked = d; break; } }
+      p.illnesses.push({ id: picked.id, sev: picked.sev });
+      bioLine(w, p, `Заболел(а): ${picked.name}.`);
+      if (p.isPlayer) {
+        logLine(w, `Ты заболел: ${picked.name} (тяжесть ${picked.sev}).`);
+        w.flags[`sick_${p.id}`] = w.year;
+      }
+    }
+  }
+  // течение болезни
+  for (const ill of p.illnesses) {
+    const def = illnessById(ill.id);
+    p.stats.health = clamp(p.stats.health - (def?.drain ?? 2) * (ill.sev / (def?.sev ?? 20)), 1, 100);
+    p.needs.mood = clamp(p.needs.mood - ill.sev * 0.04);
+    if (def?.magical && p.race !== 'human') p.stats.suspicion = clamp(p.stats.suspicion + 0.3);
+  }
+  // лёгкие болезни проходят сами
+  if (p.illnesses.length && rng.chance(0.12)) {
+    const mild = p.illnesses.find((x) => x.sev < 20);
+    if (mild) {
+      p.illnesses = p.illnesses.filter((x) => x !== mild);
+      bioLine(w, p, `Оправился(ась) от болезни ${illnessById(mild.id)?.name ?? ''}.`);
+    }
+  }
+}
+
 /** Последствие для NPC: арест, потеря работы, чистка подозрения. */
 export function arrestNpc(w: W, p: Person): void {
   p.job = null;
@@ -542,7 +628,8 @@ export function yearTick(w: W): YearResult {
       continue;
     }
     if (p.stats.health <= 5 && rng.chance(0.5)) {
-      killPerson(w, rng, p, 'Болезнь и слабость');
+      const worstIll = p.illnesses.length ? [...p.illnesses].sort((a, b) => b.sev - a.sev)[0] : null;
+      killPerson(w, rng, p, worstIll ? `Болезнь: ${illnessById(worstIll.id)?.name ?? worstIll.id}` : 'Болезнь и слабость');
       continue;
     }
     if (p.race === 'hybrid' && (p.gauges.stabilityG ?? 45) < 10 && rng.chance(0.2)) {
@@ -596,6 +683,10 @@ export function yearTick(w: W): YearResult {
 
     // артефакты под влиянием владельца
     applyArtifacts(w, p);
+
+    // болезни и мечты
+    tickIllnesses(w, rng, p);
+    tickAspirations(w, rng, p);
 
     // расходы на жизнь (взрослые)
     if (age >= 18) {
@@ -946,6 +1037,37 @@ function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
         ],
       };
     }
+  }
+
+  // страх: встреча со своим страхом
+  if (age >= 10 && ((w.flags[`fear_${p.id}`] as number) ?? -1) < w.year && p.fears.length && rng.chance(0.1)) {
+    w.flags[`fear_${p.id}`] = w.year;
+    const fear = p.fears[0];
+    const brave = p.traits.includes('brave');
+    return {
+      id: 'fear_event', title: 'Страх',
+      text: () => `Он вернулся: страх «${fear}». Ночью ты просыпаешься в поту и не можешь уснуть.`,
+      options: [
+        { label: 'Встретиться лицом к лицу', needs: { stat: 'selfControl', min: 45 }, apply: (w2, rng2, pl) => {
+            if (rng2.chance(0.55 + (brave ? 0.15 : 0) + pl.stats.selfControl / 500)) {
+              pl.stats.selfControl = clamp(pl.stats.selfControl + 5);
+              pl.stats.stability = clamp(pl.stats.stability + 5);
+              pl.needs.mood = clamp(pl.needs.mood + 8);
+              pl.stats.xp += 30;
+              bioLine(w2, pl, `Переступил(а) через страх «${fear}».`);
+              return [`Ты встретился(лась) со страхом «${fear}» лицом к лицу — и победил(а).`];
+            }
+            pl.needs.mood = clamp(pl.needs.mood - 12);
+            pl.stats.health = clamp(pl.stats.health - 5, 1, 100);
+            return [`Страх оказался сильнее: бессонные ночи, настроение вниз.`];
+          } },
+        { label: 'Избежать', apply: (w2, rng2, pl) => {
+            pl.needs.mood = clamp(pl.needs.mood - 5);
+            pl.stats.stability = clamp(pl.stats.stability - 3);
+            return [`Ты ушёл(ла) от встречи. Страх «${fear}» ждёт в темноте.`];
+          } },
+      ],
+    };
   }
 
   // расовые сюжетные цепочки

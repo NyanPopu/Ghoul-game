@@ -139,6 +139,8 @@ export interface Person {
   memories: string[];
   goals: string[];
   secrets: string[];
+  illnesses: { id: string; sev: number }[];
+  visited: string[];
   rels: Relation[];
   isPlayer: boolean;
   school: string | null;

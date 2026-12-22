@@ -746,6 +746,98 @@ console.log('SIM: событие правосудия (штраф, срок, п�
   ok(gate, 'побег доступен при ловкости 90');
 }
 
+console.log('SIM: болезни — заражение, лечение, смерть от болезни');
+{
+  const { cureIllness } = await import('../src/sim');
+  const { ILLNESSES } = await import('../src/data');
+  const w = makeWorld(281);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, region: 'blackforest' });
+  // лечение напрямую
+  p.illnesses.push({ id: 'flu', sev: 8 });
+  const res = cureIllness(p, rng, 0.95);
+  ok(res.cured === 'Грипп', `вылечен напрямую: ${res.cured}`);
+  ok(p.illnesses.length === 0, 'список болезней пуст');
+  // заражение за 150 лет в опасном регионе
+  const w2 = makeWorld(283);
+  const rng2 = worldRng(w2);
+  const h = makePerson(w2, rng2, { race: 'vampire', gender: 'f', region: 'blackforest' });
+  h.stats.health = 100;
+  let gotIll = false;
+  for (let i = 0; i < 150 && !gotIll; i++) { yearTick(w2); gotIll = h.illnesses.length > 0; }
+  ok(gotIll, `заразился(ась) за 150 лет: ${h.illnesses.map((x) => x.id).join(',')}`);
+  ok(ILLNESSES.length >= 10, `каталог болезней: ${ILLNESSES.length}`);
+  // болезнь бьёт по здоровью
+  const hp0 = h.stats.health;
+  if (h.illnesses.length) {
+    yearTick(w2);
+    ok(h.stats.health <= hp0, `здоровье падает: ${hp0} → ${Math.round(h.stats.health)}`);
+  }
+}
+
+console.log('SIM: желания исполняются и фрустрируют');
+{
+  const { desireMet } = await import('../src/sim');
+  const w = makeWorld(287);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  p.money = 150000;
+  ok(desireMet(w, p, 'богатство'), 'богатство исполнено');
+  p.money = 100;
+  ok(!desireMet(w, p, 'богатство'), 'богатство не исполнено');
+  p.stats.intelligence = 90;
+  ok(desireMet(w, p, 'знание'), 'знание исполнено');
+  p.spouseIds.push(999999);
+  ok(desireMet(w, p, 'любовь'), 'любовь исполнено');
+  p.visited = ['northwood', 'oldtown', 'evermore'];
+  ok(desireMet(w, p, 'приключения'), 'приключения исполнены');
+  p.factionId = null; p.stats.suspicion = 5;
+  ok(desireMet(w, p, 'свобода'), 'свобода исполнена');
+}
+
+console.log('SIM: событие болезни с выбором лечения');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const ev = EV.find((e) => e.id === 'sick_event')!;
+  const w = makeWorld(289);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  p.illnesses.push({ id: 'fever', sev: 16 });
+  p.money = 5000;
+  ok(!!ev.when && !ev.when(w, p), 'нет флага болезни — нет события');
+  w.flags[`sick_${p.id}`] = w.year;
+  ok(!!ev.when && ev.when(w, p), 'флаг текущего года — событие активно');
+  const m0 = p.money;
+  ev.options[0].apply(w, rng, p);
+  ok(p.money < m0, `лечение стоило ${m0 - p.money} ₽`);
+  // магическое исцеление требует магии
+  ok(!!ev.options[2].needs && p.stats.magic < (ev.options[2].needs.min ?? 0), 'магия 40+ требуется');
+}
+
+console.log('SIM: страх приходит событием');
+{
+  const w = makeWorld(293);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'vampire', gender: 'f', isPlayer: true, born: 1190 });
+  w.playerId = p.id;
+  p.fears = ['глубина'];
+  let got = false;
+  for (let i = 0; i < 80 && !got; i++) {
+    const res = yearTick(w);
+    if (res.playerEvent && res.playerEvent.id === 'fear_event') {
+      got = true;
+      const opt = res.playerEvent.options[0];
+      ok(!!opt.needs, 'встреча требует самоконтроль');
+      const lines = opt.apply(w, rng, p);
+      ok(lines.length > 0, 'исход встречи со страхом описан');
+      const avoid = res.playerEvent.options[1];
+      const l2 = avoid.apply(w, rng, p);
+      ok(l2.length > 0, 'исход избегания описан');
+    }
+  }
+  ok(got, 'событие страха наступило за 80 лет');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

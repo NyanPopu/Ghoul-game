@@ -1,10 +1,10 @@
 // ─── Интерфейс в стиле BitLife-скриншотов: синяя шапка, серые секции, карточки
 import { clamp, fmtMoney, type Rng } from './core';
-import { ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText } from './data';
+import { ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES } from './data';
 import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
-  addRel, ageOf, ensureRel, getRel, marry, personAlive, recordHistory, resolveEvent,
+  addRel, ageOf, cureIllness, ensureRel, getRel, marry, personAlive, recordHistory, resolveEvent,
   yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
@@ -1415,7 +1415,7 @@ export class Game {
     const canMove = p.location !== regionId && p.money >= 500;
     root.innerHTML = `
       <div class="modalcard">
-        <div class="phead"><div class="picon">📍</div><div><b>${esc(r.name)}</b><span>${p.location === regionId ? 'ты здесь' : 'регион'}</span></div></div>
+        <div class="phead"><div class="picon">📍</div><div><b>${esc(r.name)}</b><span>${p.location === regionId ? 'ты здесь' : p.visited.includes(regionId) ? 'посещён' : 'регион'}</span></div></div>
         <p>${esc(r.desc)}</p>
         <div class="kv"><span>Население</span><b>${r.population}</b></div>
         <div class="kv"><span>Опасность</span><b>${r.danger}/100</b></div>
@@ -1475,6 +1475,7 @@ export class Game {
     root.querySelector('[data-move]')?.addEventListener('click', () => {
       p.money -= 500;
       p.location = regionId;
+      if (!p.visited.includes(regionId)) p.visited.push(regionId);
       p.bio.push({ year: w.year, text: `Переезд в ${r.name}.` });
       this.toast(`Теперь ты в ${r.name}`);
       this.closeModal();
@@ -1540,6 +1541,10 @@ export class Game {
         ${bar('Семья', p.rep.family, '#22a55b')}
         ${bar('Криминал', p.rep.criminal, '#d93025')}
         ${bar('Академия', p.rep.academic, '#1fa3a3')}
+        ${p.illnesses.length ? `<div class="boxtitle" style="margin-top:10px">Здоровье · болезни</div>` + p.illnesses.map((x) => {
+          const def = ILLNESSES.find((d) => d.id === x.id);
+          return `<div class="kv"><span>🦠 ${esc(def?.name ?? x.id)}</span><b>тяжесть ${x.sev}${def?.magical ? ' · магическая' : ''}</b></div>`;
+        }).join('') : ''}
         <div class="boxtitle" style="margin-top:10px">Психология</div>
         <div class="kv"><span>Страхи</span><b>${p.fears.map(esc).join(', ') || '—'}</b></div>
         <div class="kv"><span>Желания</span><b>${p.desires.map(esc).join(', ') || '—'}</b></div>
@@ -1931,19 +1936,31 @@ export class Game {
         }
         break;
       }
-      case 'heal':
+      case 'heal': {
         if (p.money < 1000) { this.toast('Нужно 1000 ₽'); return; }
         p.money -= 1000;
-        p.stats.health = clamp(p.stats.health + 30);
-        msg = 'Лечебница: здоровье восстановлено.';
+        if (p.illnesses.length) {
+          const worst = [...p.illnesses].sort((a, b) => b.sev - a.sev)[0];
+          const res = cureIllness(p, this.rng, 0.3);
+          msg = res.cured
+            ? `Лечебница вылечила: ${res.cured}! −1000 ₽.`
+            : 'Процедуры помогли частично: болезнь ослабла, но не ушла. −1000 ₽.';
+          void worst;
+        } else {
+          p.stats.health = clamp(p.stats.health + 30);
+          msg = 'Лечебница: здоровье восстановлено.';
+        }
         break;
+      }
       case 'travel': {
         const hasVehicle = p.properties.some((id) => PROPERTY_BY_ID.get(id)?.kind === 'vehicle');
         const cost = hasVehicle ? 100 : 500;
         if (p.money < cost) { this.toast(`Нужно ${cost} ₽`); return; }
         p.money -= cost;
-        p.location = this.rng.pick(w.regions).id;
-        const rname = w.regions.find((r) => r.id === p.location)?.name ?? p.location;
+        const dest = this.rng.pick(w.regions);
+        p.location = dest.id;
+        if (!p.visited.includes(dest.id)) p.visited.push(dest.id);
+        const rname = dest.name;
         msg = `Путешествие${hasVehicle ? ' на своём транспорте' : ''}: ты теперь в ${rname}.`;
         p.needs.mood = clamp(p.needs.mood + (hasVehicle ? 9 : 6));
         break;

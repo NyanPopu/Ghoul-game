@@ -281,3 +281,33 @@ export function propertyEffectText(def: PropertyDef): string {
   }
   return def.desc ?? '';
 }
+
+// ─── Болезни ────────────────────────────────────────────────────────────────
+export interface IllnessDef {
+  id: string;
+  name: string;
+  sev: number;      // базовая тяжесть
+  drain: number;    // урона здоровью в год
+  cure: number;     // базовый шанс лечения
+  price: number;    // цена лечения в лечебнице
+  freq: number;     // вес при заражении
+  magical?: boolean;
+  minAge?: number;
+}
+
+export const ILLNESSES: IllnessDef[] = [
+  { id: 'flu', name: 'Грипп', sev: 8, drain: 1, cure: 0.8, price: 500, freq: 30 },
+  { id: 'fever', name: 'Лихорадка', sev: 16, drain: 2.2, cure: 0.65, price: 1400, freq: 16 },
+  { id: 'infection', name: 'Раневая инфекция', sev: 14, drain: 2, cure: 0.7, price: 1200, freq: 13 },
+  { id: 'anemia', name: 'Анемия', sev: 11, drain: 1.4, cure: 0.72, price: 900, freq: 12 },
+  { id: 'consumption', name: 'Чахотка', sev: 22, drain: 3, cure: 0.5, price: 2600, freq: 8 },
+  { id: 'plague', name: 'Чума', sev: 36, drain: 5, cure: 0.4, price: 5000, freq: 3 },
+  { id: 'curse_fever', name: 'Проклятая лихорадка', sev: 26, drain: 3.4, cure: 0.45, price: 3500, freq: 6, magical: true },
+  { id: 'rot', name: 'Гниль', sev: 30, drain: 4, cure: 0.45, price: 3000, freq: 5, magical: true },
+  { id: 'madness', name: 'Безумие', sev: 22, drain: 2, cure: 0.5, price: 3000, freq: 5, magical: true },
+  { id: 'oldage', name: 'Старческая слабость', sev: 18, drain: 1.8, cure: 0.3, price: 2000, freq: 9, minAge: 60 },
+];
+
+export function illnessById(id: string): IllnessDef | undefined {
+  return ILLNESSES.find((x) => x.id === id);
+}
