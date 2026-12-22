@@ -2077,9 +2077,10 @@ export class Game {
     const p = this.player()!;
     if (!p || p.died != null) return;
     this.beep('year');
+    const money0 = p.money;
+    const hp0 = p.stats.health;
     const res = yearTick(w);
     autosave(w);
-    void res;
 
     const np = this.player();
     if (!np || np.died != null || w.playerDead) {
@@ -2100,11 +2101,41 @@ export class Game {
     }
 
     const ev = res.playerEvent ?? this.pickEvent();
-    if (ev) {
-      this.showEvent(ev);
+    const finish = (): void => {
+      if (ev) this.showEvent(ev);
+      else this.renderGame();
+    };
+    // обзор года: мировые события больше не теряются
+    if (res.lines.length) {
+      this.showYearReview(res.lines, money0, hp0, np, finish);
       return;
     }
-    this.renderGame();
+    finish();
+  }
+
+  /** Модалка «Итоги года»: что случилось в мире и с тобой. */
+  private showYearReview(lines: string[], money0: number, hp0: number, p: Person, next: () => void): void {
+    const w = this.w!;
+    const root = this.modal();
+    const dMoney = p.money - money0;
+    const dHp = p.stats.health - hp0;
+    const seasons = ['Зима', 'Весна', 'Лето', 'Осень'];
+    root.innerHTML = `
+      <div class="modalcard event">
+        <div class="phead"><div class="picon">📅</div>
+          <div><b>Итоги ${w.year} года</b><span>${seasons[w.year % 4]} · ${esc(p.name)} ${esc(p.surname)}</span></div></div>
+        <div class="kv"><span>Деньги</span><b>${dMoney >= 0 ? '+' : ''}${fmtMoney(dMoney)}</b></div>
+        <div class="kv"><span>Здоровье</span><b>${dHp >= 0 ? '+' : ''}${Math.round(dHp)}</b></div>
+        <div class="boxtitle">В мире</div>
+        <div class="log">${lines.map((l) => `<div class="logline">${esc(l)}</div>`).join('')}</div>
+        <div class="modal-opts">
+          <button class="btn primary" data-review-next>Продолжить</button>
+        </div>
+      </div>`;
+    root.querySelector('[data-review-next]')?.addEventListener('click', () => {
+      this.closeModal();
+      next();
+    });
   }
 
   private pickEvent(): GameEvent | null {

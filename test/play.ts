@@ -58,7 +58,9 @@ const click = (sel: string): boolean => {
 
 // обработать модалку события, если открылась
 const settleEvent = (): void => {
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
+    const rev = app.querySelector('#modal.show [data-review-next]') as HTMLElement | null;
+    if (rev) { rev.click(); continue; }
     const opt = (app.querySelector('#modal.show [data-opt]:not([disabled])') ?? app.querySelector('#modal.show [data-opt]')) as HTMLElement | null;
     if (opt) {
       opt.click();

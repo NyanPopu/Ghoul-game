@@ -389,6 +389,18 @@ export function spawnChild(w: World, rng: Rng, a: Person, b: Person | null, opts
     w.raceMatrix[key] = Math.min(100, (w.raceMatrix[key] ?? 0) + 3);
   }
 
+  // наследство: черты характера и страхи родителей (с шансом)
+  if (rng.chance(0.45)) {
+    const pool = [...a.traits, ...(b?.traits ?? [])];
+    const t = pool.length ? rng.pick(pool) : null;
+    if (t && !child.traits.includes(t)) child.traits.push(t);
+  }
+  if (rng.chance(0.35)) {
+    const fearPool = [...a.fears, ...(b?.fears ?? [])];
+    const f = fearPool.length ? rng.pick(fearPool) : null;
+    if (f && !child.fears.includes(f)) child.fears.push(f);
+  }
+
   addRel(child, a, w.year, { affection: 40, trust: 35, loyalty: 30 });
   child.rels[0].knowledge = 'personal';
   if (b) {

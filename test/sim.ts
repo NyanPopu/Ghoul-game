@@ -464,6 +464,8 @@ console.log('SIM: спор о наследстве при нескольких �
     marry(w, rng, a, b);
     const c1 = spawnChild(w, rng, a, b);
     const c2 = spawnChild(w, rng, a, b);
+    const own1 = c1.money;
+    const own2 = c2.money;
     a.money = 10000;
     w.wills[String(a.id)] = c1.id;
     w.year = 1300;
@@ -472,7 +474,9 @@ console.log('SIM: спор о наследстве при нескольких �
     if (contested) {
       const rival = c2.rels.find((r) => r.with === c1.id);
       ok(!!rival && rival.grudge >= 20, 'обида между наследниками');
-      ok(c1.money <= 5600, `доля наследника урезана судом: ${c1.money}`);
+      const got1 = c1.money - own1;
+      const got2 = c2.money - own2;
+      ok(got1 === 5000 && got2 === 5000, `суд поделил поровну: ${got1} и ${got2}`);
     }
   }
   ok(contested, 'спор хотя бы раз случился за 8 прогонов');
@@ -1018,6 +1022,46 @@ console.log('SIM: сезонные праздники с выбором');
   ev2.options[2].apply(w, rng, p); // гулять
   ok(p.needs.energy < 100, 'гулянье тратит энергию');
   void before;
+}
+
+console.log('SIM: дети наследуют черты и страхи родителей');
+{
+  const w = makeWorld(353);
+  const rng = worldRng(w);
+  const a = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  const b = makePerson(w, rng, { race: 'human', gender: 'm' });
+  a.traits = ['brave', 'kind'];
+  b.traits = ['cruel', 'greedy'];
+  a.fears = ['огонь'];
+  b.fears = ['война'];
+  let traitInherited = 0;
+  let fearInherited = 0;
+  for (let i = 0; i < 20; i++) {
+    const c = spawnChild(w, rng, a, b);
+    if (c.traits.some((t) => a.traits.includes(t) || b.traits.includes(t))) traitInherited++;
+    if (c.fears.some((f) => a.fears.includes(f) || b.fears.includes(f))) fearInherited++;
+  }
+  ok(traitInherited > 0, `черты унаследованы в ${20} детях: ${traitInherited}`);
+  ok(fearInherited > 0, `страхи унаследованы: ${fearInherited}`);
+}
+
+console.log('SIM: помилование в тюрьме');
+{
+  const { pickPlayerEvent } = await import('../src/sim');
+  const w = makeWorld(359);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  w.playerId = p.id;
+  p.jailedUntil = w.year + 3;
+  p.stats.influence = 70;
+  const ev = pickPlayerEvent(w, rng, p);
+  ok(ev?.id === 'jail_year', `тюремное событие: ${ev?.id}`);
+  const amnesty = ev!.options.find((o) => o.label.includes('помилование'))!;
+  ok(!!amnesty && !!amnesty.needs, 'вариант помилования с требованием');
+  ok(p.stats.influence >= (amnesty.needs?.min ?? 0), 'влияние 70 проходит требование');
+  const y0 = p.needs.mood;
+  amnesty.apply(w, rng, p);
+  ok(p.jailedUntil == null || p.needs.mood <= y0, `помилован или отклонено: ${p.jailedUntil}`);
 }
 
 if (failed) {

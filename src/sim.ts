@@ -1077,6 +1077,18 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
             bioLine(w2, pl, 'Побег провалился — срок вырос.');
             return ['Побег провалился: +1 год срока и побои.'];
           } },
+        { label: 'Просить помилование', needs: { stat: 'influence', min: 50 }, apply: (w2, rng2, pl) => {
+            if (rng2.chance(0.5 + pl.stats.influence / 400)) {
+              pl.jailedUntil = null;
+              pl.stats.suspicion = clamp(pl.stats.suspicion - 15);
+              pl.needs.mood = clamp(pl.needs.mood + 15);
+              bioLine(w2, pl, 'Помилован(а) благодаря влиянию.');
+              recordHistory(w2, 'Правосудие', `Помилование: ${pl.name} ${pl.surname}`, 'Влияние открыло двери.', [pl.id]);
+              return ['Помилование одобрено — ты на свободе!'];
+            }
+            pl.needs.mood = clamp(pl.needs.mood - 5);
+            return ['Прошение отклонено. Срок продолжается.'];
+          } },
         { label: 'Тянуть срок', apply: (w2, rng2, pl) => {
             pl.needs.mood = clamp(pl.needs.mood - 3);
             return [`Осталось отсидеть ${remain} г. Время идёт медленно.`];
