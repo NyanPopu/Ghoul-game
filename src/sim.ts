@@ -1145,6 +1145,81 @@ export function travelArrival(w: W, rng: Rng, p: Person, dest: { name: string; d
   return lines;
 }
 
+// ─── Политика фракции: лидер принимает решения ──────────────────────────────
+
+/** Объявить войну случайному врагу. Возвращает имя врага или null (нет цели/кулдаун). */
+export function factionDeclareWar(w: W, rng: Rng, f: Faction, byId: number): string | null {
+  if (f.atWarWith.length) return null;
+  const cd = (w.flags[`war_${f.id}`] as number) ?? 0;
+  if (w.year < cd) return null;
+  const enemies = [...w.factions.values()].filter((x) => x.id !== f.id && !x.atWarWith.includes(f.id));
+  if (!enemies.length) return null;
+  const enemy = rng.pick(enemies);
+  f.atWarWith.push(enemy.id);
+  enemy.atWarWith.push(f.id);
+  f.power = clamp(f.power - 3);
+  w.flags[`war_${f.id}`] = w.year + 3;
+  f.history.push(`${w.year}: война с «${enemy.name}».`);
+  enemy.history.push(`${w.year}: «${f.name}» объявила войну.`);
+  const leader = w.people.get(byId);
+  recordHistory(w, 'Фракции', `Война: ${f.name} ↔ ${enemy.name}`, `${leader ? `${leader.name} ${leader.surname}: ` : ''}объявление войны.`, [byId]);
+  return enemy.name;
+}
+
+/** Заключить мир по всем текущим войнам. Возвращает число завершённых войн. */
+export function factionMakePeace(w: W, f: Faction, byId: number): number {
+  let ended = 0;
+  for (const id of [...f.atWarWith]) {
+    const other = w.factions.get(id);
+    if (other) {
+      other.atWarWith = other.atWarWith.filter((x) => x !== f.id);
+      other.history.push(`${w.year}: мир с «${f.name}».`);
+      ended++;
+    }
+    f.atWarWith = f.atWarWith.filter((x) => x !== id);
+  }
+  if (ended) {
+    f.power = clamp(f.power - 3);
+    f.rep = clamp(f.rep + 5);
+    f.history.push(`${w.year}: заключён мир (${ended} войн).`);
+    const leader = w.people.get(byId);
+    recordHistory(w, 'Фракции', `Мир: ${f.name}`, `${leader ? `${leader.name} ${leader.surname} ` : ''}заключил(а) мир.`, [byId]);
+  }
+  return ended;
+}
+
+/** Дань с членов (кроме лидера): доход лидеру, недовольство фракции. */
+export function factionTax(w: W, f: Faction, byId: number): number {
+  const others = Math.max(0, f.members.length - 1);
+  const take = others * 500;
+  if (!take) return 0;
+  const leader = w.people.get(byId);
+  if (leader) leader.money += take;
+  f.power = clamp(f.power - 2);
+  f.rep = clamp(f.rep - 3);
+  f.history.push(`${w.year}: дань ${take} $ — члены ворчат.`);
+  recordHistory(w, 'Фракции', `Дань: ${f.name}`, `${take} $ в казну.`, [byId]);
+  return take;
+}
+
+/** Вербовка: нанять до 3 новых членов. Возвращает число завербованных. */
+export function factionRecruit(w: W, rng: Rng, f: Faction, byId: number): number {
+  const pool = [...w.people.values()].filter((o) =>
+    o.died == null && o.id !== byId && !f.members.includes(o.id) && ageOf(w, o) >= 16);
+  const take = Math.min(3, pool.length);
+  for (let i = 0; i < take; i++) {
+    const o = rng.pick(pool);
+    f.members.push(o.id);
+    pool.splice(pool.indexOf(o), 1);
+    o.factionId = f.id;
+  }
+  if (take) {
+    f.power = clamp(f.power + take * 3);
+    f.history.push(`${w.year}: вербовано ${take} чел.`);
+  }
+  return take;
+}
+
 // ─── События игрока ─────────────────────────────────────────────────────────
 import { PLAYER_EVENTS } from './events';
 

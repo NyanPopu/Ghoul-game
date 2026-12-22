@@ -3,10 +3,10 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit } from '../src/sim';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
-import type { Person, World } from '../src/types';
+import type { Faction, Person, World } from '../src/types';
 
 let failed = 0;
 function ok(cond: boolean, msg: string): void {
@@ -1508,6 +1508,52 @@ console.log('SIM: приключения дороги — опасность и 
   }
   ok(worse === 0, `с транспортом хуже не бывает: ${worse}/30`);
   ok(totalLoss > 0, 'урон по здоровью случается');
+}
+
+console.log('SIM: политика фракции — война, мир, дань, вербовка');
+{
+  const w = makeWorld(443);
+  const rng = worldRng(w);
+  const leader = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  w.playerId = leader.id;
+  // население для вербовки (мир стартует пустым — растёт из семьи игрока)
+  for (let i = 0; i < 6; i++) {
+    const npc = makePerson(w, rng, { race: 'human', born: w.year - rng.range(18, 50) });
+    w.people.set(npc.id, npc);
+  }
+  const mkF = (id: number, name: string, members: number[]): Faction => ({
+    id, key: `k${id}`, name, type: 'орден', ideology: '—', leaderId: members[0] ?? null,
+    members, power: 40, rep: 30, founded: 1200, history: [], ranks: ['а'], atWarWith: [],
+  });
+  const f1 = mkF(1, 'Орден Восхода', [leader.id]);
+  const f2 = mkF(2, 'Совет Теней', []);
+  const f3 = mkF(3, 'Братство Стали', []);
+  w.factions.set(1, f1); w.factions.set(2, f2); w.factions.set(3, f3);
+
+  // вербовка
+  const n = factionRecruit(w, rng, f1, leader.id);
+  ok(n > 0 && f1.members.length === 1 + n, `вербовано ${n}, членов ${f1.members.length}`);
+  ok(f1.power > 40, `мощь выросла: ${f1.power}`);
+
+  // дань: с членов кроме лидера
+  const m0 = leader.money;
+  const take = factionTax(w, f1, leader.id);
+  ok(take === n * 500 && leader.money - m0 === take, `дань = ${n}×500 = $${take}`);
+
+  // война
+  const enemy = factionDeclareWar(w, rng, f1, leader.id);
+  ok(!!enemy && f1.atWarWith.length === 1, `война объявлена: ${enemy}`);
+  ok(f1.atWarWith.every((id) => w.factions.get(id)?.atWarWith.includes(1)), 'враг тоже в войне');
+  ok(factionDeclareWar(w, rng, f1, leader.id) === null, 'вторая война одновременно запрещена');
+
+  // мир
+  const ended = factionMakePeace(w, f1, leader.id);
+  ok(ended === 1 && f1.atWarWith.length === 0 && f2.atWarWith.length + f3.atWarWith.length === 0, `мир заключён: ${ended}`);
+
+  // кулдаун 3 года
+  ok(factionDeclareWar(w, rng, f1, leader.id) === null, 'сразу после мира новой войны нет (кулдаун)');
+  w.year += 3;
+  ok(!!factionDeclareWar(w, rng, f1, leader.id), 'через 3 года войну можно объявить снова');
 }
 
 if (failed) {

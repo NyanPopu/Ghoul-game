@@ -5,6 +5,7 @@ import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
+  factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
   travelArrival, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
@@ -796,6 +797,14 @@ export class Game {
           <button class="mbtn small" data-fact="mission">Задание</button>
           <button class="mbtn small danger" data-fact="leave">Покинуть</button>
         </div>
+        ${myF.leaderId === p.id ? `
+        <div class="sectionbar sub">Политика лидера</div>
+        <div class="row-actions">
+          <button class="mbtn small" data-fact="war">⚔️ Война</button>
+          <button class="mbtn small" data-fact="peace">🕊️ Мир</button>
+          <button class="mbtn small" data-fact="tax">💰 Дань</button>
+          <button class="mbtn small" data-fact="recruit">🤝 Вербовка</button>
+        </div>` : ''}
       </div>` : ''}
       <div class="sectionbar sub">Фракции мира</div>
       ${factions.map((f) => `
@@ -1122,6 +1131,42 @@ export class Game {
       e.stopPropagation();
       const act = (el as HTMLElement).dataset.fact!;
       if (act === 'mission') { this.tab = 'activities'; this.doActivity('mission'); }
+      if (act === 'war' || act === 'peace' || act === 'tax' || act === 'recruit') {
+        const f = p.factionId != null ? w.factions.get(p.factionId) : null;
+        if (!f || f.leaderId !== p.id) { this.toast('Решения принимает лидер'); return; }
+        if (act === 'war') {
+          const cd = (w.flags[`war_${f.id}`] as number) ?? 0;
+          if (f.atWarWith.length) { this.toast('Сначала закончи текущие войны'); return; }
+          if (w.year < cd) { this.toast(`Объявление войны — раз в 3 года (ещё ${cd - w.year} г.)`); return; }
+          const enemy = factionDeclareWar(w, this.rng, f, p.id);
+          if (!enemy) { this.toast('Нет кого объявить врагом'); return; }
+          this.toast(`⚔️ Война объявлена: «${enemy}»!`);
+          this.beep('event');
+          this.renderGame();
+          return;
+        }
+        if (act === 'peace') {
+          const ended = factionMakePeace(w, f, p.id);
+          this.toast(ended ? `🕊️ Мир заключён: ${ended} войн окончено.` : 'Войн сейчас нет.');
+          if (ended) this.beep('event');
+          this.renderGame();
+          return;
+        }
+        if (act === 'tax') {
+          const take = factionTax(w, f, p.id);
+          this.toast(take ? `💰 Дань собрана: +$${take} (члены недовольны).` : 'Некого облагать — ты один в фракции.');
+          this.renderGame();
+          return;
+        }
+        if (act === 'recruit') {
+          if (p.money < 1000) { this.toast('Нужно $1000 на вербовку'); return; }
+          p.money -= 1000;
+          const n = factionRecruit(w, this.rng, f, p.id);
+          this.toast(n ? `🤝 Вербовано ${n} чел. (−$1000), мощь +${n * 3}.` : 'Некого вербовать.');
+          this.renderGame();
+          return;
+        }
+      }
       if (act === 'leave') {
         if (p.factionId != null) {
           const f = w.factions.get(p.factionId);
