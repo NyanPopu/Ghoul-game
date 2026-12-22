@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork } from '../src/sim';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
 import type { Faction, Person, World } from '../src/types';
@@ -1629,6 +1629,57 @@ console.log('SIM: товары по эпохам — мотоцикл не в 12
 
   ok(PROPERTY_CATALOG.__global__.length >= 20, `товаров в «Всегда в продаже»: ${PROPERTY_CATALOG.__global__.length}`);
   ok(PROPERTY_CATALOG.__global__.every((x) => x.kind !== 'collection' || x.effect || x.income > 0), 'у каждой коллекции есть эффект или доход');
+}
+
+console.log('SIM: призвание — долгий путь к вершине');
+{
+  const w = makeWorld(451);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  w.year = 1200;
+
+  // без призвания — пусто
+  const none = vocationWork(w, rng, p);
+  ok(none.msg === '' && none.milestone === null, 'без призвания работать не над чем');
+
+  // обычный талант: +1 прогресс
+  w.flags[`call_${p.id}`] = 'science';
+  const e0 = p.needs.energy;
+  const xp0 = p.stats.xp;
+  const r1 = vocationWork(w, rng, p);
+  ok((w.flags[`callp_${p.id}_science`] as number) === 1, 'обычный талант: +1 прогресс');
+  ok(p.needs.energy === e0 - 15 && p.stats.xp === xp0 + 15, 'энергия −15, опыт +15');
+  ok(r1.msg.includes('1/45'), `сообщение: ${r1.msg.slice(0, 40)}`);
+
+  // талант (интеллект ≥70): +2
+  const p2 = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: 1182 });
+  w.flags[`call_${p2.id}`] = 'science';
+  p2.stats.intelligence = 75;
+  vocationWork(w, rng, p2);
+  ok((w.flags[`callp_${p2.id}_science`] as number) === 2, 'талант: +2 прогресса');
+
+  // порог 10
+  w.flags[`callp_${p.id}_science`] = 9;
+  const r10 = vocationWork(w, rng, p);
+  ok(r10.milestone !== null && r10.milestone.includes('Начинающий'), `порог10: ${r10.milestone}`);
+  ok(p.stats.xp >= 15 + 30, 'за порог 10 дают +30 опыта');
+
+  // порог 25
+  w.flags[`callp_${p.id}_science`] = 24;
+  const rep0 = p.stats.reputation;
+  const r25 = vocationWork(w, rng, p);
+  ok(r25.milestone !== null && r25.milestone.includes('Признание') && p.stats.reputation > rep0, `порог25: репутация ${rep0}→${Math.round(p.stats.reputation)}`);
+
+  // порог 45: вершина + деньги + достижение
+  w.flags[`callp_${p.id}_science`] = 44;
+  const m0 = p.money;
+  const r45 = vocationWork(w, rng, p);
+  ok(r45.milestone !== null && r45.milestone.toLowerCase().includes('выдающийся учёный'), `вершина: ${r45.milestone}`);
+  ok(p.money === m0 + 20000, `гранты: +$${p.money - m0}`);
+  const { checkAchievements } = await import('../src/unlock');
+  const earned = checkAchievements(w, p);
+  ok(earned.includes('Вершина призвания'), `достижение: ${earned.join(', ')}`);
 }
 
 if (failed) {

@@ -252,6 +252,22 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   const toast2 = lastToast();
   ok(toast2.includes('Уже пробовали') || toast2.includes('познакомился') || toast2.includes('не сложилось'), `кулдаун: ${toast2.slice(0, 50)}`);
 
+  // призвание: выбрать и работать (кулдаун — раз в год)
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  let actHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(actHtml.includes('Призвание'), 'секция «Призвание» в 16 лет');
+  ok(actHtml.includes('data-act="call_science"'), 'варианты призвания показаны');
+  (app.querySelector('[data-act="call_science"]') as HTMLElement).click();
+  actHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(actHtml.includes('Год работы: Учёный'), 'после выбора появляется строка работы');
+  (app.querySelector('[data-act="call_work"]') as HTMLElement).click();
+  const vocToast = lastToast();
+  ok(vocToast.includes('прогресс'), `работа года: ${vocToast.slice(0, 60)}`);
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  (app.querySelector('[data-act="call_work"]') as HTMLElement).click();
+  const vocToast2 = lastToast();
+  ok(vocToast2.includes('Уже заняты'), `кулдаун призвания: ${vocToast2.slice(0, 50)}`);
+
   // магазин в средневековье: скакун есть, мотоцикла нет
   (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
   let assetsHtml = app.querySelector('#g-content')?.innerHTML ?? '';

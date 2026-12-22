@@ -1,12 +1,12 @@
 // ─── Интерфейс в стиле BitLife-скриншотов: синяя шапка, серые секции, карточки
 import { clamp, fmtMoney, type Rng } from './core';
-import { DATE_METHODS, ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES, type DateMethod } from './data';
+import { CALLINGS, DATE_METHODS, ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES, type DateMethod } from './data';
 import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  travelArrival, yearTick, type World,
+  travelArrival, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -405,9 +405,15 @@ export class Game {
         </nav>
       </div>`;
 
-    // восстановление позиции скролла
-    const content = this.root.querySelector('#g-content') as HTMLElement | null;
-    if (content) content.scrollTop = keepScroll;
+    // восстановление позиции скролла (сразу и после кадра — против авто-скролла браузера)
+    const docTop = document.scrollingElement?.scrollTop ?? 0;
+    const restoreScroll = () => {
+      const c = this.root.querySelector('#g-content') as HTMLElement | null;
+      if (c) c.scrollTop = keepScroll;
+      if (document.scrollingElement) document.scrollingElement.scrollTop = docTop;
+    };
+    restoreScroll();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restoreScroll);
 
     this.root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
       this.beep();
@@ -684,9 +690,27 @@ export class Game {
       ${age >= 2 ? '<div class="cardrow" data-act="stories"><div class="cicon">📖</div><div class="cbody"><div class="ctitle">Слушать сказки</div><div class="csub">Интеллект и настроение</div></div><div class="chev">›</div></div>' : ''}
       ${age < 1 ? '<div class="empty">Ты совсем маленький — пока только расти и слушать сердцебиение мамы.</div>' : ''}`;
 
+    const callingDir = w.flags[`call_${p.id}`] as string | undefined;
+    const calling = callingDir ? CALLINGS[callingDir] : undefined;
+    const vocation = age >= 16 ? `
+      <div class="sectionbar sub">🌟 Призвание</div>
+      ${!calling ? Object.entries(CALLINGS).map(([k, c]) => `
+        <div class="cardrow" data-act="call_${k}"><div class="cicon">${c.icon}</div>
+          <div class="cbody"><div class="ctitle">Стать: ${c.name}</div>
+          <div class="csub">Долгий путь — 45 лет работы до вершины</div></div><div class="chev">›</div></div>`).join('')
+      : (() => {
+          const prog = (w.flags[`callp_${p.id}_${callingDir}`] as number) ?? 0;
+          const statVal = ((p.stats as unknown as Record<string, number>)[calling.stat] ?? 40);
+          return `
+        <div class="cardrow" data-act="call_work"><div class="cicon">${calling.icon}</div>
+          <div class="cbody"><div class="ctitle">Год работы: ${calling.name}</div>
+          <div class="csub">Прогресс ${prog}/45 · талант ${statVal} ${statVal >= 70 ? '(+2/год)' : '(+1/год)'} · −15 энергии · раз в год</div></div><div class="chev">›</div></div>`;
+        })()}` : '';
+
     return `
       <div class="sectionbar sub">${def.icon} Способности (${def.name})</div>
       ${abilityRows || '<div class="empty">У твоей природы пока нет открытых способностей.</div>'}
+      ${vocation}
       <div class="sectionbar sub">Занятия</div>
       ${age < 6 ? kidActs : selfImprove}`;
   }
@@ -2053,6 +2077,18 @@ export class Game {
       this.toast('Ты в тюрьме — выбор делается в событии года');
       return;
     }
+    if (act.startsWith('call_') && act !== 'call_work') {
+      const dir = act.slice(5);
+      const c = CALLINGS[dir];
+      if (!c) return;
+      if (ageOf(w, p) < 16) { this.toast('Призвание — с 16 лет'); return; }
+      w.flags[`call_${p.id}`] = dir;
+      const prog = (w.flags[`callp_${p.id}_${dir}`] as number) ?? 0;
+      this.toast(`${c.icon} Теперь твоё призвание: ${c.name}${prog ? ` (продолжаешь с прогрессом ${prog}/45)` : ''}.`);
+      this.beep();
+      this.renderGame();
+      return;
+    }
     if (act === 'orient') {
       p.orientation = p.orientation === 'hetero' ? 'bi' : p.orientation === 'bi' ? 'homo' : 'hetero';
       const lbl = p.orientation === 'hetero' ? 'Гетеро' : p.orientation === 'homo' ? 'Гомо' : 'Би';
@@ -2135,6 +2171,14 @@ export class Game {
         p.stats.intelligence = clamp(p.stats.intelligence + 2);
         p.needs.mood = clamp(p.needs.mood + 3);
         msg = 'Сказки перед сном: интеллект +2, настроение +3.';
+        break;
+      }
+      case 'call_work': {
+        const dir = w.flags[`call_${p.id}`] as string | undefined;
+        if (!dir || !CALLINGS[dir]) { this.toast('Сначала выбери призвание'); return; }
+        const res = vocationWork(w, this.rng, p);
+        if (!res.msg) { this.toast('Призвание не выбрано'); return; }
+        msg = res.msg;
         break;
       }
       case 'train':

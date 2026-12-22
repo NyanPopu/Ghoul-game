@@ -60,6 +60,14 @@ export const FACTION_DEFS: { key: string; name: string; type: string; ideology: 
 
 export interface PropertyDef extends Property {}
 
+/** Призвания: долгий путь мастерства — 45 лет работы до вершины. */
+export const CALLINGS: Record<string, { icon: string; name: string; stat: string; great: string }> = {
+  science: { icon: '🔬', name: 'Учёный', stat: 'intelligence', great: 'выдающийся учёный' },
+  art: { icon: '🎨', name: 'Художник', stat: 'beauty', great: 'выдающийся художник' },
+  words: { icon: '📜', name: 'Писатель', stat: 'intelligence', great: 'великий писатель' },
+  music: { icon: '🎵', name: 'Музыкант', stat: 'influence', great: 'великий музыкант' },
+};
+
 /** Способы начать отношения: свои у каждой эпохи, есть бесплатные и платные. */
 export interface DateMethod {
   id: string;

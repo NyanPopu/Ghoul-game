@@ -97,9 +97,9 @@ input, select, textarea { font-family: inherit; font-size: 15px; }
 .race-card span { font-size: 12px; color: var(--muted); }
 
 /* ── игра ── */
-.game { display: flex; flex-direction: column; height: 100%; max-width: 640px; margin: 0 auto; background: var(--bg); }
+.game { display: flex; flex-direction: column; height: 100%; max-width: 640px; margin: 0 auto; background: var(--bg); overflow: hidden; }
 .topbar {
-  display: flex; align-items: center; gap: 10px; background: #10233f; color: #fff; padding: 10px 12px;
+  display: flex; align-items: center; gap: 10px; background: #10233f; color: #fff; padding: 10px 12px; flex-shrink: 0;
 }
 .avatar {
   width: 42px; height: 42px; border-radius: 50%; border: 2px solid #ffd54a; background: #1c3b63;
@@ -114,11 +114,11 @@ input, select, textarea { font-family: inherit; font-size: 15px; }
 
 .sectionbar {
   background: var(--gray-bar); color: #fff; text-align: center; font-weight: 800;
-  font-size: 15px; letter-spacing: 1px; padding: 11px; text-transform: uppercase;
+  font-size: 15px; letter-spacing: 1px; padding: 11px; text-transform: uppercase; flex-shrink: 0;
 }
 .sectionbar.sub { font-size: 12px; letter-spacing: .5px; padding: 8px; background: #7b8288; }
 
-.content { flex: 1; overflow-y: auto; padding-bottom: 8px; }
+.content { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 
 .box { background: var(--card); margin: 8px 10px; border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
 .boxtitle { font-weight: 800; font-size: 13px; color: var(--blue-dark); margin-bottom: 8px; }
@@ -161,7 +161,7 @@ input, select, textarea { font-family: inherit; font-size: 15px; }
 .logline { font-size: 12px; color: var(--text); padding: 3px 0; border-bottom: 1px dashed var(--border); }
 .logline span { color: var(--blue); font-weight: 700; margin-right: 8px; font-size: 11px; }
 
-.yearbar { padding: 8px 10px 4px; background: var(--bg); }
+.yearbar { padding: 8px 10px 4px; background: var(--bg); flex-shrink: 0; }
 .yearbtn {
   width: 100%; border: none; border-radius: 12px; padding: 15px; font-size: 17px; font-weight: 800;
   color: #fff; background: linear-gradient(180deg, #2f80ed, #1b62c9); box-shadow: 0 3px 10px rgba(27, 98, 201, .35);
@@ -169,7 +169,7 @@ input, select, textarea { font-family: inherit; font-size: 15px; }
 .yearbtn:active { transform: scale(.985); }
 
 .bottomnav {
-  display: flex; overflow-x: auto; background: #10233f; padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  display: flex; overflow-x: auto; flex-shrink: 0; background: #10233f; padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
   gap: 2px;
 }
 .navbtn {

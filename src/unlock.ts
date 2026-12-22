@@ -1,6 +1,7 @@
 // ─── Открытие рас и достижения ──────────────────────────────────────────────
 import { clamp } from './core';
 import { RACES, RACE_LOCKS } from './races';
+import { CALLINGS } from './data';
 import type { RaceId, World as W } from './types';
 import type { Person } from './types';
 
@@ -94,6 +95,7 @@ export const ACHIEVEMENTS: AchDef[] = [
   { id: 'story', name: 'Хронист рода', desc: 'Пройти расовую сюжетную цепочку', secret: true, check: (w) => Object.keys(w.flags).some((k) => k.startsWith('story_')) },
   { id: 'retiree', name: 'Заслуженный отдых', desc: 'Выйти на пенсию', check: (w, p) => w.flags[`retired_${p.id}`] === true },
   { id: 'grandparent', name: 'Пра-род', desc: 'Дожить до внуков', check: (w, p) => p.children.some((id) => (w.people.get(id)?.children.length ?? 0) > 0) },
+  { id: 'vocation', name: 'Вершина призвания', desc: 'Дойти до 45 прогресса в призвании', secret: true, check: (w, p) => Object.keys(CALLINGS).some((d) => ((w.flags[`callp_${p.id}_${d}`] as number) ?? 0) >= 45) },
 ];
 
 function countRelatives(w: W, p: Person): number {

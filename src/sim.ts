@@ -1,6 +1,6 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, type Rng } from './core';
-import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
+import { CALLINGS, CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   addRel, ageOf, ensureRel, lifespanOf, personAlive,
@@ -1143,6 +1143,60 @@ export function travelArrival(w: W, rng: Rng, p: Person, dest: { name: string; d
     lines.push(`Без приключений доехал(а) до ${dest.name}: настроение +3.`);
   }
   return lines;
+}
+
+// ─── Призвание: годы работы → признание → вершина ───────────────────────────
+
+/**
+ * Год работы над призванием. +1 прогресс ( +2 при таланте: стат ≥70 ), −15 энергии, −3 настроения.
+ * Пороги: 10 — начинающий, 25 — признание, 45 — выдающийся (+$20000).
+ */
+export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; milestone: string | null } {
+  const dir = w.flags[`call_${p.id}`] as string | undefined;
+  const c = dir ? CALLINGS[dir] : undefined;
+  if (!dir || !c) return { msg: '', milestone: null };
+  const key = `callp_${p.id}_${dir}`;
+  const prev = (w.flags[key] as number) ?? 0;
+  const stats = p.stats as unknown as Record<string, number>;
+  const talent = (stats[c.stat] ?? 40) >= 70;
+  const gain = talent ? 2 : 1;
+  const prog = prev + gain;
+  w.flags[key] = prog;
+
+  p.needs.energy = clamp(p.needs.energy - 15);
+  p.needs.mood = clamp(p.needs.mood - 3);
+  p.stats.xp += 15;
+  stats[c.stat] = clamp((stats[c.stat] ?? 40) + 1);
+
+  let msg = `${c.icon} ${c.name}: +${gain} прогресс (${prog}/45), −15 энергии`;
+  let milestone: string | null = null;
+
+  if (prev < 10 && prog >= 10) {
+    p.stats.xp += 30;
+    p.needs.mood = clamp(p.needs.mood + 5);
+    bioLine(w, p, `Начинающий мастер: ${c.name}.`);
+    milestone = '🏅 Начинающий мастер: +30 опыта!';
+    msg += ` ${milestone}`;
+  }
+  if (prev < 25 && prog >= 25) {
+    p.stats.reputation = clamp(p.stats.reputation + 10);
+    p.stats.influence = clamp(p.stats.influence + 5);
+    bioLine(w, p, `Признание: ${c.name}.`);
+    recordHistory(w, 'Призвание', `Признание: ${c.name}`, `${p.name} ${p.surname} стал(а) известным(ой) в деле.`, [p.id]);
+    milestone = '🎖️ Признание: репутация +10, влияние +5!';
+    msg += ` ${milestone}`;
+  }
+  if (prev < 45 && prog >= 45) {
+    p.stats.reputation = clamp(p.stats.reputation + 15);
+    p.stats.influence = clamp(p.stats.influence + 10);
+    p.money += 20000;
+    bioLine(w, p, `${c.great.charAt(0).toUpperCase()}${c.great.slice(1)}: вершина пути.`);
+    recordHistory(w, 'Призвание', `Вершина: ${c.great}`, `${p.name} ${p.surname}: гранты и признание, +$20000.`, [p.id]);
+    milestone = `👑 ${c.great.charAt(0).toUpperCase()}${c.great.slice(1)}! +$20000`;
+    msg += ` ${milestone}`;
+  }
+  void rng;
+  return { msg, milestone };
 }
 
 // ─── Политика фракции: лидер принимает решения ──────────────────────────────
