@@ -642,6 +642,42 @@ console.log('SIM: транспорт удешевляет переезд (дан
   ok(hasVehicleAfter, 'метла куплена — скидка активна');
 }
 
+console.log('SIM: банк живой — ставки и проценты');
+{
+  const { ERAS } = await import('../src/data');
+  ok(ERAS.every((e) => e.bankRate > 0 && e.bankRate < 0.1), `ставки по эпохам: ${ERAS.map((e) => `${e.id}=${e.bankRate}`).join(', ')}`);
+  const w = makeWorld(251);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  p.money = 0;
+  p.bank = 10000;
+  const b0 = p.bank;
+  yearTick(w);
+  ok(p.bank !== b0, `вклад изменился за год: ${b0} → ${p.bank}`);
+}
+
+console.log('SIM: перерождение после смерти');
+{
+  const { rebirth } = await import('../src/model');
+  const { checkAchievements } = await import('../src/unlock');
+  const w = makeWorld(253);
+  const rng = worldRng(w);
+  const old = makePerson(w, rng, { race: 'witch', gender: 'f', isPlayer: true, surname: 'Теневые' });
+  old.stats.level = 24;
+  old.stats.intelligence = 40;
+  w.playerId = old.id;
+  const intBefore = old.stats.intelligence;
+  const baby = rebirth(w, rng, old);
+  ok(baby.isPlayer && !old.isPlayer, 'новый игрок, старый отошёл');
+  ok(baby.id !== old.id && baby.surname === 'Теневые', 'тот же род, новая личность');
+  ok(baby.stats.intelligence > intBefore, `память прошлой жизни: интеллект +${baby.stats.intelligence - intBefore}`);
+  ok(baby.secrets.includes('память прошлой жизни'), 'секрет перерождения записан');
+  ok((w.flags['reborn'] as number) === 1, 'флаг перерождений');
+  ok(w.playerId === baby.id && !w.playerDead, 'мир продолжается');
+  const earned = checkAchievements(w, baby);
+  ok(earned.some((n) => n.includes('Круговорот')), `достижение «Круговорот»: ${earned.join(', ')}`);
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

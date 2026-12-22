@@ -100,6 +100,24 @@ export function makeWorld(seed: number): World {
   return w;
 }
 
+/** Перерождение: новый персонаж — наследник памяти прошлой жизни. */
+export function rebirth(w: World, rng: Rng, old: Person): Person {
+  old.isPlayer = false;
+  const gender: Gender = rng.chance(0.5) ? 'm' : 'f';
+  const baby = makePerson(w, rng, {
+    race: old.race, gender, region: old.location, surname: old.surname,
+    born: w.year, isPlayer: true,
+  });
+  const mem = Math.min(12, Math.floor(old.stats.level / 3) + Math.floor(Object.keys(w.achievements).length / 2));
+  baby.stats.intelligence = clamp(baby.stats.intelligence + mem);
+  baby.stats.magic = clamp(baby.stats.magic + Math.round(mem / 2));
+  baby.secrets.push('память прошлой жизни');
+  w.playerId = baby.id;
+  w.playerDead = false;
+  w.flags['reborn'] = ((w.flags['reborn'] as number) ?? 0) + 1;
+  return baby;
+}
+
 export interface PersonOpts {
   race: RaceId;
   gender: Gender;

@@ -13,7 +13,7 @@ import {
 } from './save';
 import { ACHIEVEMENTS, checkAchievements, checkUnlocks, isUnlocked, lockHint } from './unlock';
 import {
-  makePerson, makeWorld, spawnChild, worldRng, WORLD_VERSION,
+  makePerson, makeWorld, rebirth, spawnChild, worldRng, WORLD_VERSION,
 } from './model';
 import { ensureDynasty } from './sim';
 import type { GameEvent, Gender, Person, RaceId, World as W } from './types';
@@ -687,6 +687,7 @@ export class Game {
         <div class="boxtitle">💰 Финансы</div>
         <div class="kv"><span>Наличные</span><b>${fmtMoney(p.money)}</b></div>
         <div class="kv"><span>Вклад</span><b>${fmtMoney(p.bank)}</b></div>
+        <div class="kv"><span>Ставка банка</span><b>${(eraOfYear(w.year).bankRate * 100).toFixed(1)}% в год</b></div>
         <div class="kv"><span>Доход с имущества</span><b>${fmtMoney(income)}/год</b></div>
         <div class="row-actions">
           <button class="mbtn small" data-act="deposit">Положить в банк</button>
@@ -1721,9 +1722,59 @@ export class Game {
     this.renderGame();
   }
 
+  private bankModal(): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const rate = (eraOfYear(w.year).bankRate * 100).toFixed(1);
+    const root = this.modal();
+    root.innerHTML = `
+      <div class="modalcard">
+        <div class="phead"><div class="picon">🏦</div><div><b>Банк</b><span>${esc(w.regions.find((r) => r.id === p.location)?.name ?? '')}</span></div></div>
+        <div class="kv"><span>Наличные</span><b>${fmtMoney(p.money)}</b></div>
+        <div class="kv"><span>Вклад</span><b>${fmtMoney(p.bank)}</b></div>
+        <div class="kv"><span>Ставка банка</span><b>${(eraOfYear(w.year).bankRate * 100).toFixed(1)}% в год</b></div>
+        <div class="kv"><span>Ставка</span><b>${rate}% в год (эпоха)</b></div>
+        <div class="mini muted">Раз в год банк начисляет проценты. Раз в ~80 лет возможен кризис: −35% вклада.</div>
+        <div class="modal-opts">
+          <button class="btn primary" data-dep="0.25">Положить 25%</button>
+          <button class="btn" data-dep="0.5">Положить 50%</button>
+          <button class="btn" data-dep="1">Положить всё</button>
+          <button class="btn" data-wd="0.5">Снять 50%</button>
+          <button class="btn" data-wd="1">Снять всё</button>
+          <button class="btn ghost" data-close>Закрыть</button>
+        </div>
+      </div>`;
+    root.querySelectorAll('[data-dep]').forEach((b) => b.addEventListener('click', () => {
+      const frac = parseFloat((b as HTMLElement).dataset.dep!);
+      const amount = Math.floor(p.money * frac);
+      if (amount < 1) { this.toast('Нечего класть'); return; }
+      p.money -= amount;
+      p.bank += amount;
+      this.toast(`Внесено ${fmtMoney(amount)}`);
+      this.beep();
+      this.closeModal();
+      this.renderGame();
+      this.bankModal();
+    }));
+    root.querySelectorAll('[data-wd]').forEach((b) => b.addEventListener('click', () => {
+      const frac = parseFloat((b as HTMLElement).dataset.wd!);
+      const amount = Math.floor(p.bank * frac);
+      if (amount < 1) { this.toast('Вклад пуст'); return; }
+      p.bank -= amount;
+      p.money += amount;
+      this.toast(`Снято ${fmtMoney(amount)}`);
+      this.beep();
+      this.closeModal();
+      this.renderGame();
+      this.bankModal();
+    }));
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
   private doActivity(act: string): void {
     const w = this.w!;
     const p = this.player()!;
+    if (act === 'deposit' || act === 'withdraw') { this.bankModal(); return; }
     if (act === 'will') { this.willModal(); return; }
     if (act === 'pets') { this.petsModal(); return; }
     if (act === 'found') { this.foundModal(); return; }
@@ -2064,6 +2115,7 @@ export class Game {
           <div class="death-btns">
             ${heirs.length ? `<button class="mbtn primary" id="d-heir">Продолжить за ${esc(heirs[0].name)} ${esc(heirs[0].surname)} (${RACES[heirs[0].race].icon})</button>` : ''}
             ${ghost ? `<button class="mbtn" id="d-ghost">👻 Существовать как призрак</button>` : ''}
+            ${p && (p.stats.level >= 15 || Object.keys(w.achievements).length >= 4) ? `<button class="mbtn" id="d-reborn">♻️ Переродиться (память прошлой жизни)</button>` : ''}
             <button class="mbtn" id="d-new-same">Новая жизнь в этом мире</button>
             <button class="mbtn" id="d-new">Совсем новый мир</button>
             <button class="mbtn" id="d-menu">В меню</button>
@@ -2091,6 +2143,15 @@ export class Game {
       w.playerId = ghost.id;
       w.playerDead = false;
       recordHistory(w, 'Тьма', `${ghost.name} ${ghost.surname} остался духом`, 'Дух отказался уходить из мира живых.', [ghost.id]);
+      autosave(w);
+      this.startWorld(w);
+    });
+    root.querySelector('#d-reborn')?.addEventListener('click', () => {
+      if (!p) return;
+      const rng = worldRng(w);
+      const old = p;
+      const baby = rebirth(w, rng, old);
+      recordHistory(w, 'Перерождение', `${old.name} ${old.surname} переродился(ась)`, `Новая жизнь: ${baby.name} ${baby.surname}, память прошлого.`, [old.id, baby.id]);
       autosave(w);
       this.startWorld(w);
     });

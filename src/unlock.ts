@@ -88,6 +88,7 @@ export const ACHIEVEMENTS: AchDef[] = [
   { id: 'undying', name: 'Бессмертная династия', desc: 'Мир пережил 500 лет', check: (w) => w.year >= 1700 },
   { id: 'first_death', name: 'Последний из рода', desc: 'Пережить первую смерть персонажа', check: (w) => w.flags['player_ever_died'] === true },
   { id: 'secret_form', name: 'Секретная форма', desc: 'Открыть скрытую форму своей расы', check: (w, p) => !!w.flags[`secret_${p.race}`] },
+  { id: 'reborn', name: 'Круговорот', desc: 'Переродиться после смерти', check: (w) => (w.flags['reborn'] as number) > 0 },
   { id: 'story', name: 'Хронист рода', desc: 'Пройти расовую сюжетную цепочку', check: (w) => Object.keys(w.flags).some((k) => k.startsWith('story_')) },
 ];
 

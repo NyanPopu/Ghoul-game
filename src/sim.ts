@@ -588,6 +588,21 @@ export function yearTick(w: W): YearResult {
     // артефакты под влиянием владельца
     applyArtifacts(w, p);
 
+    // банк: проценты по вкладу
+    if (p.bank > 0) {
+      const rate = eraOfYear(w.year).bankRate;
+      p.bank += Math.round(p.bank * rate);
+      if (p.bank >= 1000 && rng.chance(0.012)) {
+        const lost = Math.round(p.bank * 0.35);
+        p.bank -= lost;
+        if (p.isPlayer) {
+          logLine(w, `Банковский кризис: потеряно ${lost} ₽!`);
+          w.flags['bank_crisis'] = w.year;
+        }
+        recordHistory(w, 'Экономика', 'Банковский кризис', `Вклады подешевели: −35% у вкладчиков.`, [p.id]);
+      }
+    }
+
     // доход и эффекты имущества
     if (p.properties.length) {
       const era = eraOfYear(w.year);

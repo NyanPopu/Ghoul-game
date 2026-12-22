@@ -123,6 +123,22 @@ console.log('UI: активность работает');
   ok(!!toast, 'появилось подтверждение действия');
 }
 
+console.log('UI: банк — кнопки настоящие');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
+  const dep = app.querySelector('[data-act="deposit"]') as HTMLElement | null;
+  const wd = app.querySelector('[data-act="withdraw"]') as HTMLElement | null;
+  ok(!!dep && !!wd, 'кнопки банка на месте');
+  dep?.click();
+  const modal = dom.window.document.querySelector('.modalcard');
+  ok(!!modal && modal.innerHTML.includes('Ставка'), 'модалка банка открылась со ставкой');
+  const depBtns = dom.window.document.querySelectorAll('[data-dep]').length;
+  const wdBtns = dom.window.document.querySelectorAll('[data-wd]').length;
+  ok(depBtns === 3 && wdBtns === 2, `кнопки операций: ${depBtns}+/−${wdBtns}`);
+  (dom.window.document.querySelector('[data-close]') as HTMLElement | null)?.click();
+}
+
 console.log('UI: адаптация — все обязательные вкладки из спека присутствуют');
 {
   const app = dom.window.document.getElementById('app')!;
