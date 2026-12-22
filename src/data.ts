@@ -144,11 +144,11 @@ export const PROPERTY_CATALOG: Record<string, PropertyDef[]> = {
   ],
   // покупки, доступные в любом регионе
   __global__: [
-    { id: 'v_carriage', name: 'Карета', region: '__global__', price: 8000, income: 0, kind: 'vehicle', icon: '🐎', desc: 'Путешествия дешевле (−400 ₽).' },
-    { id: 'v_broom', name: 'Летающая метла', region: '__global__', price: 20000, income: 0, kind: 'vehicle', icon: '🧹', desc: 'Быстрые перелёты (−400 ₽).' },
-    { id: 'v_bike', name: 'Мотоцикл', region: '__global__', price: 30000, income: 0, kind: 'vehicle', icon: '🏍️', desc: 'Дорога без лошадей (−400 ₽).' },
-    { id: 'v_ship', name: 'Ветроход', region: '__global__', price: 70000, income: 0, kind: 'vehicle', icon: '⛵', desc: 'Свой корабль (−400 ₽).' },
-    { id: 'v_dragonship', name: 'Драконий корабль', region: '__global__', price: 200000, income: 0, kind: 'vehicle', icon: '🐉', desc: 'Летает и плавает (−400 ₽).' },
+    { id: 'v_carriage', name: 'Карета', region: '__global__', price: 8000, income: 0, kind: 'vehicle', icon: '🐎', desc: 'Путешествия дешевле (−$400).' },
+    { id: 'v_broom', name: 'Летающая метла', region: '__global__', price: 20000, income: 0, kind: 'vehicle', icon: '🧹', desc: 'Быстрые перелёты (−$400).' },
+    { id: 'v_bike', name: 'Мотоцикл', region: '__global__', price: 30000, income: 0, kind: 'vehicle', icon: '🏍️', desc: 'Дорога без лошадей (−$400).' },
+    { id: 'v_ship', name: 'Ветроход', region: '__global__', price: 70000, income: 0, kind: 'vehicle', icon: '⛵', desc: 'Свой корабль (−$400).' },
+    { id: 'v_dragonship', name: 'Драконий корабль', region: '__global__', price: 200000, income: 0, kind: 'vehicle', icon: '🐉', desc: 'Летает и плавает (−$400).' },
     { id: 'c_portrait', name: 'Портрет предка', region: '__global__', price: 15000, income: 0, kind: 'collection', desc: 'Глядит одобрительно.', effect: { stat: 'reputation', per: 0.3, label: 'репутация' } },
     { id: 'c_trophies', name: 'Витрина трофеев', region: '__global__', price: 35000, income: 0, kind: 'collection', desc: 'Гости молчат.', effect: { stat: 'influence', per: 0.3, label: 'влияние' } },
     { id: 'c_library', name: 'Библиотека редкостей', region: '__global__', price: 45000, income: 200, kind: 'collection', desc: 'Редкие фолианты.', effect: { stat: 'intelligence', per: 0.4, label: 'интеллект' } },
@@ -189,20 +189,20 @@ export interface JobDef {
 }
 
 export const JOBS: JobDef[] = [
-  { id: 'guard', name: 'Страж', desc: 'Охрана ворот и порядка.', minLevel: 1, stat: 'strength', pay: 1200 },
-  { id: 'apprentice', name: 'Ученик', desc: 'Подмастерье в мастерской.', minLevel: 1, stat: 'intelligence', pay: 700 },
-  { id: 'scribe', name: 'Переписчик', desc: 'Хроники и письма.', minLevel: 1, stat: 'intelligence', pay: 1000 },
-  { id: 'healer', name: 'Целитель', desc: 'Зелья и лечение ран.', minLevel: 2, stat: 'magic', pay: 1800, races: ['witch', 'human', 'kitsune', 'fairy', 'siren', 'fallen', 'hybrid'] },
-  { id: 'hunter', name: 'Охотник на чудовищ', desc: 'Рискованная, но оплачиваемая работа.', minLevel: 2, stat: 'strength', pay: 2600, races: ['human', 'werewolf', 'hybrid'] },
-  { id: 'teacher', name: 'Преподаватель магии', desc: 'Обучение в Академии Эвермор.', minLevel: 3, stat: 'intelligence', pay: 3200, races: ['witch', 'human', 'kitsune', 'fairy', 'dragon', 'lich', 'hybrid'], repReq: { axis: 'academic', min: 50, label: 'академическая репутация 50+' } },
-  { id: 'diplomat', name: 'Дипломат', desc: 'Переговоры между фракциями.', minLevel: 3, stat: 'influence', pay: 3500, repReq: { axis: 'politics', min: 45, label: 'политический вес 45+' } },
-  { id: 'archivist', name: 'Архивариус', desc: 'Хранитель знаний и тайн.', minLevel: 2, stat: 'intelligence', pay: 2200 },
-  { id: 'smuggler', name: 'Контрабандист', desc: 'Тайные грузы через границы.', minLevel: 2, stat: 'agility', pay: 4000, repReq: { axis: 'criminal', min: 35, label: 'криминальный авторитет 35+' } },
-  { id: 'alchemist', name: 'Алхимик', desc: 'Зелья, реактивы, редкости.', minLevel: 3, stat: 'magic', pay: 3800, races: ['witch', 'human', 'lich', 'kitsune', 'hybrid'] },
-  { id: 'warrior', name: 'Воин клана', desc: 'Служба стае или клану.', minLevel: 2, stat: 'strength', pay: 2400 },
-  { id: 'merchant', name: 'Торговец', desc: 'Рынок, караваны, барыши.', minLevel: 2, stat: 'intelligence', pay: 3000 },
-  { id: 'spymaster', name: 'Шпион', desc: 'Тайны чужих фракций.', minLevel: 3, stat: 'agility', pay: 4200 },
-  { id: 'artist', name: 'Артист', desc: 'Сцена, слава и восторженные поклонники.', minLevel: 1, stat: 'beauty', pay: 2500 },
+  { id: 'guard', name: 'Страж', desc: 'Охрана ворот и порядка.', minLevel: 1, stat: 'strength', pay: 3600 },
+  { id: 'apprentice', name: 'Ученик', desc: 'Подмастерье в мастерской.', minLevel: 1, stat: 'intelligence', pay: 2100 },
+  { id: 'scribe', name: 'Переписчик', desc: 'Хроники и письма.', minLevel: 1, stat: 'intelligence', pay: 3000 },
+  { id: 'healer', name: 'Целитель', desc: 'Зелья и лечение ран.', minLevel: 2, stat: 'magic', pay: 5400, races: ['witch', 'human', 'kitsune', 'fairy', 'siren', 'fallen', 'hybrid'] },
+  { id: 'hunter', name: 'Охотник на чудовищ', desc: 'Рискованная, но оплачиваемая работа.', minLevel: 2, stat: 'strength', pay: 7800, races: ['human', 'werewolf', 'hybrid'] },
+  { id: 'teacher', name: 'Преподаватель магии', desc: 'Обучение в Академии Эвермор.', minLevel: 3, stat: 'intelligence', pay: 9600, races: ['witch', 'human', 'kitsune', 'fairy', 'dragon', 'lich', 'hybrid'], repReq: { axis: 'academic', min: 50, label: 'академическая репутация 50+' } },
+  { id: 'diplomat', name: 'Дипломат', desc: 'Переговоры между фракциями.', minLevel: 3, stat: 'influence', pay: 10500, repReq: { axis: 'politics', min: 45, label: 'политический вес 45+' } },
+  { id: 'archivist', name: 'Архивариус', desc: 'Хранитель знаний и тайн.', minLevel: 2, stat: 'intelligence', pay: 6600 },
+  { id: 'smuggler', name: 'Контрабандист', desc: 'Тайные грузы через границы.', minLevel: 2, stat: 'agility', pay: 12000, repReq: { axis: 'criminal', min: 35, label: 'криминальный авторитет 35+' } },
+  { id: 'alchemist', name: 'Алхимик', desc: 'Зелья, реактивы, редкости.', minLevel: 3, stat: 'magic', pay: 11400, races: ['witch', 'human', 'lich', 'kitsune', 'hybrid'] },
+  { id: 'warrior', name: 'Воин клана', desc: 'Служба стае или клану.', minLevel: 2, stat: 'strength', pay: 7200 },
+  { id: 'merchant', name: 'Торговец', desc: 'Рынок, караваны, барыши.', minLevel: 2, stat: 'intelligence', pay: 9000 },
+  { id: 'spymaster', name: 'Шпион', desc: 'Тайны чужих фракций.', minLevel: 3, stat: 'agility', pay: 12600 },
+  { id: 'artist', name: 'Артист', desc: 'Сцена, слава и восторженные поклонники.', minLevel: 1, stat: 'beauty', pay: 7500 },
 ];
 
 export const SCHOOLS = [

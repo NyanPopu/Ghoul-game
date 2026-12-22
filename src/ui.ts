@@ -610,11 +610,11 @@ export class Game {
       ${age >= 65 && p.job ? `<div class="sectionbar sub">Пенсия</div>
         <div class="cardrow" data-act="retire"><div class="cicon">🪑</div>
           <div class="cbody"><div class="ctitle">Выйти на пенсию</div>
-          <div class="csub">Годовой доход ${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)} ₽ без работы</div></div>
+          <div class="csub">Годовой доход $${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)} без работы</div></div>
           <div class="chev">›</div></div>` : ''}
       ${w.flags[`retired_${p.id}`] === true ? `<div class="sectionbar sub">Пенсия</div>
         <div class="box"><div class="boxtitle">🪑 Заслуженный отдых</div>
-        <div class="kv"><span>Годовой доход</span><b>${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)} ₽</b></div>
+        <div class="kv"><span>Годовой доход</span><b>$${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)}</b></div>
         <div class="mini muted">Можно вернуться к работе — найм отменяет пенсию.</div></div>` : ''}
       ${schoolRows ? `<div class="sectionbar sub">Обучение</div>${schoolRows}` : ''}
       ${jobRows ? `<div class="sectionbar sub">Вакансии</div>${jobRows}` : ''}
@@ -651,13 +651,13 @@ export class Game {
       <div class="cardrow" data-act="meditate"><div class="cicon">🧘</div>
         <div class="cbody"><div class="ctitle">Медитация</div><div class="csub">Самоконтроль и стабильность</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="trade"><div class="cicon">📦</div>
-        <div class="cbody"><div class="ctitle">Торговля</div><div class="csub">−500 ₽ · прибыль зависит от богатства региона</div></div><div class="chev">›</div></div>
+        <div class="cbody"><div class="ctitle">Торговля</div><div class="csub">−$500 · прибыль зависит от богатства региона</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="duel"><div class="cicon">⚔️</div>
         <div class="cbody"><div class="ctitle">Поединки</div><div class="csub">Сила решает · деньги и репутация</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="hunt"><div class="cicon">🏹</div>
         <div class="cbody"><div class="ctitle">Охота</div><div class="csub">Лесные регионы · трофеи или раны</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="volunteer"><div class="cicon">🤝</div>
-        <div class="cbody"><div class="ctitle">Волонтёрство</div><div class="csub">−500 ₽ · репутация среди людей</div></div><div class="chev">›</div></div>
+        <div class="cbody"><div class="ctitle">Волонтёрство</div><div class="csub">−$500 · репутация среди людей</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="nightlife"><div class="cicon">🌙</div>
         <div class="cbody"><div class="ctitle">Ночная жизнь</div><div class="csub">Настроение, знакомства, подозрение</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="steal"><div class="cicon">🕵️</div>
@@ -665,13 +665,13 @@ export class Game {
       <div class="cardrow" data-act="gamble"><div class="cicon">🎲</div>
         <div class="cbody"><div class="ctitle">Казино</div><div class="csub">Риск и удача</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="heal"><div class="cicon">🩺</div>
-        <div class="cbody"><div class="ctitle">Лечебница</div><div class="csub">Восстановить здоровье (−1000 ₽)</div></div><div class="chev">›</div></div>
+        <div class="cbody"><div class="ctitle">Лечебница</div><div class="csub">Восстановить здоровье (−$1000)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="travel"><div class="cicon">🧭</div>
-        <div class="cbody"><div class="ctitle">Путешествие</div><div class="csub">Сменить регион (−500 ₽, с транспортом −100 ₽)</div></div><div class="chev">›</div></div>
+        <div class="cbody"><div class="ctitle">Путешествие</div><div class="csub">Сменить регион (−$500, с транспортом −$100)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="legend"><div class="cicon">🗺️</div>
-        <div class="cbody"><div class="ctitle">Искать по легенде</div><div class="csub">−1000 ₽ · шанс артефакта (риск искажений)</div></div><div class="chev">›</div></div>
+        <div class="cbody"><div class="ctitle">Искать по легенде</div><div class="csub">−$1000 · шанс артефакта (риск искажений)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="found"><div class="cicon">⚑</div>
-        <div class="cbody"><div class="ctitle">Основать организацию</div><div class="csub">${p.factionId != null ? 'Ты уже в фракции' : '20 000 ₽ · влияние 30+'}</div></div><div class="chev">›</div></div>
+        <div class="cbody"><div class="ctitle">Основать организацию</div><div class="csub">${p.factionId != null ? 'Ты уже в фракции' : '$20 000 · влияние 30+'}</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="pets"><div class="cicon">🐾</div>
         <div class="cbody"><div class="ctitle">Зоомагазин</div><div class="csub">${p.pets.length ? `Питомцы: ${p.pets.length}` : 'Возьми друга'}</div></div><div class="chev">›</div></div>`;
 
@@ -1215,7 +1215,7 @@ export class Game {
     const w = this.w!;
     const p = this.player()!;
     if (p.factionId != null) { this.toast('Ты уже состоишь в фракции'); return; }
-    if (p.money < 20000) { this.toast('Нужно 20 000 ₽'); return; }
+    if (p.money < 20000) { this.toast('Нужно $20 000'); return; }
     if (p.stats.influence < 30) { this.toast('Нужно влияние 30+'); return; }
     const root = this.modal();
     const suggestions = [
@@ -1248,7 +1248,7 @@ export class Game {
       p.factionRank = 0;
       p.stats.influence = clamp(p.stats.influence + 10);
       p.bio.push({ year: w.year, text: `Основал(а) организацию «${f.name}».` });
-      recordHistory(w, 'Фракции', `Основана «${f.name}»`, `${p.name} ${p.surname} вложил(а) 20 000 ₽ в новую силу.`, [p.id]);
+      recordHistory(w, 'Фракции', `Основана «${f.name}»`, `${p.name} ${p.surname} вложил(а) $20 000 в новую силу.`, [p.id]);
       this.toast(`«${f.name}» основана!`);
       this.beep('event');
       this.closeModal();
@@ -1317,11 +1317,11 @@ export class Game {
         <div class="statrow"><span>Преданность</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.loyalty)}%;background:#22a55b"></div></div><b>${Math.round(rel.loyalty)}</b></div>` : '<div class="mini">Вы ещё не знакомы.</div>'}
         <div class="modal-opts">
           ${other.died == null && !other.isPlayer && this.isCloseRelative(p, other) ? '<button class="btn primary" data-switch>Управлять этим персонажем</button>' : ''}
-          ${other.died == null && rel && rel.knowledge !== 'personal' ? '<button class="btn" data-talk="research">Разузнать (−200 ₽)</button>' : ''}
+          ${other.died == null && rel && rel.knowledge !== 'personal' ? '<button class="btn" data-talk="research">Разузнать (−$200)</button>' : ''}
           ${other.died == null && RACES[p.race] && this.racialTalkLabel(p.race) ? `<button class="btn" data-talk="racial">${esc(this.racialTalkLabel(p.race))}</button>` : ''}
           ${other.died == null ? `
           <button class="btn" data-talk="chat">Поговорить</button>
-          <button class="btn" data-talk="gift">Подарок (−500 ₽)</button>
+          <button class="btn" data-talk="gift">Подарок (−$500)</button>
           <button class="btn" data-talk="help">Помочь</button>
           <button class="btn" data-talk="confess">Признаться в симпатии</button>
           ${ageOf(w, p) >= 25 && ageOf(w, other) <= ageOf(w, p) - 5 && p.stats.influence >= 40 && rel?.type !== 'mentor' && rel?.type !== 'student' ? '<button class="btn" data-talk="mentor">Взять в ученики</button>' : ''}
@@ -1464,14 +1464,14 @@ export class Game {
         break;
       case 'marry':
         if (ageOf(w, p) < 18 || ageOf(w, other) < 18) { this.toast('Брак доступен с 18 лет'); return; }
-        if (p.money < 1000) { this.toast('Нужно 1000 ₽ на свадьбу'); return; }
+        if (p.money < 1000) { this.toast('Нужно $1000 на свадьбу'); return; }
         p.money -= 1000;
         marry(w, this.rng, p, other);
         msg = `Свадьба! ${p.name} и ${other.name} теперь супруги.`;
         this.beep('event');
         break;
       case 'research': {
-        if (p.money < 200) { this.toast('Нужно 200 ₽'); return; }
+        if (p.money < 200) { this.toast('Нужно $200'); return; }
         p.money -= 200;
         const order = ['none', 'stories', 'documents', 'legend', 'personal'];
         const idx = order.indexOf(a.knowledge);
@@ -1487,7 +1487,7 @@ export class Game {
           p.gauges.pact = clamp((p.gauges.pact ?? 0) + 1);
           addRel(other, p, w.year, { grudge: 12, fear: 8 });
           p.secrets.push('договор с ' + other.name);
-          msg = 'Договор заключён: +5000 ₽, но теперь вы связаны.';
+          msg = 'Договор заключён: +$5000, но теперь вы связаны.';
         } else if (race === 'werewolf') {
           addRel(p, other, w.year, { trust: 8 });
           p.stats.intelligence = clamp(p.stats.intelligence + 2);
@@ -1497,7 +1497,7 @@ export class Game {
           p.stats.xp += 30;
           msg = 'Ты предупредил(а) о видении. Доверие выросло.';
         } else if (race === 'witch') {
-          if (p.money < 300) { this.toast('Нужно 300 ₽ на ингредиенты'); return; }
+          if (p.money < 300) { this.toast('Нужно $300 на ингредиенты'); return; }
           p.money -= 300;
           other.stats.health = clamp(other.stats.health + 15);
           addRel(other, p, w.year, { affection: 14 });
@@ -1646,13 +1646,13 @@ export class Game {
           return `<div class="kv"><span>${esc(f.name)}</span><b>${wars.length ? '⚔️ война: ' + wars.map(esc).join(', ') : 'мир'}</b></div>`;
         })()}
         <div class="modal-opts">
-          ${r.knownSecrets.length < r.secrets.length ? '<button class="btn primary" data-study>Изучить тайны (−300 ₽, −20 энергии)</button>' : ''}
-          ${canMove ? '<button class="btn" data-move>Переехать (−500 ₽)</button>' : ''}
+          ${r.knownSecrets.length < r.secrets.length ? '<button class="btn primary" data-study>Изучить тайны (−$300, −20 энергии)</button>' : ''}
+          ${canMove ? '<button class="btn" data-move>Переехать (−$500)</button>' : ''}
           <button class="btn ghost" data-close>Закрыть</button>
         </div>
       </div>`;
     root.querySelector('[data-study]')?.addEventListener('click', () => {
-      if (p.money < 300) { this.toast('Нужно 300 ₽'); return; }
+      if (p.money < 300) { this.toast('Нужно $300'); return; }
       if (p.needs.energy < 20) { this.toast('Нужно 20 энергии'); return; }
       const unknown = r.secrets.filter((sec) => !r.knownSecrets.includes(sec));
       if (!unknown.length) return;
@@ -1843,7 +1843,7 @@ export class Game {
         p.money += 8000;
         p.gauges.pact = clamp((p.gauges.pact ?? 0) + 1);
         p.secrets.push('договор с Бездной');
-        msg = 'Договор заключён: +8000 ₽ и вечное обязательство.';
+        msg = 'Договор заключён: +$8000 и вечное обязательство.';
         break;
       case 'spell':
         p.stats.magic = clamp(p.stats.magic + 3);
@@ -1851,7 +1851,7 @@ export class Game {
         break;
       case 'potion':
         p.money += 1500;
-        msg = 'Зелье готово: +1500 ₽ от продажи.';
+        msg = 'Зелье готово: +$1500 от продажи.';
         break;
       case 'songCharm': {
         const other = p.rels.filter((r) => r.met).map((r) => w.people.get(r.with)).find((x) => x && x.died == null);
@@ -2053,8 +2053,8 @@ export class Game {
         w.flags[`retired_${p.id}`] = true;
         const pens = 1200 + (p.careerLevel ?? 0) * 900;
         bioLine(w, p, 'Вышел(ла) на пенсию.');
-        recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход ${pens} ₽.`, [p.id]);
-        msg = `Выход на пенсию: теперь ${pens} ₽/год без работы.`;
+        recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход $${pens}.`, [p.id]);
+        msg = `Выход на пенсию: теперь $${pens}/год без работы.`;
         this.beep('event');
         break;
       }
@@ -2098,7 +2098,7 @@ export class Game {
         msg = 'Самообразование: знания прибывают.';
         break;
       case 'trade': {
-        if (p.money < 500) { this.toast('Нужно 500 ₽'); return; }
+        if (p.money < 500) { this.toast('Нужно $500'); return; }
         const region = w.regions.find((r) => r.id === p.location);
         p.money -= 500;
         p.needs.energy = clamp(p.needs.energy - 10);
@@ -2157,7 +2157,7 @@ export class Game {
         break;
       }
       case 'volunteer':
-        if (p.money < 500) { this.toast('Нужно 500 ₽'); return; }
+        if (p.money < 500) { this.toast('Нужно $500'); return; }
         p.money -= 500;
         p.rep.people = clamp(p.rep.people + 6);
         p.rep.family = clamp(p.rep.family + 2);
@@ -2230,14 +2230,14 @@ export class Game {
         break;
       }
       case 'heal': {
-        if (p.money < 1000) { this.toast('Нужно 1000 ₽'); return; }
+        if (p.money < 1000) { this.toast('Нужно $1000'); return; }
         p.money -= 1000;
         if (p.illnesses.length) {
           const worst = [...p.illnesses].sort((a, b) => b.sev - a.sev)[0];
           const res = cureIllness(p, this.rng, 0.3);
           msg = res.cured
-            ? `Лечебница вылечила: ${res.cured}! −1000 ₽.`
-            : 'Процедуры помогли частично: болезнь ослабла, но не ушла. −1000 ₽.';
+            ? `Лечебница вылечила: ${res.cured}! −$1000.`
+            : 'Процедуры помогли частично: болезнь ослабла, но не ушла. −$1000.';
           void worst;
         } else {
           p.stats.health = clamp(p.stats.health + 30);
@@ -2248,7 +2248,7 @@ export class Game {
       case 'travel': {
         const hasVehicle = p.properties.some((id) => PROPERTY_BY_ID.get(id)?.kind === 'vehicle');
         const cost = hasVehicle ? 100 : 500;
-        if (p.money < cost) { this.toast(`Нужно ${cost} ₽`); return; }
+        if (p.money < cost) { this.toast(`Нужно $${cost}`); return; }
         p.money -= cost;
         const dest = this.rng.pick(w.regions);
         p.location = dest.id;
@@ -2259,7 +2259,7 @@ export class Game {
         break;
       }
       case 'legend': {
-        if (p.money < 1000) { this.toast('Нужно 1000 ₽'); return; }
+        if (p.money < 1000) { this.toast('Нужно $1000'); return; }
         const lg = w.legends.filter((x) => !x.used).pop() ?? w.legends[w.legends.length - 1];
         if (!lg) { this.toast('Легенд пока нет'); return; }
         p.money -= 1000;
@@ -2278,7 +2278,7 @@ export class Game {
             this.beep('event');
           } else {
             p.money += 2500;
-            msg = 'В указанном месте найдено старое кладбище монет: +2500 ₽.';
+            msg = 'В указанном месте найдено старое кладбище монет: +$2500.';
           }
         } else {
           p.needs.mood = clamp(p.needs.mood - 4);
@@ -2293,7 +2293,7 @@ export class Game {
           p.money += 3000;
           p.factionRank = clamp(p.factionRank + 1, 0, 4);
           p.stats.xp += 40;
-          msg = 'Задание фракции выполнено: +3000 ₽ и ранг.';
+          msg = 'Задание фракции выполнено: +$3000 и ранг.';
         } else {
           p.stats.reputation = clamp(p.stats.reputation - 4);
           msg = 'Задание провалено. Репутация пострадала.';

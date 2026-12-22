@@ -794,7 +794,7 @@ export function yearTick(w: W): YearResult {
         if (p.isPlayer) {
           p.needs.mood = clamp(p.needs.mood - 8);
           p.stats.health = clamp(p.stats.health - 3, 1, 100);
-          logLine(w, `Дефицит бюджета: на жизнь не хватило ${lifeCost - before} ₽.`);
+          logLine(w, `Дефицит бюджета: на жизнь не хватило $${lifeCost - before}.`);
           w.flags['broke'] = w.year;
         } else if (rng.chance(0.3)) {
           p.needs.mood = clamp(p.needs.mood - 4);
@@ -812,7 +812,7 @@ export function yearTick(w: W): YearResult {
         const lost = Math.round(p.bank * 0.35);
         p.bank -= lost;
         if (p.isPlayer) {
-          logLine(w, `Банковский кризис: потеряно ${lost} ₽!`);
+          logLine(w, `Банковский кризис: потеряно $${lost}!`);
           w.flags['bank_crisis'] = w.year;
         }
         recordHistory(w, 'Экономика', 'Банковский кризис', `Вклады подешевели: −35% у вкладчиков.`, [p.id]);
@@ -1127,7 +1127,7 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
             pl.needs.mood = clamp(pl.needs.mood - 4);
             pl.needs.energy = clamp(pl.needs.energy - 10);
             bioLine(w2, pl, 'Работал(а) в тюрьме.');
-            return ['Тюремная работа: +600 ₽, но настроение ниже.'];
+            return ['Тюремная работа: +$600, но настроение ниже.'];
           } },
         { label: 'Готовить побег', needs: { stat: 'agility', min: 55 }, apply: (w2, rng2, pl) => {
             if (rng2.chance(0.5 + pl.stats.agility / 400)) {
@@ -1189,7 +1189,7 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
               if (rel) rel.grudge = clamp(rel.grudge - 45);
               addRelSafe(vengeful, pl, { grudge: -45, affection: 5 });
               bioLine(w2, pl, `Откупился(лась) от мести ${vengeful.name}.`);
-              return [`Откуп ${price} ₽ смягчил обиду.`];
+              return [`Откуп $${price} смягчил обиду.`];
             } },
           { label: 'Дать отпор', needs: { stat: 'strength', min: 60 }, apply: (w2, rng2, pl) => {
               if (rng2.chance(0.6 + pl.stats.strength / 400)) {

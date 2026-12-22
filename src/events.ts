@@ -186,7 +186,7 @@ export const PLAYER_EVENTS: Ev[] = [
           const friends = p.rels.filter((r) => r.met && r.affection >= 60).length;
           if (friends > 0) p.stats.xp += friends * 10;
           bioLine(w, p, `Отпраздновал(а) день рождения (${w.year - p.born} лет).`);
-          return [`День рождения: −${spend} ₽, настроение +15${friends ? `, ${friends} близких поздравили (+${friends * 10} опыта)` : ''}.`];
+          return [`День рождения: −$${spend}, настроение +15${friends ? `, ${friends} близких поздравили (+${friends * 10} опыта)` : ''}.`];
         } },
       { label: 'Семейный ужин', apply: (w, rng, p) => {
           p.rep.family = clamp(p.rep.family + 6);
@@ -200,7 +200,7 @@ export const PLAYER_EVENTS: Ev[] = [
           p.money -= 5000;
           p.stats.beauty = clamp(p.stats.beauty + 3);
           p.needs.mood = clamp(p.needs.mood + 12);
-          return ['Щедрый подарок себе: −5000 ₽, красота +3, настроение +12.'];
+          return ['Щедрый подарок себе: −$5000, красота +3, настроение +12.'];
         } },
     ],
   },
@@ -216,15 +216,15 @@ export const PLAYER_EVENTS: Ev[] = [
           p.needs.mood = clamp(p.needs.mood + 10);
           p.stats.influence = clamp(p.stats.influence - 3);
           bioLine(w, p, 'Вышел(ла) на пенсию.');
-          recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход — ${1200 + (p.careerLevel ?? 0) * 900} ₽.`, [p.id]);
-          return [`Пенсия! Доход теперь ${1200 + (p.careerLevel ?? 0) * 900} ₽/год без работы. Настроение +10, влияние −3.`];
+          recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход — $${1200 + (p.careerLevel ?? 0) * 900}.`, [p.id]);
+          return [`Пенсия! Доход теперь $${1200 + (p.careerLevel ?? 0) * 900}/год без работы. Настроение +10, влияние −3.`];
         } },
       { label: 'Остаться работать', apply: (w, rng, p) => {
           p.money += 5000;
           p.stats.health = clamp(p.stats.health - 5, 1, 100);
           p.stats.influence = clamp(p.stats.influence + 3);
           p.needs.mood = clamp(p.needs.mood + 2);
-          return ['Работа даёт +5000 ₽ и +3 влияния, но здоровье −5.'];
+          return ['Работа даёт +$5000 и +3 влияния, но здоровье −5.'];
         } },
       { label: 'Уйти и путешествовать', apply: (w, rng, p) => {
           p.job = null;
@@ -237,7 +237,7 @@ export const PLAYER_EVENTS: Ev[] = [
           p.needs.mood = clamp(p.needs.mood + 15);
           p.stats.influence = clamp(p.stats.influence - 2);
           bioLine(w, p, `Ушёл(ла) на пенсию и уехал(а) в ${dest.name}.`);
-          return [`Пенсия в дороге: −${spend} ₽, новый дом — ${dest.name}, настроение +15.`];
+          return [`Пенсия в дороге: −$${spend}, новый дом — ${dest.name}, настроение +15.`];
         } },
     ],
   },
@@ -257,7 +257,7 @@ export const PLAYER_EVENTS: Ev[] = [
           p.money -= spend;
           p.rep.family = clamp(p.rep.family + 8);
           p.needs.mood = clamp(p.needs.mood + 6);
-          return [`Сладости и игрушки: −${spend} ₽, семья +8, настроение +6.`];
+          return [`Сладости и игрушки: −$${spend}, семья +8, настроение +6.`];
         } },
       { label: 'Рассказывать истории', apply: (w, rng, p) => {
           p.stats.xp += 40;
@@ -325,7 +325,7 @@ export const PLAYER_EVENTS: Ev[] = [
           p.needs.mood = clamp(p.needs.mood - 5);
           p.stats.influence = clamp(p.stats.influence + 1);
           bioLine(w, p, 'Ушёл(ла) с работы с компенсацией.');
-          return [`Компенсация: +${severance} ₽, работа потеряна, настроение −5.`];
+          return [`Компенсация: +$${severance}, работа потеряна, настроение −5.`];
         } },
       { label: 'Уйти по-своему', apply: (w, rng, p) => {
           p.job = null;
@@ -353,7 +353,7 @@ export const PLAYER_EVENTS: Ev[] = [
           p.needs.mood = clamp(p.needs.mood - 10);
           p.stats.influence = clamp(p.stats.influence + 3);
           bioLine(w, p, 'Залился работой после потери.');
-          return ['Работа спасает: +8000 ₽, влияние +3, настроение −10.'];
+          return ['Работа спасает: +$8000, влияние +3, настроение −10.'];
         } },
       { label: 'Сохранить память', apply: (w, rng, p) => {
           p.stats.xp += 50;
@@ -380,9 +380,9 @@ export const PLAYER_EVENTS: Ev[] = [
             const other = rng.pick(cand);
             addRel(p, other, w.year, { affection: 10, attraction: 15 });
             addRel(other, p, w.year, { affection: 8, attraction: 12 });
-            return [`Фестиваль: −500 ₽, отличное настроение. Познакомился(ась) с ${other.name} ${other.surname}.`];
+            return [`Фестиваль: −$500, отличное настроение. Познакомился(ась) с ${other.name} ${other.surname}.`];
           }
-          return ['Фестиваль удался: −500 ₽, настроение +15.'];
+          return ['Фестиваль удался: −$500, настроение +15.'];
         } },
       { label: 'Помочь бедным', apply: (w, rng, p) => {
           const give = Math.min(p.money, 1000);
@@ -390,13 +390,13 @@ export const PLAYER_EVENTS: Ev[] = [
           p.rep.people = clamp(p.rep.people + 8);
           p.rep.family = clamp(p.rep.family + 3);
           p.needs.mood = clamp(p.needs.mood + 6);
-          return [`Щедрость: −${give} ₽, репутация среди людей +8.`];
+          return [`Щедрость: −$${give}, репутация среди людей +8.`];
         } },
       { label: 'Поработать на ярмарке', apply: (w, rng, p) => {
           p.money += 2000;
           p.needs.energy = clamp(p.needs.energy - 15);
           p.needs.mood = clamp(p.needs.mood - 3);
-          return ['Ярмарка оплатила работу: +2000 ₽, но сил ушло много.'];
+          return ['Ярмарка оплатила работу: +$2000, но сил ушло много.'];
         } },
     ],
   },
@@ -435,18 +435,18 @@ export const PLAYER_EVENTS: Ev[] = [
             const profit = Math.round(rng.range(1500, 5000));
             p.money += profit;
             p.rep.people = clamp(p.rep.people + 2);
-            return [`Лоток окупился: +${profit} ₽.`];
+            return [`Лоток окупился: +$${profit}.`];
           }
           p.money = Math.max(0, p.money - 800);
           p.needs.mood = clamp(p.needs.mood - 4);
-          return ['Товар залежался: −800 ₽.'];
+          return ['Товар залежался: −$800.'];
         } },
       { label: 'Состязания', apply: (w, rng, p) => {
           if (rng.chance(0.4 + p.stats.strength / 300)) {
             p.money += 3000;
             p.rep.people = clamp(p.rep.people + 6);
             p.stats.strength = clamp(p.stats.strength + 1);
-            return ['Победа в турнире: +3000 ₽ и слава.'];
+            return ['Победа в турнире: +$3000 и слава.'];
           }
           p.stats.health = clamp(p.stats.health - 8, 1, 100);
           p.needs.mood = clamp(p.needs.mood - 5);
@@ -474,7 +474,7 @@ export const PLAYER_EVENTS: Ev[] = [
       { label: 'Запастись провизией', apply: (w, rng, p) => {
           p.money += 1200;
           p.needs.hunger = clamp(p.needs.hunger - 15);
-          return ['Закрома полны: +1200 ₽ и сытость.'];
+          return ['Закрома полны: +$1200 и сытость.'];
         } },
       { label: 'Ночь суеверий', apply: (w, rng, p) => {
           if (rng.chance(0.6)) {
@@ -505,16 +505,16 @@ export const PLAYER_EVENTS: Ev[] = [
           if (p.money < price) {
             p.needs.mood = clamp(p.needs.mood - 6);
             bioLine(w, p, 'Не смог(ла) оплатить лечение.');
-            return [`Лечение стоит ${price} ₽ — у тебя нет денег. Пришлось терпеть.`];
+            return [`Лечение стоит $${price} — у тебя нет денег. Пришлось терпеть.`];
           }
           p.money -= price;
           const cured = cureIllnessLocal(p, rng, 0.25);
           if (cured) {
             bioLine(w, p, `Вылечился(лась): ${cured}.`);
-            return [`Лечение удалось: ${cured} побеждена. −${price} ₽.`];
+            return [`Лечение удалось: ${cured} побеждена. −$${price}.`];
           }
           p.needs.mood = clamp(p.needs.mood - 4);
-          return [`Дорого, но без толка: болезнь ушла на неделю, потом вернулась. −${price} ₽.`];
+          return [`Дорого, но без толка: болезнь ушла на неделю, потом вернулась. −$${price}.`];
         } },
       { label: 'Терпеть', apply: (w, rng, p) => {
           p.needs.mood = clamp(p.needs.mood - 8);
@@ -552,8 +552,8 @@ export const PLAYER_EVENTS: Ev[] = [
           const fine = Math.max(1000, Math.round(p.money * 0.3));
           p.money = Math.max(0, p.money - fine);
           p.stats.suspicion = clamp(p.stats.suspicion - 30);
-          bioLine(w, p, `Заплатил(а) штраф ${fine} ₽.`);
-          return [`Штраф ${fine} ₽ ушёл в казну. Подозрение упало.`];
+          bioLine(w, p, `Заплатил(а) штраф $${fine}.`);
+          return [`Штраф $${fine} ушёл в казну. Подозрение упало.`];
         } },
       { label: 'Отсидеть срок', apply: (w, rng, p) => jailTime(w, p, rng.range(1, 3)) },
       { label: 'Сбежать', needs: { stat: 'agility', min: 60 }, apply: (w, rng, p) => {
@@ -695,7 +695,7 @@ export const PLAYER_EVENTS: Ev[] = [
           bioLine(w, p, `Нашёл(ла) артефакт «${art.name}».`);
           return [`Твой трофей: «${art.name}». Сила артефакта течёт в тебе.`];
         } },
-      { label: 'Отнести в музей', apply: (w, rng, p) => { p.money += 3000; p.stats.reputation = clamp(p.stats.reputation + 5); p.stats.xp += 25; bioLine(w, p, 'Отдал(а) находку в музей.'); return ['Музей доволен: +3000 ₽ и уважение города.']; } },
+      { label: 'Отнести в музей', apply: (w, rng, p) => { p.money += 3000; p.stats.reputation = clamp(p.stats.reputation + 5); p.stats.xp += 25; bioLine(w, p, 'Отдал(а) находку в музей.'); return ['Музей доволен: +$3000 и уважение города.']; } },
       { label: 'Изучить', apply: (w, rng, p) => { p.stats.intelligence = clamp(p.stats.intelligence + 4); p.stats.magic = clamp(p.stats.magic + 4); p.stats.xp += 35; bioLine(w, p, 'Изучил(а) древний предмет.'); return ['Ты разобрался(лась) в предмете: знания и магия усилились.']; } },
     ],
   },
@@ -740,8 +740,8 @@ export const PLAYER_EVENTS: Ev[] = [
     when: (w, p) => p.factionId !== null,
     text: (w, p) => 'Фракция даёт задание. Оплата и ранг — на кону, но и риск тоже.',
     options: [
-      { label: 'Выполнить блестяще', apply: (w, rng, p) => { p.money += 4000; p.stats.xp += 60; p.factionRank = clamp(p.factionRank + 1, 0, 4); p.stats.reputation = clamp(p.stats.reputation + 4); bioLine(w, p, 'Выполнил(а) задание фракции.'); return ['Задание выполнено: +4000 ₽ и повышение ранга.']; } },
-      { label: 'Выполнить как получится', apply: (w, rng, p) => { p.money += 1500; p.stats.xp += 25; return ['Задание выполнено вполсилы: +1500 ₽.']; } },
+      { label: 'Выполнить блестяще', apply: (w, rng, p) => { p.money += 4000; p.stats.xp += 60; p.factionRank = clamp(p.factionRank + 1, 0, 4); p.stats.reputation = clamp(p.stats.reputation + 4); bioLine(w, p, 'Выполнил(а) задание фракции.'); return ['Задание выполнено: +$4000 и повышение ранга.']; } },
+      { label: 'Выполнить как получится', apply: (w, rng, p) => { p.money += 1500; p.stats.xp += 25; return ['Задание выполнено вполсилы: +$1500.']; } },
       { label: 'Провалить', apply: (w, rng, p) => { p.stats.reputation = clamp(p.stats.reputation - 8); p.needs.mood = clamp(p.needs.mood - 8); const f = p.factionId != null ? w.factions.get(p.factionId) : null; if (f) f.rep = clamp(f.rep - 5); bioLine(w, p, 'Провалил(а) задание фракции.'); return ['Провал: репутация фракции пострадала.']; } },
       {
         label: 'Военная операция',
@@ -759,10 +759,10 @@ export const PLAYER_EVENTS: Ev[] = [
             p.stats.health = clamp(p.stats.health - rng.range(10, 25), 1, 100);
             p.stats.suspicion = clamp(p.stats.suspicion + 6);
             if (f) recordHistory(w, 'Война', `Операция «${f.name}»`, `${p.name} ${p.surname} вышел(ла) из операции раненым(ой).`, [p.id]);
-            return ['Операция удалась: +8000 ₽ и ранг, но ты ранен(а).'];
+            return ['Операция удалась: +$8000 и ранг, но ты ранен(а).'];
           }
           if (f) recordHistory(w, 'Война', `Операция «${f.name}»`, `${p.name} ${p.surname} блестяще выполнил(а) задачу.`, [p.id]);
-          return ['Операция удалась: +8000 ₽, опыт и военный ранг.'];
+          return ['Операция удалась: +$8000, опыт и военный ранг.'];
         },
       },
     ],
@@ -773,7 +773,7 @@ export const PLAYER_EVENTS: Ev[] = [
     text: (w, p) => 'Карты, ставки, удача. Деньги любят смелых — и ненавидят жадных.',
     options: [
       { label: 'Ставить всё', hint: 'риск', needs: { trait: 'greedy' }, apply: (w, rng, p) => { if (rng.chance(0.4)) { p.money += p.money > 0 ? 5000 : 3000; p.rep.criminal = clamp(p.rep.criminal + 2); p.needs.mood = clamp(p.needs.mood + 10); return ['Удача на твоей стороне: выигрыш!']; } p.money = Math.max(0, p.money - 3000); p.needs.mood = clamp(p.needs.mood - 10); return ['Ставка проиграна. Карман легче.']; } },
-      { label: 'Ставить немного', apply: (w, rng, p) => { if (rng.chance(0.55)) { p.money += 800; return ['Маленький выигрыш: +800 ₽.']; } p.money = Math.max(0, p.money - 500); return ['Мелкий проигрыш: −500 ₽.']; } },
+      { label: 'Ставить немного', apply: (w, rng, p) => { if (rng.chance(0.55)) { p.money += 800; return ['Маленький выигрыш: +$800.']; } p.money = Math.max(0, p.money - 500); return ['Мелкий проигрыш: −$500.']; } },
       { label: 'Не играть', apply: (w, rng, p) => { p.stats.stability = clamp(p.stats.stability + 2); return ['Ты сохранил(а) деньги и спокойствие.']; } },
     ],
   },
@@ -782,7 +782,7 @@ export const PLAYER_EVENTS: Ev[] = [
     when: (w, p) => p.parents.length > 0 || p.children.length > 0 || p.spouseIds.length > 0,
     text: (w, p) => 'Близкий человек заболел. Лечение стоит денег, время — нет.',
     options: [
-      { label: 'Оплатить лечение', hint: '−3000 ₽', apply: (w, rng, p) => {
+      { label: 'Оплатить лечение', hint: '−$3000', apply: (w, rng, p) => {
           const kin = [...p.parents, ...p.children, ...p.spouseIds].map((id) => personAlive(w, id)).find((x) => !!x);
           if (!kin) return ['Оказалось, тревога ложная.'];
           if (p.money < 3000) return ['Денег не хватило. Состояние близкого — под вопросом.'];
@@ -909,7 +909,7 @@ export const RACE_STORIES: RaceStory[] = [
       text: () => 'Двор Бездны зовёт: престол пуст, и демоны уже точат когти.',
       options: [
         { label: 'Заявить о праве', apply: (w2, rng, pl) => { if (rng.chance(0.35 + pl.gauges.authority / 300)) { pl.gauges.authority = clamp((pl.gauges.authority ?? 0) + 40); pl.stats.influence = clamp(pl.stats.influence + 15); bioLine(w2, pl, 'Занял(а) трон Бездны.'); return ['Ты сидишь на троне. Двор склоняется.']; } pl.stats.health = clamp(pl.stats.health - 25); return ['Соперники оказались жестче. Ты отступил(а).']; } },
-        { label: 'Торговаться о доле', apply: (w2, rng, pl) => { pl.money += 15000; pl.gauges.pact = clamp((pl.gauges.pact ?? 0) + 1); return ['Ты выторговал(а) долю владений: +15000 ₽ и договор.']; } },
+        { label: 'Торговаться о доле', apply: (w2, rng, pl) => { pl.money += 15000; pl.gauges.pact = clamp((pl.gauges.pact ?? 0) + 1); return ['Ты выторговал(а) долю владений: +$15000 и договор.']; } },
       ] }) },
   { race: 'witch', minRank: 2, flag: 'story_witch_book', build: (w, p) => ({
       id: 'st_book', title: 'Древняя книга заклинаний',
@@ -922,7 +922,7 @@ export const RACE_STORIES: RaceStory[] = [
       id: 'st_hoard', title: 'Древнее логово',
       text: () => 'Гора в центре Чёрного леса хранит сокровищницу дракона, умершего век назад.',
       options: [
-        { label: 'Занять логово', apply: (w2, rng, pl) => { pl.money += 40000; pl.properties.push('hoard'); pl.gauges.scale = clamp((pl.gauges.scale ?? 0) + 15); bioLine(w2, pl, 'Занял(а) древнее логово.'); return ['Сокровищница твоя: +40000 ₽ и чешуя окрепла.']; } },
+        { label: 'Занять логово', apply: (w2, rng, pl) => { pl.money += 40000; pl.properties.push('hoard'); pl.gauges.scale = clamp((pl.gauges.scale ?? 0) + 15); bioLine(w2, pl, 'Занял(а) древнее логово.'); return ['Сокровищница твоя: +$40000 и чешуя окрепла.']; } },
         { label: 'Уважить покойного', apply: (w2, rng, pl) => { pl.stats.reputation = clamp(pl.stats.reputation + 6); pl.stats.xp += 60; return ['Дух дракона благословил тебя.']; } },
       ] }) },
   { race: 'lich', minRank: 2, flag: 'story_lich_anchor', build: (w, p) => ({
@@ -972,7 +972,7 @@ export const RACE_STORIES: RaceStory[] = [
       id: 'st_colony', title: 'Сеть убежищ',
       text: () => 'Другие ткачихи предлагают объединить логова в единую сеть.',
       options: [
-        { label: 'Построить сеть', apply: (w2, rng, pl) => { pl.gauges.web = clamp((pl.gauges.web ?? 0) + 30); pl.stats.influence = clamp(pl.stats.influence + 6); pl.money += 8000; bioLine(w2, pl, 'Объединил(а) логова в сеть.'); return ['Сеть убежищ оплела регион: +8000 ₽ и власть.']; } },
+        { label: 'Построить сеть', apply: (w2, rng, pl) => { pl.gauges.web = clamp((pl.gauges.web ?? 0) + 30); pl.stats.influence = clamp(pl.stats.influence + 6); pl.money += 8000; bioLine(w2, pl, 'Объединил(а) логова в сеть.'); return ['Сеть убежищ оплела регион: +$8000 и власть.']; } },
         { label: 'Остаться одной', apply: (w2, rng, pl) => { pl.gauges.web = clamp((pl.gauges.web ?? 0) + 15); return ['Твоя паутина стала плотнее.']; } },
       ] }) },
   { race: 'hybrid', minRank: 2, flag: 'story_hybrid_three', build: (w, p) => ({

@@ -302,7 +302,7 @@ console.log('SIM: эпохи');
   const money0 = p.money;
   w.year = 2199; // будущее: оплата ×4.5
   yearTick(w);
-  ok(p.money > money0, `работа в будущем платит больше (${p.money - money0} ₽)`);
+  ok(p.money > money0, `работа в будущем платит больше ($${p.money - money0})`);
 }
 
 console.log('SIM: секретная форма');
@@ -689,7 +689,7 @@ console.log('SIM: расходы на жизнь списываются');
   p.money = 10000;
   const m0 = p.money;
   yearTick(w);
-  ok(p.money < m0 && p.money > m0 - 3000, `списано на жизнь: ${m0 - p.money} ₽ (осталось ${p.money})`);
+  ok(p.money < m0 && p.money > m0 - 3000, `списано на жизнь: $${m0 - p.money} (осталось ${p.money})`);
   // без денег — штраф настроению и здоровью
   const p2 = makePerson(w, rng, { race: 'human', gender: 'f' });
   p2.money = 0;
@@ -737,7 +737,7 @@ console.log('SIM: событие правосудия (штраф, срок, п�
   // штраф
   p.money = 5000;
   const fineLines = ev.options[0].apply(w, rng, p);
-  ok(p.money < 5000 && p.stats.suspicion < 75, `штраф: −${5000 - p.money} ₽, подозрение ${p.stats.suspicion}`);
+  ok(p.money < 5000 && p.stats.suspicion < 75, `штраф: −$${5000 - p.money}, подозрение ${p.stats.suspicion}`);
   ok(fineLines.length > 0, 'строки штрафа');
   // срок
   p.job = 'guard';
@@ -812,7 +812,7 @@ console.log('SIM: событие болезни с выбором лечения
   ok(!!ev.when && ev.when(w, p), 'флаг текущего года — событие активно');
   const m0 = p.money;
   ev.options[0].apply(w, rng, p);
-  ok(p.money < m0, `лечение стоило ${m0 - p.money} ₽`);
+  ok(p.money < m0, `лечение стоило $${m0 - p.money}`);
   // магическое исцеление требует магии
   ok(!!ev.options[2].needs && p.stats.magic < (ev.options[2].needs.min ?? 0), 'магия 40+ требуется');
 }
@@ -1227,7 +1227,7 @@ console.log('SIM: пенсия — доход после выхода на пе�
   yearTick(a.w);
   yearTick(b.w);
   ok(a.p.died == null && b.p.died == null, 'оба дожили до конца года');
-  ok(a.p.money - b.p.money === pens, `пенсионер получил ровно ${pens} ₽ больше: ${a.p.money - b.p.money}`);
+  ok(a.p.money - b.p.money === pens, `пенсионер получил ровно $${pens} больше: ${a.p.money - b.p.money}`);
 }
 
 console.log('SIM: события старости');

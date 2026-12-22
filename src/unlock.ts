@@ -76,7 +76,7 @@ export const ACHIEVEMENTS: AchDef[] = [
   { id: 'relic_hoarder', name: 'Реликварий', desc: 'Найди 3 артефакта мира', secret: true, check: (_w, p) => p.artifacts.length >= 3 },
   { id: 'first_power', name: 'Первая сила', desc: 'Принять дар своей природы', check: (w) => w.flags['awakened'] === true },
   { id: 'legend', name: 'Легенда', desc: 'Репутация 90+', check: (w, p) => p.stats.reputation >= 90 },
-  { id: 'wealth', name: 'Богач', desc: 'Накопить 100 000 ₽', check: (w, p) => p.money >= 100000 },
+  { id: 'wealth', name: 'Богач', desc: 'Накопить $100 000', check: (w, p) => p.money >= 100000 },
   { id: 'founder', name: 'Основатель', desc: 'Возглавить фракцию', check: (w, p) => p.factionId != null && w.factions.get(p.factionId)?.leaderId === p.id },
   { id: 'dynasty', name: 'Династия', desc: '3 и более детей', check: (w, p) => p.children.length >= 3 },
   { id: 'longlived', name: 'Долгожитель', desc: 'Дожить до 100 лет', check: (w, p) => (p.died ?? w.year) - p.born >= 100 },

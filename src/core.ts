@@ -43,7 +43,7 @@ export function round2(v: number): number {
 export function fmtMoney(n: number): string {
   const sign = n < 0 ? '−' : '';
   const v = Math.abs(Math.round(n));
-  return `${sign}${v.toLocaleString('ru-RU')} ₽`;
+  return `${sign}$${v.toLocaleString('ru-RU')}`;
 }
 
 export function fmtNum(n: number): string {
