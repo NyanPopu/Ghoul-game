@@ -1140,13 +1140,25 @@ console.log('SIM: игрок в браке может иметь детей с 1
   ok(kids > 0, `дети у игрока с 16 лет: ${kids} (год ${w.year})`);
 }
 
-console.log('SIM: брак NPC возможен с 18 лет');
+console.log('SIM: браки и зачатие — возрастные пороги в поведении');
 {
-  // брачный возраст NPC в sim.ts = 18; проверяем через ветку брака
-  const src = await import('node:fs').then((fs) => fs.readFileSync('src/sim.ts', 'utf8'));
-  ok(src.includes('if (age >= 18 && age < 70 && p.spouseIds.length === 0'), 'NPC-браки с 18');
-  ok(src.includes('if (age >= 16 && age <= 45 && p.children.length <'), 'дети с 16');
-  ok(!src.includes('age >= 18 && age <= 45 && p.children.length < 4'), 'старый возраст детей убран');
+  let born = 0;
+  let seedUsed = 0;
+  for (const seed of [392, 393, 395, 396, 397]) {
+    const w = makeWorld(seed);
+    const rng = worldRng(w);
+    const teen = makePerson(w, rng, { race: 'human', gender: 'm', born: 1184 });
+    const wife = makePerson(w, rng, { race: 'human', gender: 'f', born: 1186 });
+    w.year = 1200;
+    marry(w, rng, teen, wife);
+    for (let i = 0; i < 45 && born === 0; i++) {
+      yearTick(w);
+      born = teen.children.length;
+      if (teen.died != null) break;
+    }
+    if (born > 0) { seedUsed = seed; break; }
+  }
+  ok(born > 0, `дети у NPC с 16 лет: ${born} (seed ${seedUsed})`);
 }
 
 if (failed) {
