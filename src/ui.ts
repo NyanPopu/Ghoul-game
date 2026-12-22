@@ -405,11 +405,16 @@ export class Game {
         </nav>
       </div>`;
 
-    // восстановление позиции скролла (сразу и после кадра — против авто-скролла браузера)
+    // восстановление позиции скролла (сразу и после кадра — против авто-скролла браузера):
+    // вертикально — контент, горизонтально — нижняя навигация (перерисовка её пересоздаёт)
     const docTop = document.scrollingElement?.scrollTop ?? 0;
+    const navBefore = this.root.querySelector('.bottomnav') as HTMLElement | null;
+    const navLeft = navBefore?.scrollLeft ?? 0;
     const restoreScroll = () => {
       const c = this.root.querySelector('#g-content') as HTMLElement | null;
       if (c) c.scrollTop = keepScroll;
+      const n = this.root.querySelector('.bottomnav') as HTMLElement | null;
+      if (n && navLeft) n.scrollLeft = navLeft;
       if (document.scrollingElement) document.scrollingElement.scrollTop = docTop;
     };
     restoreScroll();
