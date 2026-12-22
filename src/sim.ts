@@ -1115,6 +1115,12 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
     if (wid && (!wid.when || wid.when(w, p))) return wid;
   }
 
+  // свадьба: церемония в год после женитьбы
+  if (w.flags[`wedding_${p.id}`] === w.year) {
+    const wed = PLAYER_EVENTS.find((e) => e.id === 'wedding');
+    if (wed && (!wed.when || wed.when(w, p))) return wed;
+  }
+
   // тюрьма: каждый год — выбор
   if (p.jailedUntil != null && p.jailedUntil > w.year) {
     const remain = p.jailedUntil - w.year;

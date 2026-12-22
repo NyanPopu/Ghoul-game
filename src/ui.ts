@@ -1467,7 +1467,8 @@ export class Game {
         if (p.money < 1000) { this.toast('Нужно $1000 на свадьбу'); return; }
         p.money -= 1000;
         marry(w, this.rng, p, other);
-        msg = `Свадьба! ${p.name} и ${other.name} теперь супруги.`;
+        w.flags[`wedding_${p.id}`] = w.year + 1; // церемония — событие следующего года
+        msg = `Брак заключён! ${p.name} и ${other.name} теперь супруги — церемония в событии года.`;
         this.beep('event');
         break;
       case 'research': {

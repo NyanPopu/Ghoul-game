@@ -1407,6 +1407,63 @@ console.log('SIM: способы знакомства привязаны к эп
   ok(PROPERTY_BY_ID.get('v_ship')?.icon === '⛵', 'корабль показывает корабль');
 }
 
+console.log('SIM: свадьба — церемония с выбором');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const wed = EV.find((e) => e.id === 'wedding')!;
+  const w = makeWorld(437);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1178 });
+  const husb = makePerson(w, rng, { race: 'human', gender: 'm', born: 1176 });
+  w.playerId = p.id;
+  w.year = 1200;
+  marry(w, rng, p, husb);
+  w.flags[`wedding_${p.id}`] = w.year + 1;
+  w.year = 1201;
+  const ev = pickPlayerEvent(w, rng, p);
+  ok(!!ev && ev.id === 'wedding', `в год брака приходит свадьба: ${ev?.id ?? 'null'}`);
+
+  p.money = 20000;
+  const m0 = p.money;
+  const mood0 = p.needs.mood;
+  const fam0 = p.rep.family;
+  wed.options[0].apply(w, rng, p); // пышная
+  ok(p.money === m0 - 10000, `пышная свадьба: −$${m0 - p.money}`);
+  ok(p.needs.mood >= mood0 && p.rep.family > fam0, `настроение ${mood0}→${Math.round(p.needs.mood)}, семья ${fam0}→${Math.round(p.rep.family)}`);
+}
+
+console.log('SIM: воспитание детей');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const par = EV.find((e) => e.id === 'parenting')!;
+  const w = makeWorld(439);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1170 });
+  w.playerId = p.id;
+  w.year = 1200;
+  const kid = spawnChild(w, rng, p, null);
+  w.year = kid.born + 5; // ребёнку 5 лет
+  ok(!!par.when && par.when(w, p), 'событие воспитания доступно при ребёнке 1–17');
+
+  const st0 = kid.stats.stability;
+  const md0 = kid.needs.mood;
+  par.options[0].apply(w, rng, p); // строго
+  ok(kid.stats.stability > st0 && kid.needs.mood < md0, `строгое воспитание: стабильность ${st0}→${Math.round(kid.stats.stability)}, настроение ${md0}→${Math.round(kid.needs.mood)}`);
+
+  const int0 = kid.stats.intelligence;
+  par.options[1].apply(w, rng, p); // свобода
+  ok(kid.stats.intelligence > int0 && kid.needs.mood > md0, 'свобода: интеллект и настроение растут');
+
+  p.money = 10000;
+  const int1 = kid.stats.intelligence;
+  par.options[2].apply(w, rng, p); // лучшая школа
+  ok(p.money === 7000 && kid.stats.intelligence > int1, `школа: −$3000, интеллект ${Math.round(kid.stats.intelligence)}`);
+
+  // возрастные рамки: 18-летний ребёнок — не воспитание
+  w.year = kid.born + 18;
+  ok(!(par.when && par.when(w, p)), 'после 17 лет воспитание не предлагается');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

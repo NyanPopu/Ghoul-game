@@ -294,6 +294,88 @@ export const PLAYER_EVENTS: Ev[] = [
         } },
     ],
   },
+  // ── семья: свадьба и воспитание ──
+  {
+    id: 'wedding', title: 'Свадьба', minAge: 18,
+    when: (w, p) => w.flags[`wedding_${p.id}`] === w.year && p.spouseIds.length > 0,
+    text: (w, p) => {
+      const sp = personAlive(w, p.spouseIds[0] ?? -1);
+      return `Церемония! ${sp ? `${p.name} и ${sp.name}` : 'Вы с супругом(ой)'} официально становитесь семьёй. Как отпраздновать?`;
+    },
+    options: [
+      { label: 'Пышная свадьба', apply: (w, rng, p) => {
+          const spend = Math.min(p.money, 10000);
+          p.money -= spend;
+          p.needs.mood = clamp(p.needs.mood + 15);
+          p.rep.people = clamp(p.rep.people + 8);
+          p.rep.family = clamp(p.rep.family + 10);
+          const friends = p.rels.filter((r) => r.met && r.affection >= 60).length;
+          p.stats.xp += friends * 5;
+          bioLine(w, p, 'Пышная свадьба: гости, музыка и подарки.');
+          return [`Свадьба мечты: −${spend} $, настроение +15, люди +8, семья +10${friends ? `, ${friends} близких подарили ${friends * 5} опыта` : ''}.`];
+        } },
+      { label: 'Скромная церемония', apply: (w, rng, p) => {
+          const spend = Math.min(p.money, 1500);
+          p.money -= spend;
+          p.needs.mood = clamp(p.needs.mood + 8);
+          p.rep.family = clamp(p.rep.family + 6);
+          p.stats.stability = clamp(p.stats.stability + 3);
+          bioLine(w, p, 'Скромная свадьба: только самые близкие.');
+          return [`Тихая церемония: −${spend} $, настроение +8, семья +6, стабильность +3.`];
+        } },
+      { label: 'Сбежать вдвоём', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood + 12);
+          p.stats.influence = clamp(p.stats.influence + 3);
+          p.rep.people = clamp(p.rep.people - 2);
+          p.stats.stability = clamp(p.stats.stability + 2);
+          bioLine(w, p, 'Сбежали со свадьбы вдвоём — самое романтичное.');
+          return ['Свадьба сорвалась, но брак состоялся: настроение +12, влияние +3, люди −2.'];
+        } },
+    ],
+  },
+  {
+    id: 'parenting', title: 'Воспитание', minAge: 16,
+    when: (w, p) => p.children.some((id) => {
+      const c = w.people.get(id);
+      return !!c && c.died == null && ageOf(w, c) >= 1 && ageOf(w, c) <= 17;
+    }),
+    text: (w, p) => {
+      const c = p.children.map((id) => w.people.get(id)).find((x) => !!x && x.died == null && ageOf(w, x) >= 1 && ageOf(w, x) <= 17)!;
+      return `${c.name} (${ageOf(w, c)} лет) ждёт твоего решения. Чему учить и как растить?`;
+    },
+    options: [
+      { label: 'Строгие рамки', apply: (w, rng, p) => {
+          const c = p.children.map((id) => w.people.get(id)).find((x) => !!x && x.died == null && ageOf(w, x) >= 1 && ageOf(w, x) <= 17)!;
+          c.stats.stability = clamp(c.stats.stability + 6);
+          c.needs.mood = clamp(c.needs.mood - 6);
+          addRel(p, c, w.year, { affection: -4 });
+          bioLine(w, p, `Строгое воспитание: ${c.name}.`);
+          return [`${c.name}: дисциплина +6 стабильности, но настроение −6 и отношения охладели.`];
+        } },
+      { label: 'Свобода и поддержка', apply: (w, rng, p) => {
+          const c = p.children.map((id) => w.people.get(id)).find((x) => !!x && x.died == null && ageOf(w, x) >= 1 && ageOf(w, x) <= 17)!;
+          c.needs.mood = clamp(c.needs.mood + 8);
+          c.stats.intelligence = clamp(c.stats.intelligence + 2);
+          addRel(p, c, w.year, { affection: 4 });
+          bioLine(w, p, `Поддерживал(а) свободу: ${c.name}.`);
+          return [`${c.name}: настроение +8, интеллект +2, вы ближе.`];
+        } },
+      { label: 'Отдать в лучшую школу', apply: (w, rng, p) => {
+          const c = p.children.map((id) => w.people.get(id)).find((x) => !!x && x.died == null && ageOf(w, x) >= 1 && ageOf(w, x) <= 17)!;
+          if (p.money < 3000) {
+            p.money -= Math.min(p.money, 500);
+            c.stats.intelligence = clamp(c.stats.intelligence + 2);
+            return [`Денег мало — лишь на дешёвые уроки (−$500): ${c.name} +2 интеллекта.`];
+          }
+          p.money -= 3000;
+          c.stats.intelligence = clamp(c.stats.intelligence + 5);
+          c.stats.xp += 30;
+          c.needs.mood = clamp(c.needs.mood + 3);
+          bioLine(w, p, `Оплатил(а) лучшую школу для ${c.name}.`);
+          return [`Лучшая школа: −$3000, ${c.name} +5 интеллекта и +30 опыта.`];
+        } },
+    ],
+  },
   // ── карьера и утраты ──
   {
     id: 'job_fired', title: 'Сокращение', minAge: 18, maxAge: 64,
