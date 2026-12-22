@@ -1,6 +1,6 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
-import { clamp, type Rng } from './core';
-import { CALLINGS, CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
+import { clamp, fmtMoney, makeRng, type Rng } from './core';
+import { CALLINGS, CRESTS, ERAS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   addRel, ageOf, ensureRel, lifespanOf, personAlive,
@@ -1197,6 +1197,72 @@ export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; mileston
   }
   void rng;
   return { msg, milestone };
+}
+
+// ─── Цели жизни: необязательные вызовы с наградами ──────────────────────────
+
+interface GoalKindDef {
+  kind: string;
+  icon: string;
+  base: number;
+  minAge?: number;
+  text: (t: number) => string;
+  prog: (w: W, p: Person) => number;
+}
+
+const GOAL_KINDS: GoalKindDef[] = [
+  { kind: 'money', icon: '💵', base: 10000, text: (t) => `Накопить ${fmtMoney(t)}`, prog: (w, p) => Math.floor(p.money) },
+  { kind: 'rep', icon: '⭐', base: 55, text: (t) => `Поднять репутацию до ${t}`, prog: (w, p) => Math.floor(p.stats.reputation) },
+  { kind: 'influence', icon: '🎭', base: 35, text: (t) => `Набрать влияние ${t}`, prog: (w, p) => Math.floor(p.stats.influence) },
+  { kind: 'level', icon: '📚', base: 8, text: (t) => `Достичь ${t} уровня жизни`, prog: (w, p) => p.stats.level },
+  { kind: 'age', icon: '⏳', base: 45, text: (t) => `Дожить до ${t} лет`, prog: (w, p) => ageOf(w, p) },
+  { kind: 'job', icon: '💼', base: 1, minAge: 14, text: () => `Устроиться на работу`, prog: (w, p) => (p.job != null ? 1 : 0) },
+  { kind: 'spouse', icon: '💍', base: 1, minAge: 18, text: () => `Вступить в брак`, prog: (w, p) => Math.min(1, p.spouseIds.length) },
+  { kind: 'children', icon: '👶', base: 2, minAge: 16, text: (t) => `Завести ${t} детей`, prog: (w, p) => p.children.length },
+  { kind: 'friends', icon: '👥', base: 3, text: (t) => `Обрести ${t} верных друзей`, prog: (w, p) => p.rels.filter((r) => r.met && r.affection >= 60).length },
+  { kind: 'travel', icon: '🧭', base: 4, minAge: 12, text: (t) => `Посетить ${t} регионов`, prog: (w, p) => p.visited.length },
+  { kind: 'artifacts', icon: '🏺', base: 2, minAge: 16, text: (t) => `Собрать ${t} артефакта`, prog: (w, p) => p.artifacts.length },
+  { kind: 'secrets', icon: '🔮', base: 3, minAge: 16, text: (t) => `Открыть ${t} тайны региона`, prog: (w, p) => w.regions.reduce((n, r) => n + r.knownSecrets.length, 0) },
+  { kind: 'vocation', icon: '🌟', base: 25, minAge: 16, text: (t) => `Достичь ${t} прогресса в призвании`, prog: (w, p) => Math.max(0, ...Object.keys(CALLINGS).map((d) => (w.flags[`callp_${p.id}_${d}`] as number) ?? 0)) },
+];
+
+/** Свежий набор из трёх целей (когда старые выполнены или их нет). */
+export function rollGoals(w: W, rng: Rng, p: Person): void {
+  const era = Math.max(0, ERAS.findIndex((e) => e === eraOfYear(w.year)));
+  const age = ageOf(w, p);
+  const pool = GOAL_KINDS.filter((k) => (k.minAge ?? 0) <= age);
+  const picked: GoalKindDef[] = [];
+  while (picked.length < 3 && pool.length) {
+    const i = rng.range(0, pool.length - 1);
+    picked.push(pool[i]);
+    pool.splice(i, 1);
+  }
+  p.goals = picked.map((k, i) => {
+    const target = k.kind === 'money' ? k.base * (era + 1) : k.base;
+    const reward = k.kind === 'money' ? Math.round(target / 4) : 1500 + era * 1500;
+    return { id: `${k.kind}_${w.year}_${i}`, kind: k.kind, icon: k.icon, text: k.text(target), target, prog: 0, done: false, reward };
+  });
+}
+
+/** Обновить прогресс целей; выполненные — отметить и выдать награду. Возвращает сообщения. */
+export function updateGoals(w: W, p: Person, msgs?: string[]): void {
+  if (p.goals.length === 0 || p.goals.every((g) => g.done)) {
+    rollGoals(w, makeRng((w.seed + p.id * 97 + w.year * 31 + p.goals.length * 7) >>> 0), p);
+  }
+  for (const g of p.goals) {
+    if (g.done) continue;
+    const def = GOAL_KINDS.find((k) => k.kind === g.kind);
+    if (!def) continue;
+    g.prog = def.prog(w, p);
+    if (g.prog >= g.target) {
+      g.done = true;
+      p.money += g.reward;
+      p.stats.xp += 50;
+      recordHistory(w, 'Цели', `Цель: ${g.text}`, `Выполнено! Награда ${fmtMoney(g.reward)} и +50 опыта.`, [p.id]);
+      bioLine(w, p, `Цель достигнута: ${g.text}.`);
+      msgs?.push(`🎯 ${g.text}! +${fmtMoney(g.reward)}`);
+    }
+  }
 }
 
 // ─── Политика фракции: лидер принимает решения ──────────────────────────────

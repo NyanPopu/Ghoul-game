@@ -282,3 +282,6 @@ input, select, textarea { font-family: inherit; font-size: 15px; }
 .dynasty .mini { color: #9fb6d4; }
 .legendbar { height: 6px; background: #e6eaef; border-radius: 4px; margin-top: 5px; overflow: hidden; }
 .legendbar div { height: 100%; background: linear-gradient(90deg, #a13bd9, #2b7de9); }
+
+.goalrow.done .ctitle { text-decoration: line-through; opacity: .55; }
+.goalrow .csub { color: var(--muted); }

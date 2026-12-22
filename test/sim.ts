@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals } from '../src/sim';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
 import type { Faction, Person, World } from '../src/types';
@@ -1680,6 +1680,42 @@ console.log('SIM: призвание — долгий путь к вершине
   const { checkAchievements } = await import('../src/unlock');
   const earned = checkAchievements(w, p);
   ok(earned.includes('Вершина призвания'), `достижение: ${earned.join(', ')}`);
+}
+
+console.log('SIM: цели жизни');
+{
+  const w = makeWorld(777);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  w.year = 1200;
+
+  updateGoals(w, p);
+  ok(p.goals.length === 3, `три цели: ${p.goals.map((g) => g.kind).join(',')}`);
+  ok(new Set(p.goals.map((g) => g.kind)).size === 3, 'виды целей уникальны');
+  ok(p.goals.every((g) => !g.done), 'все цели активны');
+  ok(p.goals.every((g) => g.target > 0 && g.reward > 0), 'у каждой цели есть цель-число и награда');
+
+  // у ребёнка не бывает брачных целей
+  const kid = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: 1197 });
+  updateGoals(w, kid);
+  ok(!kid.goals.some((g) => g.kind === 'spouse' || g.kind === 'children'), `у ребёнка нет брака/детей: ${kid.goals.map((g) => g.kind).join(',')}`);
+
+  // денежная цель выполняется и награждает
+  const mg = { id: 'money_test', kind: 'money', icon: '💵', text: 'Накопить $10000', target: 10000, prog: 0, done: false, reward: 2500 };
+  p.goals = [mg];
+  p.money = 10000;
+  const msgs: string[] = [];
+  updateGoals(w, p, msgs);
+  ok(mg.done, 'денежная цель отмечена выполненной');
+  ok(msgs.length === 1 && msgs[0].includes('🎯'), `сообщение: ${msgs[0] ?? ''}`);
+  ok(p.money === 10000 + 2500, `награда начислена: ${p.money}`);
+  ok(p.stats.xp >= 50, 'опыт за цель');
+
+  // после выполнения всех — новый набор
+  for (const g of p.goals) g.done = true;
+  updateGoals(w, p);
+  ok(p.goals.length === 3 && p.goals.some((g) => !g.done), 'новый набор целей после выполнения старых');
 }
 
 if (failed) {

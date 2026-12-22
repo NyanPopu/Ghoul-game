@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  travelArrival, vocationWork, yearTick, type World,
+  travelArrival, updateGoals, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -378,9 +378,13 @@ export class Game {
     if (!p || p.died != null) { this.renderDeath(); return; }
     const age = ageOf(w, p);
     const def = RACES[p.race];
+    updateGoals(w, p); // выдать/обновить цели жизни
     // запоминаем позицию скролла, чтобы интерфейс не прыгал вверх
     const prevContent = this.root.querySelector('#g-content') as HTMLElement | null;
     const keepScroll = prevContent ? prevContent.scrollTop : 0;
+    // горизонтальный скролл нижней навигации — тоже ДО пересоздания (иначе всегда 0)
+    const prevNav = this.root.querySelector('.bottomnav') as HTMLElement | null;
+    const keepNavLeft = prevNav ? prevNav.scrollLeft : 0;
 
     this.root.innerHTML = `
       <div class="game">
@@ -408,13 +412,11 @@ export class Game {
     // восстановление позиции скролла (сразу и после кадра — против авто-скролла браузера):
     // вертикально — контент, горизонтально — нижняя навигация (перерисовка её пересоздаёт)
     const docTop = document.scrollingElement?.scrollTop ?? 0;
-    const navBefore = this.root.querySelector('.bottomnav') as HTMLElement | null;
-    const navLeft = navBefore?.scrollLeft ?? 0;
     const restoreScroll = () => {
       const c = this.root.querySelector('#g-content') as HTMLElement | null;
       if (c) c.scrollTop = keepScroll;
       const n = this.root.querySelector('.bottomnav') as HTMLElement | null;
-      if (n && navLeft) n.scrollLeft = navLeft;
+      if (n) n.scrollLeft = keepNavLeft;
       if (document.scrollingElement) document.scrollingElement.scrollTop = docTop;
     };
     restoreScroll();
@@ -971,7 +973,6 @@ export class Game {
     const def = RACES[p.race];
     const ach = Object.entries(w.achievements);
     const secrets = p.secrets.length ? p.secrets : ['нет открытых тайн'];
-    const goals = p.goals.length ? p.goals : ['выжить и оставить след'];
     const score = lifeScore(w, p);
     const alive = [...w.people.values()].filter((x) => x.died == null);
     const fame = alive.map((x) => ({ x, f: fameOf(x) })).sort((a, b) => b.f - a.f);
@@ -999,8 +1000,12 @@ export class Game {
         }).join('')}
       </div>
       <div class="box">
-        <div class="boxtitle">🎯 Цели</div>
-        ${goals.map((g) => `<div class="mini">• ${esc(g)}</div>`).join('')}
+        <div class="boxtitle">🎯 Цели жизни</div>
+        ${p.goals.map((g) => `
+          <div class="cardrow goalrow ${g.done ? 'done' : ''}"><div class="cicon">${g.icon}</div>
+            <div class="cbody"><div class="ctitle">${esc(g.text)}</div>
+            <div class="csub">${g.done ? '✔ Выполнено · награда получена' : `${Math.min(Math.floor(g.prog), g.target)}/${g.target} · награда ${fmtMoney(g.reward)}`}</div></div>
+            ${g.done ? '<div class="chev">✔</div>' : ''}</div>`).join('') || '<div class="mini">Появятся после первого года.</div>'}
       </div>
       <div class="box">
         <div class="boxtitle">🧬 Открытые расы</div>
@@ -2474,6 +2479,13 @@ export class Game {
       });
       const ach = checkAchievements(w, np2);
       ach.forEach((a) => this.toast(`Достижение: ${a}`));
+    }
+
+    // цели жизни: прогресс и награды
+    if (np2) {
+      const goalMsgs: string[] = [];
+      updateGoals(w, np2, goalMsgs);
+      goalMsgs.slice(0, 3).forEach((m) => this.toast(m));
     }
 
     const ev = res.playerEvent ?? this.pickEvent();

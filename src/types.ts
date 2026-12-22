@@ -106,6 +106,17 @@ export interface BioEntry {
   text: string;
 }
 
+export interface LifeGoal {
+  id: string;
+  kind: string;
+  icon: string;
+  text: string;
+  target: number;
+  prog: number;
+  done: boolean;
+  reward: number;
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -140,7 +151,7 @@ export interface Person {
   origin: string;
   bio: BioEntry[];
   memories: string[];
-  goals: string[];
+  goals: LifeGoal[];
   secrets: string[];
   illnesses: { id: string; sev: number }[];
   visited: string[];
