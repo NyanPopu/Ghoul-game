@@ -1367,6 +1367,46 @@ console.log('SIM: игрок не женится без своего решен�
   }
 }
 
+console.log('SIM: ориентации — однополые отношения работают в обе стороны');
+{
+  const { orientationOk } = await import('../src/sim');
+  const w = makeWorld(433);
+  const rng = worldRng(w);
+  const hm = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  const hf = makePerson(w, rng, { race: 'human', gender: 'f' });
+  const mm = makePerson(w, rng, { race: 'human', gender: 'm' });
+  const ff = makePerson(w, rng, { race: 'human', gender: 'f' });
+  hm.orientation = 'hetero'; hf.orientation = 'hetero';
+  ok(orientationOk(hm, hf) && orientationOk(hf, hm), 'гетеро+гетеро: встречаются');
+  ok(!orientationOk(hm, mm), 'гетеро-мужчина не идёт к мужчине');
+  hm.orientation = 'homo'; mm.orientation = 'homo';
+  ok(orientationOk(hm, mm), 'гомо+гомо одного пола: встречаются');
+  ok(!orientationOk(hm, hf), 'гомо-мужчина не идёт к женщине');
+  hm.orientation = 'bi'; hf.orientation = 'hetero';
+  ok(orientationOk(hm, hf) && orientationOk(hm, mm), 'бисексуал идёт к обоим');
+  ff.orientation = 'homo';
+  ok(!orientationOk(hm, ff), 'но би-мужчина × гомо-женщина не сходятся (она любит женщин)');
+}
+
+console.log('SIM: способы знакомства привязаны к эпохам и цене');
+{
+  const { DATE_METHODS } = await import('../src/data');
+  const med = DATE_METHODS.filter((m) => 0 >= m.eraFrom && (m.eraTo == null || 0 <= m.eraTo));
+  ok(med.length === 3 && med.some((m) => m.cost === 0) && med.every((m) => m.eraTo === 0),
+    `средневековье: ${med.map((m) => m.id).join(',')}`);
+  const xv = DATE_METHODS.filter((m) => 1 >= m.eraFrom && (m.eraTo == null || 1 <= m.eraTo));
+  ok(xv.some((m) => m.cost === 0) && xv.some((m) => m.cost > 0), 'XVIII век: есть и бесплатные, и платные');
+  const modern = DATE_METHODS.filter((m) => 4 >= m.eraFrom && (m.eraTo == null || 4 <= m.eraTo));
+  ok(modern.some((m) => m.id === 'app') && modern.some((m) => m.id === 'friends') && modern.some((m) => m.cost > 0),
+    `современность: ${modern.map((m) => m.id).join(',')}`);
+  ok(!modern.some((m) => m.eraTo === 0), 'средневековые способы в современности недоступны');
+  // иконки транспорта соответствуют предметам
+  const { PROPERTY_BY_ID } = await import('../src/data');
+  ok(PROPERTY_BY_ID.get('v_broom')?.icon === '🧹', 'метла показывает метлу');
+  ok(PROPERTY_BY_ID.get('v_carriage')?.icon === '🐎', 'карета показывает карету');
+  ok(PROPERTY_BY_ID.get('v_ship')?.icon === '⛵', 'корабль показывает корабль');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

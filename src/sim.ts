@@ -330,7 +330,7 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     for (let i = 0; i < 15 && aliveList.length > 0; i++) {
       const o = aliveList[rng.range(0, aliveList.length - 1)];
       if (o.id !== p.id && !o.isPlayer && o.spouseIds.length === 0 && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 25 &&
-          (o.orientation === 'hetero' ? o.gender !== p.gender : true)) candidates.push(o);
+          orientationOk(p, o)) candidates.push(o);
     }
     if (candidates.length) {
       const partner = rng.pick(candidates);
@@ -360,6 +360,16 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     });
     p.rels = p.rels.slice(0, 90);
   }
+}
+
+/** Совпадают ли ориентации: нравится ли b персоне a и наоборот. */
+export function orientationOk(a: Person, b: Person): boolean {
+  const likes = (self: Person, other: Person): boolean => {
+    if (self.orientation === 'bi') return true;
+    if (self.orientation === 'homo') return self.gender === other.gender;
+    return self.gender !== other.gender;
+  };
+  return likes(a, b) && likes(b, a);
 }
 
 function canMeetSimple(a: Person, b: Person): boolean {

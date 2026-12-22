@@ -60,6 +60,36 @@ export const FACTION_DEFS: { key: string; name: string; type: string; ideology: 
 
 export interface PropertyDef extends Property {}
 
+/** Способы начать отношения: свои у каждой эпохи, есть бесплатные и платные. */
+export interface DateMethod {
+  id: string;
+  icon: string;
+  name: string;
+  cost: number;
+  /** индекс эпохи от (включительно) */
+  eraFrom: number;
+  /** индекс эпохи до (включительно), если не задан — до конца времён */
+  eraTo?: number;
+  /** базовый шанс успеха 0..1 */
+  base: number;
+  /** ключевой стат, улучшающий шанс (+стат/400) */
+  stat?: string;
+}
+
+export const DATE_METHODS: DateMethod[] = [
+  // Средневековье
+  { id: 'song', icon: '🎵', name: 'Песнь под окном', cost: 0, eraFrom: 0, eraTo: 0, base: 0.3, stat: 'beauty' },
+  { id: 'match', icon: '💍', name: 'Сватовство через старейшин', cost: 2000, eraFrom: 0, eraTo: 0, base: 0.5, stat: 'influence' },
+  { id: 'tournament', icon: '⚔️', name: 'Турнир в честь дамы', cost: 5000, eraFrom: 0, eraTo: 0, base: 0.35, stat: 'strength' },
+  // Новое время (XVIII–XIX)
+  { id: 'ball', icon: '🩰', name: 'Бал-свидание', cost: 1500, eraFrom: 1, eraTo: 2, base: 0.4, stat: 'beauty' },
+  { id: 'paper', icon: '📜', name: 'Объявление в газете', cost: 500, eraFrom: 1, eraTo: 2, base: 0.45 },
+  { id: 'friends', icon: '🤝', name: 'Через друзей', cost: 0, eraFrom: 1, base: 0.4 },
+  // XX век и дальше
+  { id: 'club', icon: '🪩', name: 'Вечеринка в клубе', cost: 800, eraFrom: 3, base: 0.4, stat: 'beauty' },
+  { id: 'app', icon: '📱', name: 'Знакомство в сети', cost: 300, eraFrom: 3, base: 0.45, stat: 'intelligence' },
+];
+
 export const PROPERTY_CATALOG: Record<string, PropertyDef[]> = {
   northwood: [
     { id: 'n_house', name: 'Дом у леса', region: 'northwood', price: 40000, income: 0, kind: 'house' },
@@ -114,11 +144,11 @@ export const PROPERTY_CATALOG: Record<string, PropertyDef[]> = {
   ],
   // покупки, доступные в любом регионе
   __global__: [
-    { id: 'v_carriage', name: 'Карета', region: '__global__', price: 8000, income: 0, kind: 'vehicle', desc: 'Путешествия дешевле (−400 ₽).' },
-    { id: 'v_broom', name: 'Летающая метла', region: '__global__', price: 20000, income: 0, kind: 'vehicle', desc: 'Быстрые перелёты (−400 ₽).' },
-    { id: 'v_bike', name: 'Мотоцикл', region: '__global__', price: 30000, income: 0, kind: 'vehicle', desc: 'Дорога без лошадей (−400 ₽).' },
-    { id: 'v_ship', name: 'Ветроход', region: '__global__', price: 70000, income: 0, kind: 'vehicle', desc: 'Свой корабль (−400 ₽).' },
-    { id: 'v_dragonship', name: 'Драконий корабль', region: '__global__', price: 200000, income: 0, kind: 'vehicle', desc: 'Летает и плавает (−400 ₽).' },
+    { id: 'v_carriage', name: 'Карета', region: '__global__', price: 8000, income: 0, kind: 'vehicle', icon: '🐎', desc: 'Путешествия дешевле (−400 ₽).' },
+    { id: 'v_broom', name: 'Летающая метла', region: '__global__', price: 20000, income: 0, kind: 'vehicle', icon: '🧹', desc: 'Быстрые перелёты (−400 ₽).' },
+    { id: 'v_bike', name: 'Мотоцикл', region: '__global__', price: 30000, income: 0, kind: 'vehicle', icon: '🏍️', desc: 'Дорога без лошадей (−400 ₽).' },
+    { id: 'v_ship', name: 'Ветроход', region: '__global__', price: 70000, income: 0, kind: 'vehicle', icon: '⛵', desc: 'Свой корабль (−400 ₽).' },
+    { id: 'v_dragonship', name: 'Драконий корабль', region: '__global__', price: 200000, income: 0, kind: 'vehicle', icon: '🐉', desc: 'Летает и плавает (−400 ₽).' },
     { id: 'c_portrait', name: 'Портрет предка', region: '__global__', price: 15000, income: 0, kind: 'collection', desc: 'Глядит одобрительно.', effect: { stat: 'reputation', per: 0.3, label: 'репутация' } },
     { id: 'c_trophies', name: 'Витрина трофеев', region: '__global__', price: 35000, income: 0, kind: 'collection', desc: 'Гости молчат.', effect: { stat: 'influence', per: 0.3, label: 'влияние' } },
     { id: 'c_library', name: 'Библиотека редкостей', region: '__global__', price: 45000, income: 200, kind: 'collection', desc: 'Редкие фолианты.', effect: { stat: 'intelligence', per: 0.4, label: 'интеллект' } },

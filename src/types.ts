@@ -198,6 +198,7 @@ export interface Property {
   income: number;
   kind: 'house' | 'flat' | 'estate' | 'lair' | 'tower' | 'lab' | 'shrine' | 'vehicle' | 'collection';
   desc?: string;
+  icon?: string;
   effect?: { stat: string; per: number; label: string };
 }
 

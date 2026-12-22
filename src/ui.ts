@@ -1,10 +1,10 @@
 // ─── Интерфейс в стиле BitLife-скриншотов: синяя шапка, серые секции, карточки
 import { clamp, fmtMoney, type Rng } from './core';
-import { ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES } from './data';
+import { DATE_METHODS, ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES, type DateMethod } from './data';
 import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
-  addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, personAlive, recordHistory, resolveEvent,
+  addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
@@ -688,13 +688,103 @@ export class Game {
       ${age < 6 ? kidActs : selfImprove}`;
   }
 
+  /** Шанс успеха способа знакомства для персонажа. */
+  private dateChance(p: Person, m: DateMethod): number {
+    const statVal = m.stat ? (((p.stats as unknown as Record<string, number>)[m.stat] ?? 40)) : 40;
+    const friends = p.rels.filter((r) => r.met && (r.type === 'friend' || r.type === 'bestfriend')).length;
+    const friendBonus = m.id === 'friends' ? Math.min(0.3, friends * 0.05) : 0;
+    return Math.min(0.9, m.base + statVal / 400 + friendBonus);
+  }
+
+  /** Начать отношения выбранным способом: познакомить с совпадающим по ориентации кандидатом. */
+  private startDating(methodId: string): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const m = DATE_METHODS.find((x) => x.id === methodId);
+    if (!m) return;
+    if (p.jailedUntil != null && p.jailedUntil > w.year) { this.toast('Ты в тюрьме'); return; }
+    if (ageOf(w, p) < 16) { this.toast('Отношения — с 16 лет'); return; }
+    const eraIdx = ERAS.indexOf(eraOfYear(w.year));
+    if (eraIdx < m.eraFrom || (m.eraTo != null && eraIdx > m.eraTo)) { this.toast('Способ недоступен в этой эпохе'); return; }
+    if (p.spouseIds.length) { this.toast('Ты уже в браке — сначала развод'); return; }
+    const cdKey = `act_${p.id}_date_${m.id}`;
+    if (w.year < ((w.flags[cdKey] as number) ?? 0)) { this.toast('Уже пробовали в этом году'); return; }
+    if (p.money < m.cost) { this.toast(`Нужно ${fmtMoney(m.cost)}`); return; }
+    p.money -= m.cost;
+    w.flags[cdKey] = w.year + 1;
+
+    const chance = this.dateChance(p, m);
+    if (this.rng.chance(chance)) {
+      // родня исключена; кандидаты — незнакомые или слабо знакомые, ориентация совпадает
+      const kin = new Set<number>([...p.parents, ...p.children, ...p.spouseIds, ...p.exIds]);
+      for (const par of p.parents) for (const sib of (w.people.get(par)?.children ?? [])) kin.add(sib);
+      const cand = [...w.people.values()].filter((o) =>
+        o.id !== p.id && o.died == null && !kin.has(o.id) && o.spouseIds.length === 0 &&
+        ageOf(w, o) >= 16 && Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
+      const fresh = cand.filter((o) => { const r = getRel(p, o.id); return !r?.met || (r.affection < 55 && r.type !== 'lover' && r.type !== 'spouse'); });
+      let other: Person | null = fresh.length ? this.rng.pick(fresh) : null;
+      if (!other) {
+        const gender: Gender = p.orientation === 'hetero' ? (p.gender === 'm' ? 'f' : 'm')
+          : p.orientation === 'homo' ? p.gender
+          : (this.rng.chance(0.5) ? 'm' : 'f');
+        const o = makePerson(w, this.rng, {
+          race: p.race === 'hybrid' ? 'human' : p.race,
+          gender,
+          born: Math.min(p.born + this.rng.range(-8, 8), w.year - 16),
+          region: p.location,
+        });
+        o.orientation = p.orientation;
+        w.people.set(o.id, o);
+        other = o;
+      }
+      addRel(p, other, w.year, { affection: 35, attraction: 50, trust: 15 });
+      addRel(other, p, w.year, { affection: 30, attraction: 45, trust: 10 });
+      const ra = p.rels.find((r) => r.with === other!.id);
+      const rb = other.rels.find((r) => r.with === p.id);
+      if (ra && (ra.type === 'stranger' || ra.type === 'acquaintance')) ra.type = 'crush';
+      if (rb && (rb.type === 'stranger' || rb.type === 'acquaintance')) rb.type = 'crush';
+      bioLine(w, p, `Познакомился(ась): ${other.name} ${other.surname} (${m.name}).`);
+      this.toast(`${m.icon} ${m.name}: ты познакомился(ась) с ${other.name} ${other.surname}! Открой карточку → «Признаться».`);
+      this.beep('event');
+    } else {
+      p.needs.mood = clamp(p.needs.mood - 3);
+      this.toast(`${m.icon} ${m.name}: не сложилось. Попробуй в следующем году.`);
+      this.beep();
+    }
+    this.renderGame();
+  }
+
   private relationsHtml(w: W, p: Person): string {
     const factions = [...w.factions.values()].sort((a, b) => b.power - a.power);
     const myF = p.factionId != null ? w.factions.get(p.factionId) : null;
     const known = p.rels.filter((r) => r.met).map((r) => w.people.get(r.with)).filter((x): x is Person => !!x && x.died == null)
       .sort((a, b) => (getRel(p, b.id)?.affection ?? 0) - (getRel(p, a.id)?.affection ?? 0)).slice(0, 20);
 
+    // ── знакомства: способы зависят от эпохи ──
+    const eraIdx = ERAS.indexOf(eraOfYear(w.year));
+    const eraName = ERAS[eraIdx]?.name ?? '';
+    const methods = DATE_METHODS.filter((m) => eraIdx >= m.eraFrom && (m.eraTo == null || eraIdx <= m.eraTo));
+    const orLabel = p.orientation === 'hetero' ? 'Гетеро (противоположный пол)' : p.orientation === 'homo' ? 'Гомо (тот же пол)' : 'Би (оба пола)';
+    const dateRows = methods.map((m) => {
+      const chance = this.dateChance(p, m);
+      const afford = p.money >= m.cost;
+      return `
+      <div class="cardrow ${afford ? '' : 'off'}" data-act="date_${m.id}">
+        <div class="cicon">${m.icon}</div>
+        <div class="cbody"><div class="ctitle">${esc(m.name)}</div>
+          <div class="csub">${m.cost ? fmtMoney(m.cost) : 'бесплатно'} · шанс ~${Math.round(chance * 100)}%</div></div>
+        <div class="chev">${afford ? '›' : '🔒'}</div></div>`;
+    }).join('');
+
     return `
+      <div class="sectionbar sub">💗 Начать отношения</div>
+      <div class="box">
+        <div class="kv"><span>Ориентация</span><b>${orLabel}</b></div>
+        <div class="kv"><span>Эпоха</span><b>${esc(eraName)}</b></div>
+        <div class="mini muted">Способы зависят от эпохи: в Средневековье — сватовство и песни, в новые времена — балы и объявления, в XX — клубы и сети. Есть и бесплатные.</div>
+        <div class="row-actions"><button class="mbtn small" data-act="orient">Сменить ориентацию</button></div>
+      </div>
+      ${ageOf(w, p) >= 16 ? (dateRows || '<div class="empty">В этой эпохе способов пока нет.</div>') : '<div class="empty">Отношения начинаются с 16 лет.</div>'}
       ${myF ? `
       <div class="box"><div class="boxtitle">${myF.name}</div>
         <div class="mini">${esc(myF.ideology)}</div>
@@ -750,7 +840,7 @@ export class Game {
       </div>
       <div class="sectionbar sub">Имущество</div>
       ${props.map((pr) => `
-        <div class="cardrow"><div class="cicon">${pr.kind === 'vehicle' ? '🚗' : pr.kind === 'collection' ? '🖼️' : '🏠'}</div>
+        <div class="cardrow"><div class="cicon">${pr.icon ?? (pr.kind === 'vehicle' ? '🚗' : pr.kind === 'collection' ? '🖼️' : '🏠')}</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
             <div class="csub">${pr.region === '__global__' ? 'коллекция/транспорт' : esc(w.regions.find((r) => r.id === pr.region)?.name ?? pr.region)}${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
           <div class="chev"></div>
@@ -766,7 +856,7 @@ export class Game {
       <div class="sectionbar sub">Всегда в продаже</div>
       ${(PROPERTY_CATALOG.__global__ ?? []).filter((pr) => !p.properties.includes(pr.id)).map((pr) => `
         <div class="cardrow" data-buy="${pr.id}">
-          <div class="cicon">${pr.kind === 'vehicle' ? '🚗' : '🖼️'}</div>
+          <div class="cicon">${pr.icon ?? (pr.kind === 'vehicle' ? '🚗' : '🖼️')}</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
             <div class="csub">${fmtMoney(pr.price)} · ${esc(propertyEffectText(pr))}</div></div>
           <div class="chev">›</div>
@@ -1910,6 +2000,15 @@ export class Game {
       this.toast('Ты в тюрьме — выбор делается в событии года');
       return;
     }
+    if (act === 'orient') {
+      p.orientation = p.orientation === 'hetero' ? 'bi' : p.orientation === 'bi' ? 'homo' : 'hetero';
+      const lbl = p.orientation === 'hetero' ? 'Гетеро' : p.orientation === 'homo' ? 'Гомо' : 'Би';
+      this.toast(`Ориентация: ${lbl}. Способы знакомства учитывают выбор.`);
+      this.beep();
+      this.renderGame();
+      return;
+    }
+    if (act.startsWith('date_')) { this.startDating(act.slice(5)); return; }
     if (act === 'trybaby') {
       const used = (w.flags[`act_${p.id}_trybaby`] as number) ?? 0;
       if (w.year < used) { this.toast('Уже пробовали в этом году'); return; }
@@ -1922,7 +2021,7 @@ export class Game {
         const baby = spawnChild(w, this.rng, p, spouse);
         w.flags['_alive'] = ((w.flags['_alive'] as number) ?? 0) + 1;
         recordHistory(w, 'Семья', `Рождение: ${baby.name} ${baby.surname}`, `${p.name} ${p.surname} и ${spouse.name} стали родителями.`, [baby.id, p.id, spouse.id]);
-        this.toast(`Поздравляем — родился(ась) ${baby.name}!`);
+        this.toast(p.gender === spouse.gender ? `Поздравляем — в семье пополнение (усыновление или дар судьбы): ${baby.name}!` : `Поздравляем — родился(ась) ${baby.name}!`);
         this.beep('event');
       } else {
         this.toast('В этот раз не получилось… Попробуй в следующем году.');

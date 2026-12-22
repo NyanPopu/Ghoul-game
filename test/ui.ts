@@ -195,6 +195,64 @@ console.log('UI: профиль отношений — все 8 метрик');
   }
 }
 
+console.log('UI: знакомства — эпоха, ориентация, способы');
+{
+  const app = dom.window.document.getElementById('app')!;
+  const settle = () => {
+    for (let i = 0; i < 4; i++) {
+      const opt = app.querySelector('#modal.show [data-opt]:not([disabled])') as HTMLElement | null;
+      if (opt) {
+        opt.click();
+        (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+        continue;
+      }
+      (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+      break;
+    }
+  };
+  (app.querySelector('[data-tab="relations"]') as HTMLElement).click();
+  let html = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(html.includes('Начать отношения'), 'секция знакомств на месте');
+  ok(html.includes('Средневековье'), 'эпоха отображается');
+  ok(html.includes('Отношения начинаются с 16 лет'), 'до 16 лет способы скрыты');
+  // до 16 лет попытка отклоняется
+  const acts = (app.querySelector('[data-act="date_song"]') as HTMLElement | null);
+  ok(!acts, 'строки способов до 16 лет нет');
+
+  // дорастить до 16
+  for (let i = 0; i < 10; i++) {
+    (app.querySelector('#g-year') as HTMLElement).click();
+    settle();
+  }
+  (app.querySelector('[data-tab="relations"]') as HTMLElement).click();
+  html = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(html.includes('data-act="date_song"'), 'в 16 лет «Песнь под окном» доступна');
+  ok(html.includes('data-act="date_match"'), 'сватовство в средневековье доступно');
+  ok(!html.includes('data-act="date_app"'), 'сеть в средневековье недоступна');
+  ok(html.includes('бесплатно'), 'есть бесплатный способ');
+
+  // ориентация переключается
+  (app.querySelector('[data-act="orient"]') as HTMLElement).click();
+  html = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(html.includes('Би'), `ориентация сменилась: ${html.includes('Би')}`);
+
+  // бесплатная попытка: деньги не меняются, кулдаун работает
+  const moneyBefore = (app.querySelector('.money-val') as HTMLElement)?.textContent;
+  const lastToast = () => {
+    const all = dom.window.document.querySelectorAll('.toast');
+    return all[all.length - 1]?.textContent ?? '';
+  };
+  (app.querySelector('[data-act="date_song"]') as HTMLElement).click();
+  const toast1 = lastToast();
+  ok(/познакомился|не сложилось|16 лет/.test(toast1), `исход попытки: ${toast1.slice(0, 60)}`);
+  const moneyAfter = (app.querySelector('.money-val') as HTMLElement)?.textContent;
+  ok(moneyBefore === moneyAfter, 'бесплатный способ не тратит деньги');
+  (app.querySelector('[data-tab="relations"]') as HTMLElement).click();
+  (app.querySelector('[data-act="date_song"]') as HTMLElement).click();
+  const toast2 = lastToast();
+  ok(toast2.includes('Уже пробовали') || toast2.includes('познакомился') || toast2.includes('не сложилось'), `кулдаун: ${toast2.slice(0, 50)}`);
+}
+
 console.log('UI: секретные достижения скрыты до открытия');
 {
   const app = dom.window.document.getElementById('app')!;

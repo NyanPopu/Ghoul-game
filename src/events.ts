@@ -2,7 +2,7 @@
 import { clamp } from './core';
 import { FEARS, JOBS, TRAITS, illnessById } from './data';
 import { RACES } from './races';
-import { addRel, ageOf, bioLine, personAlive, recordHistory } from './sim';
+import { addRel, ageOf, bioLine, orientationOk, personAlive, recordHistory } from './sim';
 import { makePerson } from './model';
 import type { GameEvent, Person, RaceId, World as W } from './types';
 
@@ -646,7 +646,7 @@ export const PLAYER_EVENTS: Ev[] = [
     text: (w, p) => 'Тебя заметили. Кто-то хочет быть ближе — симпатия явна.',
     options: [
       { label: 'Признаться в симпатии', apply: (w, rng, p) => {
-          const cand = [...w.people.values()].filter((o) => o.id !== p.id && o.died == null && o.spouseIds.length === 0 && Math.abs(o.born - p.born) < 30 && (o.orientation === 'hetero' ? o.gender !== p.gender : true));
+          const cand = [...w.people.values()].filter((o) => o.id !== p.id && o.died == null && o.spouseIds.length === 0 && Math.abs(o.born - p.born) < 30 && orientationOk(o, p));
           if (!cand.length) return ['Никто не был рядом. Симпатия растворилась.'];
           const other = rng.pick(cand);
           addRel(p, other, w.year, { affection: 30, trust: 15, attraction: 45 });
