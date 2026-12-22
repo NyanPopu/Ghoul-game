@@ -3,7 +3,7 @@ import { clamp, type Rng } from './core';
 import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
-  ageOf, ensureRel, lifespanOf, personAlive,
+  addRel, ageOf, ensureRel, lifespanOf, personAlive,
   spawnChild, worldRng, type World,
 } from './model';
 import type { GameEvent, Person, World as W, Faction } from './types';
@@ -1095,6 +1095,54 @@ function worldEvent(w: W, rng: Rng, lines: string[]): void {
       if (victim.isPlayer) lines.push('Тебя настигла беда!');
     }
   }
+}
+
+/** Прибытие в регион: опасность дороги (транспорт снижает шанс вдвое), достопримечательности, попутчики. */
+export function travelArrival(w: W, rng: Rng, p: Person, dest: { name: string; danger: number }, hasVehicle: boolean): string[] {
+  const lines: string[] = [];
+  const u = rng.next();
+  if (u < dest.danger / (hasVehicle ? 400 : 200)) {
+    const dmg = rng.range(5, 15);
+    p.stats.health = clamp(p.stats.health - dmg, 1, 100);
+    const loss = rng.range(0, 500);
+    p.money = Math.max(0, p.money - loss);
+    lines.push(`Дорога через ${dest.name} опасна: −${dmg} здоровья${loss ? `, потеряно $${loss}` : ''}.`);
+    return lines;
+  }
+  const roll = rng.next();
+  if (roll < 0.3) {
+    p.needs.mood = clamp(p.needs.mood + 6);
+    p.stats.xp += 10;
+    lines.push(`Достопримечательности ${dest.name}: настроение +6, +10 опыта.`);
+  } else if (roll < 0.5) {
+    if (p.money >= 500) {
+      p.money -= 500;
+      p.needs.mood = clamp(p.needs.mood + 10);
+      lines.push(`Местная ярмарка в ${dest.name}: −$500, настроение +10.`);
+    } else {
+      p.needs.mood = clamp(p.needs.mood + 4);
+      lines.push(`Прогулка по ${dest.name}: настроение +4.`);
+    }
+  } else if (roll < 0.65) {
+    const kin = new Set<number>([...p.parents, ...p.children, ...p.spouseIds, ...p.exIds]);
+    for (const par of p.parents) for (const sib of (w.people.get(par)?.children ?? [])) kin.add(sib);
+    const cand = [...w.people.values()].filter((o) =>
+      o.id !== p.id && o.died == null && !kin.has(o.id) && o.spouseIds.length === 0 &&
+      ageOf(w, o) >= 16 && Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
+    if (cand.length) {
+      const other = rng.pick(cand);
+      addRel(p, other, w.year, { affection: 25, attraction: 35, trust: 10 });
+      addRel(other, p, w.year, { affection: 20, attraction: 30, trust: 8 });
+      lines.push(`В дороге встретился ${other.name} ${other.surname} — знакомство с симпатией.`);
+    } else {
+      p.needs.mood = clamp(p.needs.mood + 4);
+      lines.push('Спокойная дорога: настроение +4.');
+    }
+  } else {
+    p.needs.mood = clamp(p.needs.mood + 3);
+    lines.push(`Без приключений доехал(а) до ${dest.name}: настроение +3.`);
+  }
+  return lines;
 }
 
 // ─── События игрока ─────────────────────────────────────────────────────────

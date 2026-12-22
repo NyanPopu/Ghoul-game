@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival } from '../src/sim';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
 import type { Person, World } from '../src/types';
@@ -1462,6 +1462,52 @@ console.log('SIM: воспитание детей');
   // возрастные рамки: 18-летний ребёнок — не воспитание
   w.year = kid.born + 18;
   ok(!(par.when && par.when(w, p)), 'после 17 лет воспитание не предлагается');
+}
+
+console.log('SIM: приключения дороги — опасность и транспорт');
+{
+  const w = makeWorld(441);
+  const rng0 = worldRng(w);
+  const base = makePerson(w, rng0, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  const clone = (): Person => ({
+    ...base,
+    stats: { ...base.stats },
+    needs: { ...base.needs },
+    rep: { ...base.rep },
+    rels: base.rels.map((r) => ({ ...r })),
+    money: 10000,
+  });
+  const dangerous = { name: 'Чёрный лес', danger: 100 };
+  const safe = { name: 'Нортвуд', danger: 0 };
+
+  // 1) в безопасном регионе здоровье не падает, но строки прибытия всегда есть
+  const pSafe = clone();
+  const hp0 = pSafe.stats.health;
+  const lines0 = travelArrival(w, makeRng(7), pSafe, safe, false);
+  ok(lines0.length > 0 && pSafe.stats.health === hp0, `безопасный регион: ${lines0[0]}`);
+
+  // 2) опасная дорога без транспорта бьёт часто
+  let injured = 0;
+  let totalLoss = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const p = clone();
+    const hpBefore = p.stats.health;
+    travelArrival(w, makeRng(seed), p, dangerous, false);
+    if (p.stats.health < hpBefore) { injured++; totalLoss += hpBefore - p.stats.health; }
+  }
+  ok(injured >= 5, `без транспорта ранено в ${injured}/30 дорог (опасность 100)`);
+
+  // 3) транспорт снижает риск: на том же seed урон не больше
+  let worse = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const a = clone();
+    const b = clone();
+    travelArrival(w, makeRng(seed), a, dangerous, false);
+    travelArrival(w, makeRng(seed), b, dangerous, true);
+    if (b.stats.health < a.stats.health) worse++; // транспорт не должен ухудшать исход
+  }
+  ok(worse === 0, `с транспортом хуже не бывает: ${worse}/30`);
+  ok(totalLoss > 0, 'урон по здоровью случается');
 }
 
 if (failed) {

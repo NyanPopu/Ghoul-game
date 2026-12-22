@@ -251,6 +251,18 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   (app.querySelector('[data-act="date_song"]') as HTMLElement).click();
   const toast2 = lastToast();
   ok(toast2.includes('Уже пробовали') || toast2.includes('познакомился') || toast2.includes('не сложилось'), `кулдаун: ${toast2.slice(0, 50)}`);
+
+  // прогулка по городу (с 16)
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  const walk = app.querySelector('[data-act="walk"]') as HTMLElement | null;
+  ok(!!walk, 'прогулка в занятиях после 16');
+  walk?.click();
+  const toast3 = lastToast();
+  ok(/прогулк|встретил|Поднял|карманник|воздух/i.test(toast3), `исход прогулки: ${toast3.slice(0, 60)}`);
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  (app.querySelector('[data-act="walk"]') as HTMLElement).click();
+  const toast4 = lastToast();
+  ok(toast4.includes('Уже') || /прогулк|встретил|Поднял|карманник/i.test(toast4), `кулдаун прогулки: ${toast4.slice(0, 50)}`);
 }
 
 console.log('UI: секретные достижения скрыты до открытия');

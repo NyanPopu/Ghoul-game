@@ -5,7 +5,7 @@ import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
-  yearTick, type World,
+  travelArrival, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -673,7 +673,9 @@ export class Game {
       <div class="cardrow" data-act="found"><div class="cicon">⚑</div>
         <div class="cbody"><div class="ctitle">Основать организацию</div><div class="csub">${p.factionId != null ? 'Ты уже в фракции' : '$20 000 · влияние 30+'}</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="pets"><div class="cicon">🐾</div>
-        <div class="cbody"><div class="ctitle">Зоомагазин</div><div class="csub">${p.pets.length ? `Питомцы: ${p.pets.length}` : 'Возьми друга'}</div></div><div class="chev">›</div></div>`;
+        <div class="cbody"><div class="ctitle">Зоомагазин</div><div class="csub">${p.pets.length ? `Питомцы: ${p.pets.length}` : 'Возьми друга'}</div></div><div class="chev">›</div></div>
+      ${age >= 16 ? `<div class="cardrow" data-act="walk"><div class="cicon">🚶</div>
+        <div class="cbody"><div class="ctitle">Прогулка по городу</div><div class="csub">Бесплатно · знакомства, находки, риски</div></div><div class="chev">›</div></div>` : ''}`;
 
     const kidActs = `
       ${age >= 1 ? '<div class="cardrow" data-act="cling"><div class="cicon">👶</div><div class="cbody"><div class="ctitle">Обнимать родителей</div><div class="csub">Настроение, семья, стабильность</div></div><div class="chev">›</div></div>' : ''}
@@ -2255,8 +2257,44 @@ export class Game {
         p.location = dest.id;
         if (!p.visited.includes(dest.id)) p.visited.push(dest.id);
         const rname = dest.name;
-        msg = `Путешествие${hasVehicle ? ' на своём транспорте' : ''}: ты теперь в ${rname}.`;
+        const arrival = travelArrival(w, this.rng, p, dest, hasVehicle);
+        msg = `Путешествие${hasVehicle ? ' на своём транспорте' : ''}: ты теперь в ${rname}. ${arrival.join(' ')}`;
         p.needs.mood = clamp(p.needs.mood + (hasVehicle ? 9 : 6));
+        break;
+      }
+      case 'walk': {
+        const age = ageOf(w, p);
+        if (age < 16) { this.toast('Прогулки — с 16 лет'); return; }
+        const roll = this.rng.next();
+        if (roll < 0.25) {
+          const kin = new Set<number>([...p.parents, ...p.children, ...p.spouseIds, ...p.exIds]);
+          for (const par of p.parents) for (const sib of (w.people.get(par)?.children ?? [])) kin.add(sib);
+          const cand = [...w.people.values()].filter((o) =>
+            o.id !== p.id && o.died == null && !kin.has(o.id) && o.spouseIds.length === 0 &&
+            ageOf(w, o) >= 16 && Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
+          if (cand.length) {
+            const other = this.rng.pick(cand);
+            addRel(p, other, w.year, { affection: 25, attraction: 35, trust: 10 });
+            addRel(other, p, w.year, { affection: 20, attraction: 30, trust: 8 });
+            msg = `🚶 На прогулке встретил(а) ${other.name} ${other.surname} — знакомство!`;
+          } else {
+            p.needs.mood = clamp(p.needs.mood + 5);
+            msg = '🚶 Свежий воздух: настроение +5.';
+          }
+        } else if (roll < 0.45) {
+          const find = this.rng.range(20, 200);
+          p.money += find;
+          msg = `🚶 Поднял(а) $${find} на прогулке.`;
+        } else if (roll < 0.6) {
+          const loss = Math.min(p.money, this.rng.range(50, 300));
+          p.money -= loss;
+          p.needs.mood = clamp(p.needs.mood - 4);
+          msg = `🚶 Карманник: −$${loss}, настроение −4.`;
+        } else {
+          p.needs.mood = clamp(p.needs.mood + 5);
+          msg = '🚶 Прогулка без происшествий: настроение +5.';
+        }
+        this.beep();
         break;
       }
       case 'legend': {
