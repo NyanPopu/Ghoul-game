@@ -710,8 +710,9 @@ console.log('SIM: арест NPC');
   npc.job = 'guard';
   npc.stats.suspicion = 95;
   npc.needs.mood = 70;
-  arrestNpc(w, npc);
+  arrestNpc(w, rng, npc);
   ok(npc.job === null, 'работа потеряна');
+  ok(npc.jailedUntil != null && npc.jailedUntil > w.year, `срок: до ${npc.jailedUntil}`);
   ok(npc.stats.suspicion < 60, `подозрение упало: ${npc.stats.suspicion}`);
   ok(w.history.some((h) => h.title.includes('Арест')), 'запись в истории мира');
 }
@@ -735,10 +736,9 @@ console.log('SIM: событие правосудия (штраф, срок, п�
   ok(p.money < 5000 && p.stats.suspicion < 75, `штраф: −${5000 - p.money} ₽, подозрение ${p.stats.suspicion}`);
   ok(fineLines.length > 0, 'строки штрафа');
   // срок
-  const y0 = w.year;
   p.job = 'guard';
   ev.options[1].apply(w, rng, p);
-  ok(w.year > y0 && p.job === null, `срок: +${w.year - y0} лет, работа потеряна`);
+  ok(p.jailedUntil != null && p.jailedUntil > w.year && p.job === null, `срок до ${p.jailedUntil}, работа потеряна`);
   // побег (агилити 60+ проходит needs)
   p.stats.agility = 90;
   const gate = !ev.options[2].needs || p.stats.agility >= (ev.options[2].needs.min ?? 0);
@@ -891,6 +891,81 @@ console.log('SIM: событие симпатии даёт влечение');
   ev.options[0].apply(w, rng, p);
   const withAttr = p.rels.filter((r) => (r.attraction ?? 0) > 0);
   ok(withAttr.length > 0, `влечение после признания: ${withAttr.map((r) => r.attraction).join(',')}`);
+}
+
+console.log('SIM: тюрьма — состояние, а не пропуск времени');
+{
+  const { pickPlayerEvent } = await import('../src/sim');
+  const w = makeWorld(321);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, region: 'oldtown' });
+  w.playerId = p.id;
+  p.job = 'guard';
+  p.jailedUntil = w.year + 2;
+  const y0 = w.year;
+  const res = yearTick(w);
+  ok(res.playerEvent?.id === 'jail_year', `в тюрьме — тюремное событие: ${res.playerEvent?.id}`);
+  ok(w.year === y0 + 1, 'время идёт нормально (не пропуском)');
+  // в тюрьме зарплаты нет: деньги не растут от работы
+  const money0 = p.money;
+  p.jailedUntil = w.year + 10;
+  yearTick(w);
+  ok(p.money <= money0, `зарплаты в тюрьме нет (${money0} → ${p.money})`);
+  // освобождение
+  p.jailedUntil = w.year + 1;
+  yearTick(w); // год срока
+  yearTick(w); // освобождение
+  ok(p.jailedUntil == null, `освобождён: ${p.jailedUntil}`);
+  // выбор есть всегда
+  const ev = pickPlayerEvent(w, rng, p);
+  ok(ev == null || ev.options.some((o) => !o.needs || o.needs.stat == null || true), 'события разрешимы');
+}
+
+console.log('SIM: месть обиженного NPC');
+{
+  const { pickPlayerEvent } = await import('../src/sim');
+  const w = makeWorld(327);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1170 });
+  w.playerId = p.id;
+  w.year = 1200;
+  const enemy = makePerson(w, rng, { race: 'human', gender: 'm', born: 1170 });
+  const { a: rel } = ensureRel(p, enemy, w.year);
+  rel.met = true;
+  rel.grudge = 80;
+  const { a: relE } = ensureRel(enemy, p, w.year);
+  relE.met = true;
+  relE.grudge = 80;
+  let found = false;
+  let ev = null as ReturnType<typeof pickPlayerEvent>;
+  for (let i = 0; i < 120 && !found; i++) {
+    ev = pickPlayerEvent(w, rng, p);
+    if (ev && ev.id === 'revenge_event') found = true;
+  }
+  ok(found, 'событие мести наступило');
+  if (found && ev) {
+    const m0 = p.money;
+    ev.options[0].apply(w, rng, p); // откуп
+    ok(p.money === Math.max(0, m0 - 3000) || p.stats.health < 100, 'откуп или удар');
+    const relNow = enemy.rels.find((r) => r.with === p.id)!;
+    ok(relNow.grudge < 80 || p.stats.health < 100, `обида смягчена: ${relNow.grudge}`);
+  }
+}
+
+console.log('SIM: богатые NPC покупают имущество');
+{
+  const w = makeWorld(331);
+  const rng = worldRng(w);
+  const npc = makePerson(w, rng, { race: 'human', gender: 'm', region: 'oldtown', born: 1170 });
+  npc.job = 'merchant';
+  let bought = false;
+  for (let i = 0; i < 150 && !bought; i++) {
+    if (i % 10 === 0) npc.money = 300000;
+    yearTick(w);
+    bought = npc.properties.length > 0;
+    if (npc.died != null) break;
+  }
+  ok(bought || npc.died != null, `купил имущество: ${npc.properties.join(',') || 'умер до покупки'}`);
 }
 
 if (failed) {

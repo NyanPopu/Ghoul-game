@@ -163,6 +163,7 @@ console.log('UI: секретные достижения скрыты до от�
   (app.querySelector('[data-tab="summary"]') as HTMLElement).click();
   const html = app.innerHTML;
   ok(html.includes('???') || html.includes('скрытое достижение'), 'секретные достижения скрыты');
+  ok(!!app.querySelector('#sum-download'), 'кнопка «Скачать файл» на месте');
 }
 
 console.log('UI: адаптация — все обязательные вкладки из спека присутствуют');

@@ -1,6 +1,6 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, type Rng } from './core';
-import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById } from './data';
+import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   ageOf, ensureRel, lifespanOf, personAlive,
@@ -169,6 +169,7 @@ function tickRace(w: W, rng: Rng, p: Person): void {
 
 // ─── Работа, учёба, деньги ──────────────────────────────────────────────────
 function tickJob(w: W, rng: Rng, p: Person): void {
+  if (p.jailedUntil != null && p.jailedUntil > w.year) return; // в тюрьме
   const age = ageOf(w, p);
   if (p.school) {
     const sch = SCHOOLS.find((s) => s.id === p.school);
@@ -525,12 +526,13 @@ function tickIllnesses(w: W, rng: Rng, p: Person): void {
 }
 
 /** Последствие для NPC: арест, потеря работы, чистка подозрения. */
-export function arrestNpc(w: W, p: Person): void {
+export function arrestNpc(w: W, rng: Rng, p: Person): void {
   p.job = null;
+  p.jailedUntil = w.year + rng.range(1, 3);
   p.stats.suspicion = clamp(p.stats.suspicion - 45);
   p.needs.mood = clamp(p.needs.mood - 20);
-  p.bio.push({ year: w.year, text: 'Арестован(а) за подозрительность.' });
-  recordHistory(w, 'Правосудие', `Арест: ${p.name} ${p.surname}`, 'Стража закрыла подозреваемого — работа потеряна.', [p.id]);
+  p.bio.push({ year: w.year, text: `Арестован(а) на ${p.jailedUntil - w.year} г.` });
+  recordHistory(w, 'Правосудие', `Арест: ${p.name} ${p.surname}`, `Тюрьма до ${p.jailedUntil} г. — работа потеряна.`, [p.id]);
 }
 
 // ─── Артефакты: пассивный эффект владельца ─────────────────────────────────
@@ -695,6 +697,28 @@ export function yearTick(w: W): YearResult {
     tickIllnesses(w, rng, p);
     tickAspirations(w, rng, p);
 
+    // освобождение
+    if (p.jailedUntil != null && w.year >= p.jailedUntil) {
+      p.jailedUntil = null;
+      p.stats.suspicion = clamp(p.stats.suspicion - 20);
+      p.needs.mood = clamp(p.needs.mood + 10);
+      bioLine(w, p, 'Освобождён(а).');
+      if (p.isPlayer) logLine(w, 'Ты вышел(ла) на свободу.');
+      recordHistory(w, 'Правосудие', `Освобождение: ${p.name} ${p.surname}`, 'Срок окончен.', [p.id]);
+    }
+
+    // богатые NPC покупают имущество
+    if (!p.isPlayer && age >= 25 && p.properties.length < 3 && rng.chance(0.05)) {
+      const region = w.regions.find((r) => r.id === p.location);
+      const offers = (PROPERTY_CATALOG[region?.id ?? ''] ?? []).filter((x) => x.price <= p.money * 0.6);
+      if (offers.length && p.money > 50000) {
+        const buy = rng.pick(offers);
+        p.money -= buy.price;
+        p.properties.push(buy.id);
+        bioLine(w, p, `Купил(а) «${buy.name}».`);
+      }
+    }
+
     // расходы на жизнь (взрослые)
     if (age >= 18) {
       const region = w.regions.find((r) => r.id === p.location);
@@ -716,7 +740,7 @@ export function yearTick(w: W): YearResult {
         }
       }
       // правосудие для NPC с высоким подозрением
-      if (!p.isPlayer && p.stats.suspicion >= 85 && rng.chance(0.08)) arrestNpc(w, p);
+      if (!p.isPlayer && p.stats.suspicion >= 85 && rng.chance(0.08)) arrestNpc(w, rng, p);
     }
 
     // банк: проценты по вкладу
@@ -1011,8 +1035,98 @@ function worldEvent(w: W, rng: Rng, lines: string[]): void {
 // ─── События игрока ─────────────────────────────────────────────────────────
 import { PLAYER_EVENTS } from './events';
 
-function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
+export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
   const age = ageOf(w, p);
+
+  // тюрьма: каждый год — выбор
+  if (p.jailedUntil != null && p.jailedUntil > w.year) {
+    const remain = p.jailedUntil - w.year;
+    return {
+      id: 'jail_year', title: 'Тюрьма',
+      text: () => `Камера. До конца срока — ${remain} г. Что делать?`,
+      options: [
+        { label: 'Работать на фабрике', apply: (w2, rng2, pl) => {
+            pl.money += 600;
+            pl.needs.mood = clamp(pl.needs.mood - 4);
+            pl.needs.energy = clamp(pl.needs.energy - 10);
+            bioLine(w2, pl, 'Работал(а) в тюрьме.');
+            return ['Тюремная работа: +600 ₽, но настроение ниже.'];
+          } },
+        { label: 'Готовить побег', needs: { stat: 'agility', min: 55 }, apply: (w2, rng2, pl) => {
+            if (rng2.chance(0.5 + pl.stats.agility / 400)) {
+              pl.jailedUntil = null;
+              pl.stats.suspicion = clamp(pl.stats.suspicion + 12);
+              const dest = rng2.pick(w2.regions);
+              pl.location = dest.id;
+              if (!pl.visited.includes(dest.id)) pl.visited.push(dest.id);
+              bioLine(w2, pl, 'Сбежал(а) из тюрьмы.');
+              recordHistory(w2, 'Правосудие', `Побег: ${pl.name} ${pl.surname}`, `Свобода — ценой розыска, новый дом: ${dest.name}.`, [pl.id]);
+              return [`Побег удался! Ты в ${dest.name}, но теперь ты в розыске (+подозрение).`];
+            }
+            pl.jailedUntil = (pl.jailedUntil ?? w2.year) + 1;
+            pl.stats.health = clamp(pl.stats.health - 8, 1, 100);
+            bioLine(w2, pl, 'Побег провалился — срок вырос.');
+            return ['Побег провалился: +1 год срока и побои.'];
+          } },
+        { label: 'Тянуть срок', apply: (w2, rng2, pl) => {
+            pl.needs.mood = clamp(pl.needs.mood - 3);
+            return [`Осталось отсидеть ${remain} г. Время идёт медленно.`];
+          } },
+      ],
+    };
+  }
+
+  // месть обиженного NPC
+  if (age >= 16 && rng.chance(0.08)) {
+    const vengeful = [...w.people.values()].find((o) => {
+      if (o.id === p.id || o.died != null || ageOf(w, o) < 16) return false;
+      const r = o.rels.find((x) => x.with === p.id);
+      return !!r && r.met && r.grudge >= 75;
+    });
+    if (vengeful) {
+      return {
+        id: 'revenge_event', title: 'Месть',
+        text: () => `${vengeful.name} ${vengeful.surname} не забыл(а) обиды. За тобой идут.`,
+        options: [
+          { label: 'Откупиться', apply: (w2, rng2, pl) => {
+              const price = 3000;
+              if (pl.money < price) {
+                pl.stats.health = clamp(pl.stats.health - 10, 1, 100);
+                bioLine(w2, pl, 'Откуп не удался — избили.');
+                return ['Денег нет — тебя избили. Здоровье −10.'];
+              }
+              pl.money -= price;
+              const rel = vengeful.rels.find((x) => x.with === pl.id);
+              if (rel) rel.grudge = clamp(rel.grudge - 45);
+              addRelSafe(vengeful, pl, { grudge: -45, affection: 5 });
+              bioLine(w2, pl, `Откупился(лась) от мести ${vengeful.name}.`);
+              return [`Откуп ${price} ₽ смягчил обиду.`];
+            } },
+          { label: 'Дать отпор', needs: { stat: 'strength', min: 60 }, apply: (w2, rng2, pl) => {
+              if (rng2.chance(0.6 + pl.stats.strength / 400)) {
+                vengeful.stats.health = clamp(vengeful.stats.health - 20, 1, 100);
+                const rel = vengeful.rels.find((x) => x.with === pl.id);
+                if (rel) rel.grudge = clamp(rel.grudge - 20);
+                bioLine(w2, pl, `Дал(а) отпор: ${vengeful.name} отступил(ся).`);
+                return [`Ты оказался(лась) сильнее. ${vengeful.name} отступил(ся).`];
+              }
+              pl.stats.health = clamp(pl.stats.health - 15, 1, 100);
+              pl.stats.suspicion = clamp(pl.stats.suspicion + 5);
+              return ['Драка закончилась плохо: ты ранен(а), внимание стражи.'];
+            } },
+          { label: 'Терпеть', apply: (w2, rng2, pl) => {
+              if (rng2.chance(0.35)) {
+                pl.stats.health = clamp(pl.stats.health - 15, 1, 100);
+                bioLine(w2, pl, 'На тебя напали из-за старой обиды.');
+                return ['Нападение: здоровье −15.'];
+              }
+              pl.needs.mood = clamp(pl.needs.mood - 6);
+              return ['Тебя преследовали, но отделался(лась). Настроение ниже.'];
+            } },
+        ],
+      };
+    }
+  }
 
   // инициатива NPC: кто-то с симпатией ≥85 признаётся первым
   if (age >= 16 && p.spouseIds.length === 0 && rng.chance(0.3)) {

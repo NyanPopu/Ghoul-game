@@ -218,6 +218,7 @@ function normalizePerson(p: Person): Person {
     pets: p.pets ?? [],
     illnesses: p.illnesses ?? [],
     visited: p.visited ?? [],
+    jailedUntil: p.jailedUntil ?? null,
     bio: p.bio ?? [],
     memories: p.memories ?? [],
     goals: p.goals ?? [],

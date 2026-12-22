@@ -452,12 +452,19 @@ export class Game {
 
   private lifeHtml(w: W, p: Person): string {
     const def = RACES[p.race];
+    const jailed = p.jailedUntil != null && p.jailedUntil > w.year;
+    const jailBanner = jailed ? `
+      <div class="box dynasty" style="background:linear-gradient(135deg,#3a1414,#5a1f1f);border-color:#7a2e2e">
+        <div class="boxtitle" style="color:#ff8a80">🔒 Тюрьма</div>
+        <div class="mini" style="color:#f5c6c6">Под стражей до ${p.jailedUntil} г. Активности и переезды закрыты — каждый год тюрьмы даёт свой выбор.</div>
+      </div>` : '';
     const log = w.log.slice(-40).reverse().map((l) => {
       const [y, t] = l.split('|');
       return `<div class="logline"><span>${y}</span>${esc(t)}</div>`;
     }).join('');
     const chronicle = w.playerChronicle.slice(-10).reverse().map((c) => `<div class="logline">${esc(c)}</div>`).join('');
     return `
+      ${jailBanner}
       ${this.secretFormHtml(w, p)}
       ${this.dynastyHtml(w, p)}
       <div class="box">
@@ -834,6 +841,7 @@ export class Game {
         <div class="row-actions">
           <button class="mbtn small" id="sum-save">Сохранить мир</button>
           <button class="mbtn small" id="sum-export">Экспорт JSON</button>
+          <button class="mbtn small" id="sum-download">Скачать файл</button>
         </div>
       </div>
       <div class="mini muted">${def.name} · ${def.stages[p.rank]} · версия мира v${w.version}</div>`;
@@ -1000,6 +1008,23 @@ export class Game {
     this.on('#sum-save', 'click', () => {
       const okSave = saveSlot(`slot_${Date.now()}`, w);
       this.toast(okSave ? 'Мир сохранён в слот' : 'Нет места в хранилище — удали старый слот');
+    });
+    this.on('#sum-download', 'click', () => {
+      try {
+        const json = exportJson(w);
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `otherlife_${w.year}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        this.toast('Файл сохранён');
+      } catch {
+        this.toast('Скачивание недоступно — используй экспорт в буфер');
+      }
     });
     this.on('#sum-export', 'click', () => {
       const json = exportJson(w);
@@ -1483,6 +1508,7 @@ export class Game {
       return;
     });
     root.querySelector('[data-move]')?.addEventListener('click', () => {
+      if (p.jailedUntil != null && p.jailedUntil > w.year) { this.toast('Из тюрьмы не переезжают'); return; }
       p.money -= 500;
       p.location = regionId;
       if (!p.visited.includes(regionId)) p.visited.push(regionId);
@@ -1795,6 +1821,10 @@ export class Game {
     const p = this.player()!;
     if (act === 'deposit' || act === 'withdraw') { this.bankModal(); return; }
     if (act === 'will') { this.willModal(); return; }
+    if (p.jailedUntil != null && p.jailedUntil > w.year) {
+      this.toast('Ты в тюрьме — выбор делается в событии года');
+      return;
+    }
     if (act === 'pets') { this.petsModal(); return; }
     if (act === 'found') { this.foundModal(); return; }
     const cost = (w.flags[`act_${p.id}_${act}`] as number) ?? 0;

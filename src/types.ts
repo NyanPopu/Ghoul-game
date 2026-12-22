@@ -144,6 +144,7 @@ export interface Person {
   secrets: string[];
   illnesses: { id: string; sev: number }[];
   visited: string[];
+  jailedUntil: number | null;
   rels: Relation[];
   isPlayer: boolean;
   school: string | null;

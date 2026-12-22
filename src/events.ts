@@ -10,17 +10,18 @@ type Ev = GameEvent;
 
 const pickTrait = (rng: { pick<T>(a: readonly T[]): T }) => rng.pick(Object.keys(TRAITS));
 
-/** Заключение: время идёт, работа теряется, репутация падает. */
+/** Приговор: тюремный срок как состояние (годы идут в мире, не пропуском). */
 function jailTime(w: W, p: Person, years: number): string[] {
-  w.year += years;
+  p.jailedUntil = w.year + years;
   p.job = null;
   p.stats.suspicion = clamp(p.stats.suspicion - 40);
   p.stats.reputation = clamp(p.stats.reputation - 8);
   p.needs.mood = clamp(p.needs.mood - 25);
   p.stats.health = clamp(p.stats.health - 8, 1, 100);
-  p.bio.push({ year: w.year, text: `Отсидел(а) ${years} г. в заключении.` });
+  p.bio.push({ year: w.year, text: `Приговорён(а) к ${years} г. тюрьмы.` });
   w.history.push({ year: w.year, type: 'Правосудие', title: `${p.name} ${p.surname}: срок ${years} г.`, text: 'Заключение по подозрению.', people: [p.id] });
-  return [`Ты отсидел(а) ${years} г. Работа потеряна, репутация и настроение упали.`];
+  w.flags['ever_jailed'] = true;
+  return [`Приговор: ${years} г. за решёткой. Работа потеряна, репутация и настроение упали. Каждый год в тюрьме — отдельный выбор.`];
 }
 
 /** Лечение худшей болезни (локальная — чтобы не делать цикл с sim). */

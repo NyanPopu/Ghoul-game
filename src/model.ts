@@ -192,6 +192,7 @@ export function makePerson(w: World, rng: Rng, opts: PersonOpts): Person {
     secrets: [],
     illnesses: [],
     visited: [opts.region ?? 'oldtown'],
+    jailedUntil: null,
     rels: [],
     isPlayer: !!opts.isPlayer,
     school: null,
