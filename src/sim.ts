@@ -242,13 +242,15 @@ function ageOfSafe(a: Person, b: Person): boolean {
   return Math.abs(ya - yb) < 120 || Math.max(ya, yb) - Math.min(ya, yb) < 120;
 }
 
-function tickRelationships(w: W, rng: Rng, p: Person): void {
+function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void {
   const age = ageOf(w, p);
-  // знакомства
+  // знакомства: случайная выборка вместо полного скана мира
   if (age >= 6 && rng.chance(0.35)) {
-    const candidates = [...w.people.values()].filter(
-      (o) => o.id !== p.id && o.died == null && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 90,
-    );
+    const candidates: Person[] = [];
+    for (let i = 0; i < 12 && aliveList.length > 0; i++) {
+      const o = aliveList[rng.range(0, aliveList.length - 1)];
+      if (o.id !== p.id && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 90) candidates.push(o);
+    }
     if (candidates.length) {
       const other = rng.pick(candidates);
       const { a, b } = ensureRel(p, other, w.year);
@@ -274,26 +276,39 @@ function tickRelationships(w: W, rng: Rng, p: Person): void {
   }
   // брак и дети у NPC
   if (age >= 20 && age < 70 && p.spouseIds.length === 0 && p.children.length < 6 && rng.chance(0.12)) {
-    const candidates = [...w.people.values()].filter(
-      (o) => o.id !== p.id && o.died == null && o.spouseIds.length === 0 && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 25 &&
-        (o.orientation === 'hetero' ? o.gender !== p.gender : true),
-    );
+    const candidates: Person[] = [];
+    for (let i = 0; i < 15 && aliveList.length > 0; i++) {
+      const o = aliveList[rng.range(0, aliveList.length - 1)];
+      if (o.id !== p.id && o.spouseIds.length === 0 && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 25 &&
+          (o.orientation === 'hetero' ? o.gender !== p.gender : true)) candidates.push(o);
+    }
     if (candidates.length) {
       const partner = rng.pick(candidates);
       marry(w, rng, p, partner);
     }
   }
   const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((s): s is Person => !!s);
-  if (spouse && rng.chance(0.25)) {
+  if (spouse && (w.flags['_alive'] as number) < POP_CAP && rng.chance(0.12)) {
     if (ageOf(w, p) >= 18 && ageOf(w, spouse) >= 18 && p.children.length < 5 && spouse.children.length < 5 && rng.chance(0.4)) {
       spawnChild(w, rng, p, spouse);
       bioLine(w, p, `Родился ребёнок в семье ${p.surname}.`);
       if (p.isPlayer) logLine(w, `Родился ребёнок: ${p.children.length}-й по счёту!`);
+      w.flags['_alive'] = (w.flags['_alive'] as number) + 1;
     }
   }
   // разводы
   if (spouse && rng.chance(0.04)) {
     divorce(w, rng, p, spouse);
+  }
+  // ограничение числа связей: семья и знакомства важнее случайных
+  if (p.rels.length > 90) {
+    const keep = new Set<number>([...p.parents, ...p.children, ...p.spouseIds, ...p.exIds]);
+    p.rels.sort((a, b) => {
+      const pa = (keep.has(a.with) ? 1000 : 0) + (a.met ? 500 : 0) + a.affection + a.trust;
+      const pb = (keep.has(b.with) ? 1000 : 0) + (b.met ? 500 : 0) + b.affection + b.trust;
+      return pb - pa;
+    });
+    p.rels = p.rels.slice(0, 90);
   }
 }
 
@@ -369,7 +384,7 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
     recordHistory(w, 'Наследство', `${p.name} ${p.surname} оставил(а) наследство`, `Наследник: ${primary.name} ${primary.surname}.`, [p.id, primary.id]);
   }
   // привязанность призрака
-  if (p.race !== 'ghost' && rng.chance(0.06)) {
+  if (p.race !== 'ghost' && w.people.size < 800 && rng.chance(0.05)) {
     const ghost = spawnChild(w, rng, p, null, { forceRace: 'ghost' });
     ghost.ghostOf = p.id;
     ghost.name = p.name;
@@ -378,6 +393,8 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
     recordHistory(w, 'Тьма', `Призрак: ${p.name} ${p.surname}`, 'Дух остался рядом с миром живых.', [ghost.id]);
   }
 }
+
+const POP_CAP = 650;
 
 // ─── Годовой цикл ───────────────────────────────────────────────────────────
 export interface YearResult {
@@ -402,6 +419,11 @@ export function yearTick(w: W): YearResult {
       killPerson(w, rng, p, 'Старость');
       continue;
     }
+    // перенаселение ускоряет уход старших
+    if (w.people.size > 750 && age > 45 && rng.chance(0.03)) {
+      killPerson(w, rng, p, 'Старость');
+      continue;
+    }
     if (p.stats.health <= 5 && rng.chance(0.5)) {
       killPerson(w, rng, p, 'Болезнь и слабость');
       continue;
@@ -414,12 +436,13 @@ export function yearTick(w: W): YearResult {
   }
 
   // обновление всех
-  for (const p of [...w.people.values()]) {
-    if (p.died != null) continue;
+  const aliveList = [...w.people.values()].filter((p) => p.died != null ? false : true);
+  w.flags['_alive'] = aliveList.length;
+  for (const p of aliveList) {
     tickNeeds(w, rng, p);
     tickRace(w, rng, p);
     tickJob(w, rng, p);
-    tickRelationships(w, rng, p);
+    tickRelationships(w, rng, p, aliveList);
     p.lastActiveYear = w.year;
     // опыт и уровень
     p.stats.xp += rng.range(2, 8);
@@ -436,14 +459,27 @@ export function yearTick(w: W): YearResult {
     if (age > 30 && rng.chance(0.3)) p.stats.beauty = clamp(p.stats.beauty - 1);
   }
 
-  // рождаемость в мире (независимо от игрока)
-  const alive = [...w.people.values()].filter((p) => p.died == null);
-  for (const p of alive) {
-    if (p.isPlayer) continue;
-    const age = ageOf(w, p);
-    if (age >= 18 && age <= 45 && p.children.length < 4 && rng.chance(0.05)) {
-      const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((s): s is Person => !!s);
-      if (spouse) spawnChild(w, rng, p, spouse);
+  // рождаемость в мире — общий потолок населения
+  const aliveNow = w.flags['_alive'] as number;
+  if (aliveNow < POP_CAP) {
+    const density = Math.min(1, 500 / Math.max(1, aliveNow));
+    for (const p of aliveList) {
+      if (p.isPlayer) continue;
+      const age = ageOf(w, p);
+      if (age >= 18 && age <= 45 && p.children.length < 4 && rng.chance(0.05 * density)) {
+        const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((s): s is Person => !!s);
+        if (spouse) {
+          spawnChild(w, rng, p, spouse);
+          w.flags['_alive'] = (w.flags['_alive'] as number) + 1;
+        }
+      }
+    }
+  } else if (aliveNow > 750) {
+    // перенаселение: естественный отбор среди взрослых
+    for (const p of aliveList) {
+      if (p.isPlayer) continue;
+      const age = ageOf(w, p);
+      if (age > 35 && rng.chance(0.04)) killPerson(w, rng, p, 'Естественный отбор');
     }
   }
 

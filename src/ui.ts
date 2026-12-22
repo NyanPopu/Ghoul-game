@@ -813,7 +813,10 @@ export class Game {
       this.renderRegionCard((el as HTMLElement).dataset.region!);
     }));
 
-    this.on('#sum-save', 'click', () => { saveSlot(`slot_${Date.now()}`, w); this.toast('Мир сохранён в слот'); });
+    this.on('#sum-save', 'click', () => {
+      const okSave = saveSlot(`slot_${Date.now()}`, w);
+      this.toast(okSave ? 'Мир сохранён в слот' : 'Нет места в хранилище — удали старый слот');
+    });
     this.on('#sum-export', 'click', () => {
       const json = exportJson(w);
       try {
