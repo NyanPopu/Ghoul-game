@@ -16,9 +16,10 @@ export const PLAYER_EVENTS: Ev[] = [
     race: undefined,
     text: (w, p) => `Впервые проявилась твоя природа (${RACES[p.race].name}). Тело горит, разум шепчет что-то новое.`,
     options: [
-      { label: 'Принять силу', apply: (w, rng, p) => { p.stats.magic = clamp(p.stats.magic + 8); p.stats.xp += 40; bioLine(w, p, 'Принял(а) первую силу своей природы.'); return ['Ты принял(а) дар. Сила растёт.']; } },
-      { label: 'Спрятать от всех', apply: (w, rng, p) => { p.stats.suspicion = clamp(p.stats.suspicion - 5); p.stats.stability = clamp(p.stats.stability + 5); p.memories.push('силы скрыты'); bioLine(w, p, 'Спрятал(а) природу от посторонних.'); return ['Ты хранил(а) тайну. Пока — безопасно.']; } },
-      { label: 'Отказаться', apply: (w, rng, p) => { p.stats.stability = clamp(p.stats.stability + 8); p.stats.magic = clamp(p.stats.magic - 10); p.gauges && (p.gauges.stabilityG = clamp((p.gauges.stabilityG ?? 50) + 10)); bioLine(w, p, 'Пытался(лась) отказаться от природы.'); return ['Ты сопротивлялся(лась). Природа не отступила — но ты стойче.']; } },
+      // флаг «awakened» ставится в каждом варианте ниже
+      { label: 'Принять силу', apply: (w, rng, p) => { w.flags['awakened'] = true; p.stats.magic = clamp(p.stats.magic + 8); p.stats.xp += 40; bioLine(w, p, 'Принял(а) первую силу своей природы.'); return ['Ты принял(а) дар. Сила растёт.']; } },
+      { label: 'Спрятать от всех', apply: (w, rng, p) => { w.flags['awakened'] = true; p.stats.suspicion = clamp(p.stats.suspicion - 5); p.stats.stability = clamp(p.stats.stability + 5); p.memories.push('силы скрыты'); bioLine(w, p, 'Спрятал(а) природу от посторонних.'); return ['Ты хранил(а) тайну. Пока — безопасно.']; } },
+      { label: 'Отказаться', apply: (w, rng, p) => { w.flags['awakened'] = true; p.stats.stability = clamp(p.stats.stability + 8); p.stats.magic = clamp(p.stats.magic - 10); p.gauges && (p.gauges.stabilityG = clamp((p.gauges.stabilityG ?? 50) + 10)); bioLine(w, p, 'Пытался(лась) отказаться от природы.'); return ['Ты сопротивлялся(лась). Природа не отступила — но ты стойче.']; } },
     ],
   },
   {
@@ -259,7 +260,7 @@ export const PLAYER_EVENTS: Ev[] = [
     text: (w, p) => 'Ты стоишь на пороге новой силы. Цена — неизбежна.',
     options: [
       { label: 'Принять силу', apply: (w, rng, p) => { p.stats.magic = clamp(p.stats.magic + 10); p.stats.xp += 100; p.stats.stability = clamp(p.stats.stability - 5); for (const g of Object.keys(p.gauges)) p.gauges[g] = clamp((p.gauges[g] ?? 0) + 10); bioLine(w, p, 'Принял(а) новую силу.'); return ['Сила принята. Ты чувствуешь, как она переполняет.']; } },
-      { label: 'Отказаться', apply: (w, rng, p) => { p.stats.stability = clamp(p.stats.stability + 8); p.stats.humanity = clamp(p.stats.humanity + 5); bioLine(w, p, 'Отказался(ась) от новой силы.'); return ['Ты сохранил(а) себя. Спокойствие — тоже сила.']; } },
+      { label: 'Отказаться', apply: (w, rng, p) => { w.flags['awakened'] = true; p.stats.stability = clamp(p.stats.stability + 8); p.stats.humanity = clamp(p.stats.humanity + 5); bioLine(w, p, 'Отказался(ась) от новой силы.'); return ['Ты сохранил(а) себя. Спокойствие — тоже сила.']; } },
     ],
   },
 ];

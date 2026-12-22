@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --open /dev.html",
+    "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "build:single": "npm run build && node scripts/build-single.mjs",
     "typecheck": "tsc --noEmit",

@@ -11,6 +11,7 @@ import { PLAYER_EVENTS } from './events';
 import {
   autosave, deleteSlot, exportJson, importJson, listSlots, loadAutosave, loadSlot, saveSlot,
 } from './save';
+import { ACHIEVEMENTS, checkAchievements, checkUnlocks, isUnlocked, lockHint } from './unlock';
 import {
   makePerson, makeWorld, spawnChild, worldRng, WORLD_VERSION,
 } from './model';
@@ -48,6 +49,7 @@ export class Game {
   private sound = true;
   private create: Creation = { mode: 'random', name: '', gender: 'f', race: 'human', region: 'northwood', origin: 'family' };
   private modalOpen = false;
+  private sameWorld = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -118,7 +120,7 @@ export class Game {
         </div>
         <div class="menu-foot">Твой выбор меняет мир. Мир помнит каждого.</div>
       </div>`;
-    this.on('#m-new', 'click', () => { this.beep(); this.renderCreate(); });
+    this.on('#m-new', 'click', () => { this.beep(); this.sameWorld = false; this.renderCreate(); });
     this.on('#m-continue', 'click', () => {
       const w = loadAutosave();
       if (w) { this.startWorld(w); } else { this.toast('Нет автосохранения'); }
@@ -196,8 +198,7 @@ export class Game {
   private renderCreate(): void {
     this.screen = 'create';
     const c = this.create;
-    const races = RACE_START;
-    const locked = RACE_LIST.filter((r) => !RACE_START.includes(r));
+    const races = RACE_LIST;
     this.root.innerHTML = `
       <div class="create-screen">
         <div class="topbar">
@@ -220,13 +221,15 @@ export class Game {
             </label>` : ''}
           <div class="field-label">Раса</div>
           <div class="race-grid">
-            ${races.map((r) => `
-              <button class="race-card ${c.race === r ? 'on' : ''}" data-race="${r}">
+            ${races.map((r) => {
+              const open = isUnlocked(r);
+              return `
+              <button class="race-card ${c.race === r ? 'on' : ''} ${open ? '' : 'locked'}" data-race="${r}" ${open ? '' : 'disabled'}>
                 <div class="race-icon">${RACES[r].icon}</div>
-                <div><b>${RACES[r].name}</b><span>${esc(RACES[r].desc)}</span></div>
-              </button>`).join('')}
+                <div><b>${RACES[r].name} ${open ? '' : '🔒'}</b><span>${open ? esc(RACES[r].desc) : esc(lockHint(r))}</span></div>
+              </button>`;
+            }).join('')}
           </div>
-          <div class="field-label muted">🔒 Открываются в игре: ${locked.map((r) => RACES[r].name).join(', ')}</div>
           <label class="field"><span>Регион</span>
             <select id="c-region">
               ${REGIONS.map((r) => `<option value="${r.id}" ${c.region === r.id ? 'selected' : ''}>${r.name}</option>`).join('')}
@@ -250,7 +253,9 @@ export class Game {
       this.renderCreate();
     }));
     this.root.querySelectorAll('[data-race]').forEach((b) => b.addEventListener('click', () => {
-      this.create.race = (b as HTMLElement).dataset.race as RaceId;
+      const race = (b as HTMLElement).dataset.race as RaceId;
+      if (!isUnlocked(race)) { this.toast('Раса ещё не открыта'); return; }
+      this.create.race = race;
       this.renderCreate();
       this.beep();
     }));
@@ -264,7 +269,11 @@ export class Game {
   private startNewLife(): void {
     this.beep('year');
     const seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
-    const w = makeWorld(seed);
+    const w = this.sameWorld && this.w ? this.w : makeWorld(seed);
+    if (this.sameWorld && this.w && this.w.playerId != null) {
+      const old = this.w.people.get(this.w.playerId);
+      if (old) old.isPlayer = false;
+    }
     const rng = worldRng(w);
     const c = this.create;
 
@@ -681,12 +690,19 @@ export class Game {
     const goals = p.goals.length ? p.goals : ['выжить и оставить след'];
     return `
       <div class="box">
-        <div class="boxtitle">🏆 Достижения (${ach.length})</div>
-        ${ach.map(([k, v]) => `<div class="mini">✓ ${esc(k)}${v > 1 ? ` ×${v}` : ''}</div>`).join('') || '<div class="mini">Пока ни одного. Иди вперёд.</div>'}
+        <div class="boxtitle">🏆 Достижения (${ach.length}/${ACHIEVEMENTS.length})</div>
+        ${ACHIEVEMENTS.map((a) => {
+          const got = w.achievements[a.id];
+          return `<div class="mini ${got ? 'achgot' : 'achlock'}">${got ? '✓' : '🔒'} ${esc(a.name)} — ${esc(a.desc)}</div>`;
+        }).join('')}
       </div>
       <div class="box">
         <div class="boxtitle">🎯 Цели</div>
         ${goals.map((g) => `<div class="mini">• ${esc(g)}</div>`).join('')}
+      </div>
+      <div class="box">
+        <div class="boxtitle">🧬 Открытые расы</div>
+        <div class="mini">${RACE_LIST.map((r) => isUnlocked(r) ? RACES[r].icon : '🔒').join(' ')}</div>
       </div>
       <div class="box">
         <div class="boxtitle">🔐 Тайны</div>
@@ -833,6 +849,7 @@ export class Game {
         <div class="statrow"><span>Симпатия</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.affection)}%"></div></div><b>${Math.round(rel.affection)}</b></div>
         <div class="statrow"><span>Уважение</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.respect)}%"></div></div><b>${Math.round(rel.respect)}</b></div>` : '<div class="mini">Вы ещё не знакомы.</div>'}
         <div class="modal-opts">
+          ${other.died == null && !other.isPlayer && this.isCloseRelative(p, other) ? '<button class="btn primary" data-switch>Управлять этим персонажем</button>' : ''}
           ${other.died == null ? `
           <button class="btn" data-talk="chat">Поговорить</button>
           <button class="btn" data-talk="gift">Подарок (−500 ₽)</button>
@@ -848,7 +865,34 @@ export class Game {
     root.querySelectorAll('[data-talk]').forEach((b) => b.addEventListener('click', () => {
       this.talkAction((b as HTMLElement).dataset.talk!, other.id);
     }));
+    root.querySelector('[data-switch]')?.addEventListener('click', () => {
+      const cur = this.player();
+      if (cur) cur.isPlayer = false;
+      other.isPlayer = true;
+      w.playerId = other.id;
+      w.playerDead = false;
+      autosave(w);
+      this.closeModal();
+      this.toast(`Теперь ты: ${other.name} ${other.surname}`);
+      this.beep('event');
+      this.renderGame();
+    });
     root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
+  private isCloseRelative(p: Person, other: Person): boolean {
+    const w = this.w!;
+    if (p.parents.includes(other.id) || p.children.includes(other.id) || p.spouseIds.includes(other.id)) return true;
+    // сиблинги и дедушки/бабушки
+    for (const parId of p.parents) {
+      const par = w.people.get(parId);
+      if (par && (par.children.includes(other.id) || par.parents.includes(other.id))) return true;
+    }
+    for (const oParId of other.parents) {
+      const oPar = w.people.get(oParId);
+      if (oPar && (oPar.children.includes(p.id) || oPar.parents.includes(p.id))) return true;
+    }
+    return false;
   }
 
   private talkAction(kind: string, otherId: number): void {
@@ -1304,6 +1348,17 @@ export class Game {
     }
 
     // событие года
+    const np2 = this.player();
+    if (np2) {
+      const fresh = checkUnlocks(w, np2);
+      fresh.forEach((r) => {
+        this.toast(`Открыта новая раса: ${RACES[r].name}!`);
+        recordHistory(w, 'Тайна', `Открыта раса: ${RACES[r].name}`, 'Условие выполнено — новая природа доступна при создании.', [np2.id]);
+      });
+      const ach = checkAchievements(w, np2);
+      ach.forEach((a) => this.toast(`Достижение: ${a}`));
+    }
+
     const ev = this.pickEvent();
     if (ev) {
       this.showEvent(ev);
@@ -1367,6 +1422,7 @@ export class Game {
     const p = this.player() ?? (w.playerId != null ? w.people.get(w.playerId) : null);
     this.screen = 'death';
     this.beep('death');
+    w.flags['player_ever_died'] = true;
     const heirs = p ? p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null) : [];
     const def = p ? RACES[p.race] : null;
     const age = p ? ageOf(w, p) : 0;
@@ -1386,7 +1442,8 @@ export class Game {
           ${p ? `<div class="boxtitle">Биография</div><div class="log deathlog">${p.bio.slice(-12).reverse().map((b) => `<div class="logline"><span>${b.year}</span>${esc(b.text)}</div>`).join('')}</div>` : ''}
           <div class="death-btns">
             ${heirs.length ? `<button class="mbtn primary" id="d-heir">Продолжить за ${esc(heirs[0].name)} ${esc(heirs[0].surname)} (${RACES[heirs[0].race].icon})</button>` : ''}
-            <button class="mbtn" id="d-new">Новая жизнь</button>
+            <button class="mbtn" id="d-new-same">Новая жизнь в этом мире</button>
+            <button class="mbtn" id="d-new">Совсем новый мир</button>
             <button class="mbtn" id="d-menu">В меню</button>
           </div>
         </div>
@@ -1402,7 +1459,14 @@ export class Game {
       autosave(w);
       this.startWorld(w);
     });
-    root.querySelector('#d-new')?.addEventListener('click', () => this.renderMenu());
+    root.querySelector('#d-new')?.addEventListener('click', () => {
+      this.sameWorld = false;
+      this.renderMenu();
+    });
+    root.querySelector('#d-new-same')?.addEventListener('click', () => {
+      this.sameWorld = true;
+      this.renderCreate();
+    });
     root.querySelector('#d-menu')?.addEventListener('click', () => this.renderMenu());
   }
 

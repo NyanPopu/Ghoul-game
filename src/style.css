@@ -250,3 +250,8 @@ input, select, textarea { font-family: inherit; font-size: 15px; }
   .game { border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
   .statrow { grid-template-columns: 150px 1fr 40px; }
 }
+
+.race-card.locked { opacity: .6; filter: grayscale(.4); }
+.race-card.locked b { color: var(--muted); }
+.achgot { color: #1e9e4a; font-weight: 700; }
+.achlock { opacity: .55; }
