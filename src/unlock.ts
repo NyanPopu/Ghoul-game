@@ -72,7 +72,7 @@ export interface AchDef {
 }
 
 export const ACHIEVEMENTS: AchDef[] = [
-  { id: 'relic_hoarder', name: 'Коллекционер', desc: 'Найди 3 артефакта мира', check: (_w, p) => p.artifacts.length >= 3 },
+  { id: 'relic_hoarder', name: 'Реликварий', desc: 'Найди 3 артефакта мира', check: (_w, p) => p.artifacts.length >= 3 },
   { id: 'first_power', name: 'Первая сила', desc: 'Принять дар своей природы', check: (w) => w.flags['awakened'] === true },
   { id: 'legend', name: 'Легенда', desc: 'Репутация 90+', check: (w, p) => p.stats.reputation >= 90 },
   { id: 'wealth', name: 'Богач', desc: 'Накопить 100 000 ₽', check: (w, p) => p.money >= 100000 },
