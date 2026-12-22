@@ -199,6 +199,10 @@ export interface Property {
   kind: 'house' | 'flat' | 'estate' | 'lair' | 'tower' | 'lab' | 'shrine' | 'vehicle' | 'collection';
   desc?: string;
   icon?: string;
+  /** индекс эпохи, начиная с которой товар в продаже */
+  eraFrom?: number;
+  /** индекс эпохи, до которой товар в продаже (включительно) */
+  eraTo?: number;
   effect?: { stat: string; per: number; label: string };
 }
 

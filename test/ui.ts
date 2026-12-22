@@ -252,6 +252,14 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   const toast2 = lastToast();
   ok(toast2.includes('Уже пробовали') || toast2.includes('познакомился') || toast2.includes('не сложилось'), `кулдаун: ${toast2.slice(0, 50)}`);
 
+  // магазин в средневековье: скакун есть, мотоцикла нет
+  (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
+  let assetsHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(assetsHtml.includes('Скакун'), 'в 1200 есть скакун');
+  ok(!assetsHtml.includes('Мотоцикл'), 'в 1200 нет мотоцикла');
+  ok(!assetsHtml.includes('Смартфон'), 'в 1200 нет смартфона');
+  ok(assetsHtml.includes('Клинок предков'), 'в 1200 есть средневековые реликвии');
+
   // прогулка по городу (с 16)
   (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
   const walk = app.querySelector('[data-act="walk"]') as HTMLElement | null;

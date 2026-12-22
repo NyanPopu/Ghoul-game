@@ -828,6 +828,9 @@ export class Game {
     }).filter((x): x is NonNullable<typeof x> => !!x);
     const arts = p.artifacts.map((id) => w.artifacts.get(id)).filter((a) => a != null);
     const income = props.reduce((s, x) => s + x.income, 0);
+    const eraIdx = ERAS.indexOf(eraOfYear(w.year));
+    const eraOk = (x: { eraFrom?: number; eraTo?: number }) =>
+      eraIdx >= (x.eraFrom ?? 0) && (x.eraTo == null || eraIdx <= x.eraTo);
     const homeRegion = w.regions.find((r) => r.id === p.location);
     const hasHome = props.some((pr) => pr.region === p.location && pr.kind !== 'vehicle' && pr.kind !== 'collection');
     const lifeCost = Math.round((200 + (homeRegion?.wealth ?? 50) * 3) * eraOfYear(w.year).tech * (hasHome ? 0.6 : 1));
@@ -857,7 +860,7 @@ export class Game {
           <div class="chev"></div>
         </div>`).join('') || '<div class="empty">Нет имущества.</div>'}
       <div class="sectionbar sub">Купить · ${esc(w.regions.find((r) => r.id === p.location)?.name ?? '')}</div>
-      ${(PROPERTY_CATALOG[p.location] ?? []).filter((pr) => !p.properties.includes(pr.id)).map((pr) => `
+      ${(PROPERTY_CATALOG[p.location] ?? []).filter((pr) => !p.properties.includes(pr.id) && eraOk(pr)).map((pr) => `
         <div class="cardrow" data-buy="${pr.id}">
           <div class="cicon">🏗️</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
@@ -865,7 +868,7 @@ export class Game {
           <div class="chev">›</div>
         </div>`).join('') || '<div class="empty">В этом регионе нет предложений.</div>'}
       <div class="sectionbar sub">Всегда в продаже</div>
-      ${(PROPERTY_CATALOG.__global__ ?? []).filter((pr) => !p.properties.includes(pr.id)).map((pr) => `
+      ${(PROPERTY_CATALOG.__global__ ?? []).filter((pr) => !p.properties.includes(pr.id) && eraOk(pr)).map((pr) => `
         <div class="cardrow" data-buy="${pr.id}">
           <div class="cicon">${pr.icon ?? (pr.kind === 'vehicle' ? '🚗' : '🖼️')}</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
@@ -1184,6 +1187,8 @@ export class Game {
       const id = (el as HTMLElement).dataset.buy!;
       const pr = PROPERTY_BY_ID.get(id);
       if (!pr) return;
+      const eIdx = ERAS.indexOf(eraOfYear(w.year));
+      if (eIdx < (pr.eraFrom ?? 0) || (pr.eraTo != null && eIdx > pr.eraTo)) { this.toast('Недоступно в эту эпоху'); return; }
       if (p.money < pr.price) { this.toast('Не хватает денег'); return; }
       p.money -= pr.price;
       p.properties.push(pr.id);

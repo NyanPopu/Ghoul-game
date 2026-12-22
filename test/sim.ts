@@ -1605,6 +1605,32 @@ console.log('SIM: местные события региона — где жив
   ok(!(myst.when && myst.when(w, p)), 'все тайны открыты — событие уходит');
 }
 
+console.log('SIM: товары по эпохам — мотоцикл не в 1200');
+{
+  const { PROPERTY_CATALOG } = await import('../src/data');
+  const eraOk = (x: { eraFrom?: number; eraTo?: number }, idx: number) =>
+    idx >= (x.eraFrom ?? 0) && (x.eraTo == null || idx <= x.eraTo);
+  const inEra = (idx: number) => PROPERTY_CATALOG.__global__.filter((x) => eraOk(x, idx)).map((x) => x.id);
+
+  const e0 = inEra(0);
+  ok(e0.includes('v_horse') && e0.includes('v_carriage') && e0.includes('v_ship'), 'средневековье: скакун, карета, ветроход');
+  ok(!e0.includes('v_bike') && !e0.includes('v_car') && !e0.includes('v_drone'), 'мотоцикл/авто/дрон в 1200 году нет');
+  ok(!e0.includes('c_smart') && !e0.includes('c_neural') && !e0.includes('c_pc'), 'смартфоны и ПК в средневековье нет');
+  ok(e0.includes('c_axe') && !e0.includes('c_wig'), 'средневековые реликвии в Средневековье есть, парик — нет');
+
+  const e2 = inEra(2);
+  ok(e2.includes('v_bicycle') && e2.includes('c_camera') && !e2.includes('c_axe'), 'XIX: велосипед и фотоаппарат, без клинка предков');
+  const e3 = inEra(3);
+  ok(e3.includes('v_bike') && e3.includes('v_car') && e3.includes('c_radio'), 'XX: мотоцикл, автомобиль, радио');
+  const e4 = inEra(4);
+  ok(e4.includes('v_drone') && e4.includes('c_smart') && e4.includes('v_dragonship'), 'современность: дрон, смартфон, драконий корабль');
+  const e5 = inEra(5);
+  ok(e5.includes('c_neural') && e5.includes('c_storm'), 'будущее: нейроинтерфейс и синтезатор');
+
+  ok(PROPERTY_CATALOG.__global__.length >= 20, `товаров в «Всегда в продаже»: ${PROPERTY_CATALOG.__global__.length}`);
+  ok(PROPERTY_CATALOG.__global__.every((x) => x.kind !== 'collection' || x.effect || x.income > 0), 'у каждой коллекции есть эффект или доход');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);
