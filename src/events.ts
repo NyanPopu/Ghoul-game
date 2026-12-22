@@ -447,6 +447,118 @@ export const PLAYER_EVENTS: Ev[] = [
         } },
     ],
   },
+  // ── жизнь в регионе: где живёшь — то и происходит ──
+  {
+    id: 'local_danger', title: 'Криминал во дворе', minAge: 14,
+    when: (w, p) => (w.regions.find((r) => r.id === p.location)?.danger ?? 0) >= 35,
+    text: (w, p) => {
+      const r = w.regions.find((x) => x.id === p.location);
+      return `${r?.name ?? 'Район'}: на улицах неспокойно — шаги за спиной слышно отчётливо.`;
+    },
+    options: [
+      { label: 'Отдать кошелёк', apply: (w, rng, p) => {
+          const loss = Math.min(p.money, rng.range(100, 600));
+          p.money -= loss;
+          p.needs.mood = clamp(p.needs.mood - 5);
+          p.stats.suspicion = clamp(p.stats.suspicion - 5);
+          return [`Отдал(а) $${loss} — отпустили. Настроение −5.`];
+        } },
+      { label: 'Дать отпор', apply: (w, rng, p) => {
+          if (rng.chance(0.3 + p.stats.strength / 250)) {
+            const loot = rng.range(50, 300);
+            p.money += loot;
+            p.stats.influence = clamp(p.stats.influence + 1);
+            p.needs.mood = clamp(p.needs.mood + 5);
+            return [`Отпор удался: +$${loot}, влияние +1, настроение +5.`];
+          }
+          p.stats.health = clamp(p.stats.health - 8, 1, 100);
+          const loss = Math.min(p.money, rng.range(100, 400));
+          p.money -= loss;
+          p.needs.mood = clamp(p.needs.mood - 8);
+          return [`Не вышло: −8 здоровья, −$${loss}, настроение −8.`];
+        } },
+      { label: 'Позвать стражу', apply: (w, rng, p) => {
+          if (p.stats.influence >= 30) {
+            p.rep.people = clamp(p.rep.people + 3);
+            p.needs.mood = clamp(p.needs.mood + 3);
+            p.stats.suspicion = clamp(p.stats.suspicion - 3);
+            return ['Стража вовремя: репутация среди людей +3, настроение +3.'];
+          }
+          p.needs.mood = clamp(p.needs.mood - 2);
+          p.stats.suspicion = clamp(p.stats.suspicion + 4);
+          return ['Стража приехала поздно: настроение −2, подозрение +4.'];
+        } },
+    ],
+  },
+  {
+    id: 'local_prosperity', title: 'Деловая удача', minAge: 16,
+    when: (w, p) => (w.regions.find((r) => r.id === p.location)?.wealth ?? 0) >= 55,
+    text: (w, p) => {
+      const r = w.regions.find((x) => x.id === p.location);
+      return `${r?.name ?? 'Район'}: деньги здесь крутятся быстро. Деловое предложение на каждом углу.`;
+    },
+    options: [
+      { label: 'Инвестировать $3000', apply: (w, rng, p) => {
+          if (p.money < 3000) { p.needs.mood = clamp(p.needs.mood - 1); return ['Денег на сделку нет — упустил(а) выгоду.']; }
+          p.money -= 3000;
+          if (rng.chance(0.55)) {
+            const profit = rng.range(2000, 7000);
+            p.money += profit;
+            p.needs.mood = clamp(p.needs.mood + 6);
+            return [`Сделка удалась: +$${profit} сверх вложений, настроение +6.`];
+          }
+          p.needs.mood = clamp(p.needs.mood - 5);
+          return ['Рынок просел: −$3000, настроение −5.'];
+        } },
+      { label: 'Продать впрок', apply: (w, rng, p) => {
+          const earn = rng.range(800, 1500);
+          p.money += earn;
+          p.needs.mood = clamp(p.needs.mood + 3);
+          return [`Товары разошлись: +$${earn}, настроение +3.`];
+        } },
+      { label: 'Пропустить мимо', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood + 2);
+          p.stats.stability = clamp(p.stats.stability + 2);
+          return ['Спокойствие лучше спекуляций: настроение +2, стабильность +2.'];
+        } },
+    ],
+  },
+  {
+    id: 'local_mystery', title: 'Странности региона', minAge: 10,
+    when: (w, p) => {
+      const r = w.regions.find((x) => x.id === p.location);
+      return !!r && r.knownSecrets.length < r.secrets.length;
+    },
+    text: (w, p) => {
+      const r = w.regions.find((x) => x.id === p.location);
+      return `${r?.name ?? 'Район'}: что-то не сходится. Слухи пахнут тайной.`;
+    },
+    options: [
+      { label: 'Изучить тайну (бесплатно)', apply: (w, rng, p) => {
+          const r = w.regions.find((x) => x.id === p.location);
+          if (!r) return ['Тайна растворилась в тумане.'];
+          const unknown = r.secrets.filter((sec) => !r.knownSecrets.includes(sec));
+          if (!unknown.length) return ['Все тайны уже известны.'];
+          const sec = rng.pick(unknown);
+          r.knownSecrets.push(sec);
+          p.stats.xp += 25;
+          p.needs.mood = clamp(p.needs.mood + 5);
+          bioLine(w, p, `Тайна региона «${r.name}»: ${sec}`);
+          return [`Открытая тайна «${r.name}»: ${sec} (+25 опыта).`];
+        } },
+      { label: 'Промолчать', apply: (w, rng, p) => {
+          p.stats.stability = clamp(p.stats.stability + 2);
+          p.needs.mood = clamp(p.needs.mood + 2);
+          return ['Знание — сила, но молчание — золото: стабильность +2.'];
+        } },
+      { label: 'Раздуть слух', apply: (w, rng, p) => {
+          p.stats.influence = clamp(p.stats.influence + 2);
+          p.stats.suspicion = clamp(p.stats.suspicion + 8);
+          p.needs.mood = clamp(p.needs.mood + 4);
+          return ['Слухи разлетелись: влияние +2, подозрение +8, настроение +4.'];
+        } },
+    ],
+  },
   // ── сезоны: праздники с последствиями ──
   {
     id: 'festival_winter', title: 'Зимний фестиваль', minAge: 8,

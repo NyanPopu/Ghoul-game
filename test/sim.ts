@@ -1556,6 +1556,55 @@ console.log('SIM: политика фракции — война, мир, дан
   ok(!!factionDeclareWar(w, rng, f1, leader.id), 'через 3 года войну можно объявить снова');
 }
 
+console.log('SIM: местные события региона — где живёшь, то и происходит');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const danger = EV.find((e) => e.id === 'local_danger')!;
+  const rich = EV.find((e) => e.id === 'local_prosperity')!;
+  const myst = EV.find((e) => e.id === 'local_mystery')!;
+
+  const w = makeWorld(447);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1180, region: 'blackforest' });
+  w.playerId = p.id;
+  w.year = 1200;
+
+  ok(!!danger.when && danger.when(w, p), 'Чёрный лес (опасность 70): криминал доступен');
+  p.location = 'northwood';
+  ok(!(danger.when && danger.when(w, p)), 'Нортвуд (опасность 25): криминала нет');
+  p.location = 'bloodquarter';
+  ok(!!rich.when && rich.when(w, p), 'Кровавый квартал (богатство 85): деловая удача');
+  p.location = 'blackforest';
+  ok(!(rich.when && rich.when(w, p)), 'Чёрный лес (богатство 40): сделок нет');
+
+  // тайна региона: открытие бесплатно
+  p.location = 'northwood';
+  ok(!!myst.when && myst.when(w, p), 'неизвестные тайны региона доступны');
+  const r = w.regions.find((x) => x.id === 'northwood')!;
+  const known0 = r.knownSecrets.length;
+  const xp0 = p.stats.xp;
+  myst.options[0].apply(w, rng, p);
+  ok(r.knownSecrets.length === known0 + 1 && p.stats.xp > xp0, `тайна открыта (+25 опыта): ${r.knownSecrets[r.knownSecrets.length - 1]}`);
+
+  // последствия выборов
+  p.location = 'blackforest';
+  p.money = 5000;
+  const m0 = p.money;
+  danger.options[0].apply(w, rng, p);
+  ok(p.money < m0 && p.money >= m0 - 600, `кошелёк: −$${m0 - p.money}`);
+
+  p.location = 'bloodquarter';
+  p.money = 5000;
+  const m1 = p.money;
+  rich.options[1].apply(w, rng, p);
+  ok(p.money > m1 && p.money <= m1 + 1500, `продажа впрок: +$${p.money - m1}`);
+
+  // после изучения всех тайн событие уходит
+  p.location = 'northwood';
+  r.knownSecrets = [...r.secrets];
+  ok(!(myst.when && myst.when(w, p)), 'все тайны открыты — событие уходит');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);
