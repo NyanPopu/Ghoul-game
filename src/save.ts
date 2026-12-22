@@ -23,6 +23,7 @@ interface WorldDTO {
   wills: Record<string, number>;
   marriages: number;
   playerChronicle: string[];
+  raceMatrix: Record<string, number>;
 }
 
 /** Мёртвые: только ID, родство, имя и эпилог биографии. */
@@ -41,6 +42,7 @@ function compactDead(p: Person): Person {
     rels: [],
     artifacts: [],
     properties: [],
+    pets: [],
     money: 0,
     bank: 0,
     job: null,
@@ -147,6 +149,7 @@ export function serializeWorld(w: W): string {
     wills: w.wills,
     marriages: w.marriages,
     playerChronicle: w.playerChronicle.slice(-400),
+    raceMatrix: w.raceMatrix ?? {},
   };
   return JSON.stringify(dto);
 }
@@ -173,6 +176,7 @@ export function deserializeWorld(json: string): W {
     wills: d.wills ?? {},
     marriages: d.marriages ?? 0,
     playerChronicle: d.playerChronicle ?? [],
+    raceMatrix: d.raceMatrix ?? {},
   };
   // проверка целостности ссылок
   for (const p of w.people.values()) {
@@ -201,6 +205,7 @@ function normalizePerson(p: Person): Person {
     exIds: p.exIds ?? [],
     artifacts: p.artifacts ?? [],
     properties: p.properties ?? [],
+    pets: p.pets ?? [],
     bio: p.bio ?? [],
     memories: p.memories ?? [],
     goals: p.goals ?? [],

@@ -58,6 +58,7 @@ export function makeWorld(seed: number): World {
     wills: {},
     marriages: 0,
     playerChronicle: [],
+    raceMatrix: {},
   };
 
   FACTION_DEFS.forEach((f, i) => {
@@ -143,6 +144,7 @@ export function makePerson(w: World, rng: Rng, opts: PersonOpts): Person {
     bank: 0,
     artifacts: [],
     properties: [],
+    pets: [],
     factionId: null,
     factionRank: 0,
     location: region,
@@ -305,6 +307,10 @@ export function spawnChild(w: World, rng: Rng, a: Person, b: Person | null, opts
 
   a.children.push(child.id);
   if (b) b.children.push(child.id);
+  if (b && a.race !== b.race) {
+    const key = [a.race, b.race].sort().join('|');
+    w.raceMatrix[key] = Math.min(100, (w.raceMatrix[key] ?? 0) + 3);
+  }
 
   addRel(child, a, w.year, { affection: 40, trust: 35, loyalty: 30 });
   child.rels[0].knowledge = 'personal';

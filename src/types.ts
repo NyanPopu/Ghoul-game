@@ -130,6 +130,7 @@ export interface Person {
   bank: number;
   artifacts: number[];
   properties: string[];
+  pets: string[];
   factionId: number | null;
   factionRank: number;
   location: string;
@@ -256,6 +257,7 @@ export interface World {
   wills: Record<string, number>;
   marriages: number;
   playerChronicle: string[];
+  raceMatrix: Record<string, number>;
 }
 
 export interface SaveSlot {

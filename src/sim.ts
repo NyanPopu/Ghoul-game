@@ -1,12 +1,13 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, type Rng } from './core';
-import { JOBS, SCHOOLS, TRAITS } from './data';
-import { RACES, type RaceDef } from './races';
+import { JOBS, SCHOOLS, TRAITS, eraOfYear } from './data';
+import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   ageOf, ensureRel, lifespanOf, personAlive,
   spawnChild, worldRng, type World,
 } from './model';
 import type { GameEvent, Person, World as W } from './types';
+import { RACE_STORIES } from './events';
 
 export { ageOf, addRel, ensureRel, getRel, personAlive } from './model';
 export type { World } from './model';
@@ -38,6 +39,7 @@ function tickNeeds(w: W, rng: Rng, p: Person): void {
   if (p.needs.hunger > 85) p.stats.selfControl = clamp(p.stats.selfControl - rng.range(2, 6));
   if (p.needs.hunger < 30 && p.needs.energy > 50) p.stats.health = clamp(p.stats.health + rng.range(1, 3));
   if (p.needs.mood > 60 && p.needs.hunger < 50) p.stats.stability = clamp(p.stats.stability + 1);
+  if (p.pets.length) p.needs.mood = clamp(p.needs.mood + Math.min(6, p.pets.length * 2));
   // автоматические мелкие траты на еду
   const food = Math.min(p.money, 40 + age * 2);
   if (food > 0) {
@@ -189,7 +191,8 @@ function tickJob(w: W, rng: Rng, p: Person): void {
     const job = JOBS.find((j) => j.id === p.job);
     if (job) {
       const statVal = (p.stats as unknown as Record<string, number>)[job.stat] ?? 30;
-      const mult = 1 + p.careerLevel * 0.4 + statVal / 200;
+      const era = eraOfYear(w.year);
+      const mult = (1 + p.careerLevel * 0.4 + statVal / 200) * era.tech;
       p.money += Math.round(job.pay * mult);
       p.stats.xp += 15;
       if (p.careerLevel < 5 && rng.chance(0.08 + statVal / 800)) {
@@ -374,8 +377,17 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
   if (heirs.length) {
     const willId = w.wills[String(p.id)];
     const chosen = willId ? heirs.find((h) => h.id === willId) : null;
-    const share = Math.round(p.money / heirs.length);
-    heirs.forEach((h) => { h.money += share; });
+    if (chosen) {
+      // завещание: 70% основному наследнику, остальное — поровну
+      const main = Math.round(p.money * 0.7);
+      chosen.money += main;
+      const others = heirs.filter((h) => h.id !== chosen.id);
+      const share = others.length ? Math.round((p.money - main) / others.length) : 0;
+      others.forEach((h) => { h.money += share; });
+    } else {
+      const share = Math.round(p.money / heirs.length);
+      heirs.forEach((h) => { h.money += share; });
+    }
     const primary = chosen ?? heirs[0];
     primary.artifacts.push(...p.artifacts);
     p.artifacts = [];
@@ -383,8 +395,9 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
     p.properties = [];
     recordHistory(w, 'Наследство', `${p.name} ${p.surname} оставил(а) наследство`, `Наследник: ${primary.name} ${primary.surname}.`, [p.id, primary.id]);
   }
-  // привязанность призрака
-  if (p.race !== 'ghost' && w.people.size < 800 && rng.chance(0.05)) {
+  // привязанность призрака: игрок всегда получает шанс существовать дальше
+  const wasPlayer = w.playerId === p.id;
+  if (p.race !== 'ghost' && (wasPlayer || (w.people.size < 800 && rng.chance(0.05)))) {
     const ghost = spawnChild(w, rng, p, null, { forceRace: 'ghost' });
     ghost.ghostOf = p.id;
     ghost.name = p.name;
@@ -452,6 +465,12 @@ export function yearTick(w: W): YearResult {
       p.stats.level++;
       p.stats.health = clamp(p.stats.health + 2);
     }
+    // отношение эпохи к сверхъестественному
+    const era = eraOfYear(w.year);
+    if (p.race !== 'human' && p.race !== 'hybrid') {
+      const diff = era.suspicionBase - p.stats.suspicion;
+      if (Math.abs(diff) > 1) p.stats.suspicion = clamp(p.stats.suspicion + Math.sign(diff) * 0.6, 0, 100);
+    }
     // старение статов
     const age = ageOf(w, p);
     if (age > 35) p.stats.endurance = clamp(p.stats.endurance - rng.range(0, 2));
@@ -492,9 +511,51 @@ export function yearTick(w: W): YearResult {
   }
 
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
+  if (player && player.died == null) checkSecretForm(w, player);
   const playerEvent = player && player.died == null ? pickPlayerEvent(w, rng, player) : null;
 
   return { playerEvent, lines };
+}
+
+function addRelSafe(a: Person, b: Person, patch: Partial<{ trust: number; affection: number; respect: number; jealousy: number; grudge: number; fear: number; loyalty: number }>): void {
+  const cur = a.rels.find((r) => r.with === b.id);
+  if (!cur) {
+    a.rels.push({ with: b.id, type: 'stranger', trust: 15, affection: 0, respect: 0, jealousy: 0, grudge: 0, fear: 0, loyalty: 0, since: 0, knowledge: 'personal', met: true });
+  }
+  const r = a.rels.find((x) => x.with === b.id)!;
+  r.trust = clamp(r.trust + (patch.trust ?? 0));
+  r.affection = clamp(r.affection + (patch.affection ?? 0));
+  r.respect = clamp(r.respect + (patch.respect ?? 0));
+  r.jealousy = clamp(r.jealousy + (patch.jealousy ?? 0));
+  r.grudge = clamp(r.grudge + (patch.grudge ?? 0));
+  r.fear = clamp(r.fear + (patch.fear ?? 0));
+  r.loyalty = clamp(r.loyalty + (patch.loyalty ?? 0));
+  r.met = true;
+}
+
+// ─── Секретная форма ────────────────────────────────────────────────────────
+export function checkSecretForm(w: W, p: Person): boolean {
+  const form = SECRET_FORMS[p.race];
+  if (!form) return false;
+  const key = `secret_${p.race}`;
+  if (w.flags[key]) return false;
+  const ok = form.check({
+    rank: p.rank, money: p.money, age: ageOf(w, p), artifacts: p.artifacts.length,
+    gauges: p.gauges, stats: p.stats as unknown as Record<string, number>,
+    factionRank: p.factionRank, traits: p.traits, children: p.children.length,
+  });
+  if (!ok) return false;
+  w.flags[key] = true;
+  for (const [k, v] of Object.entries(form.effect)) {
+    const stats = p.stats as unknown as Record<string, number>;
+    if (k in stats) stats[k] = clamp((stats[k] ?? 0) + Number(v), 0, 100);
+  }
+  p.stats.level += 3;
+  p.bio.push({ year: w.year, text: `Секретная форма: ${form.name}.` });
+  recordHistory(w, 'Секрет', `Секретная форма: ${form.name}`, `${p.name} ${p.surname} — ${form.desc}`, [p.id]);
+  w.log.push(`${w.year}|СЕКРЕТНАЯ ФОРМА: ${form.name}! ${form.desc}`);
+  w.achievements['secret_form'] = (w.achievements['secret_form'] ?? 0) + 1;
+  return true;
 }
 
 // ─── Мировые события ────────────────────────────────────────────────────────
@@ -542,7 +603,23 @@ function worldEvent(w: W, rng: Rng, lines: string[]): void {
       recordHistory(w, 'Артефакты', `Артефакт обретён: ${art.name}`, `Он появился в регионе ${region.name}.`, []);
       lines.push(`Где-то в ${region.name} пробудился артефакт «${art.name}».`);
     }
-  } else if (roll < 0.38) {
+  } else if (roll < 0.34) {
+    // межрасовые войны и союзы
+    const races = ['vampire', 'werewolf', 'witch', 'demon', 'human', 'siren', 'dragon', 'fairy'];
+    const ra = rng.pick(races);
+    let rb = rng.pick(races);
+    if (rb === ra) rb = races[(races.indexOf(ra) + 1) % races.length];
+    const key = [ra, rb].sort().join('|');
+    if (rng.chance(0.55)) {
+      w.raceMatrix[key] = Math.max(-100, (w.raceMatrix[key] ?? 0) - rng.range(8, 20));
+      recordHistory(w, 'Война', `Война рас: ${ra} ↔ ${rb}`, 'Столкновение интересов оставило кровь и обиды.', []);
+      lines.push(`Война между расами: ${ra} и ${rb}!`);
+    } else {
+      w.raceMatrix[key] = Math.min(100, (w.raceMatrix[key] ?? 0) + rng.range(6, 15));
+      recordHistory(w, 'Мир', `Союз рас: ${ra + ' и ' + rb}`, 'Дипломаты заключили мир.', []);
+      lines.push(`Союз: ${ra} и ${rb} потянулись к рукопожатию.`);
+    }
+  } else if (roll < 0.42) {
     const leader = faction.leaderId != null ? w.people.get(faction.leaderId) : null;
     recordHistory(w, 'Фракции', `Дипломатия: ${faction.name}`, leader
       ? `${leader.name} ${leader.surname} заключает союз с соседями.`
@@ -565,6 +642,46 @@ import { PLAYER_EVENTS } from './events';
 
 function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
   const age = ageOf(w, p);
+
+  // инициатива NPC: кто-то с симпатией ≥85 признаётся первым
+  if (age >= 16 && p.spouseIds.length === 0 && rng.chance(0.3)) {
+    const admirer = [...w.people.values()].find((o) => {
+      if (o.id === p.id || o.died != null || o.spouseIds.length) return false;
+      const r = o.rels.find((x) => x.with === p.id);
+      return !!r && r.met && r.affection >= 85 && r.type !== 'enemy';
+    });
+    if (admirer) {
+      return {
+        id: 'npc_confession', title: 'Признание',
+        text: () => `${admirer.name} ${admirer.surname} признаётся: «Я долго молчал(а), но чувства сильнее».`,
+        options: [
+          { label: 'Ответить взаимностью', apply: (w2, rng2, pl) => {
+              const rel = pl.rels.find((x) => x.with === admirer.id);
+              if (rel) rel.type = 'lover';
+              addRelSafe(pl, admirer, { affection: 25, trust: 15 });
+              addRelSafe(admirer, pl, { affection: 25, trust: 15 });
+              return [`Ты и ${admirer.name} ${admirer.surname} теперь вместе.`];
+            } },
+          { label: 'Отказать бережно', apply: (w2, rng2, pl) => {
+              addRelSafe(pl, admirer, { affection: -20 });
+              addRelSafe(admirer, pl, { affection: -15, grudge: 10 });
+              return ['Отказ принят, но между вами повисла тишина.'];
+            } },
+          { label: 'Сменить тему', apply: (w2, rng2, pl) => {
+              addRelSafe(pl, admirer, { affection: -5 });
+              return ['Разговор ушёл в сторону. Признание повисло.'];
+            } },
+        ],
+      };
+    }
+  }
+
+  // расовые сюжетные цепочки
+  const story = RACE_STORIES.find((st) => st.race === p.race && p.rank >= st.minRank && !w.flags[st.flag]);
+  if (story && rng.chance(0.5)) {
+    w.flags[story.flag] = true;
+    return story.build(w, p);
+  }
   const pool = PLAYER_EVENTS.filter((e) => {
     if (e.minAge != null && age < e.minAge) return false;
     if (e.maxAge != null && age > e.maxAge) return false;

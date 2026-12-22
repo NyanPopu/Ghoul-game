@@ -14,6 +14,32 @@ export const REGIONS: { id: string; name: string; desc: string; danger: number; 
 
 export const REGION_IDS = REGIONS.map((r) => r.id);
 
+/** Исторические эпохи: технологии, отношение к сверхъестественному, экономика. */
+export interface EraDef {
+  id: string;
+  name: string;
+  start: number;
+  desc: string;
+  tech: number;          // множитель оплаты труда
+  suspicionBase: number; // базовое подозрение к нечеловекам
+  flavor: string;
+}
+
+export const ERAS: EraDef[] = [
+  { id: 'medieval', name: 'Средневековье', start: 1200, desc: 'Крепости, костры и вера в чудеса. Нечеловеков боятся и ловят.', tech: 1, suspicionBase: 45, flavor: 'Факелы, ярмарки и тайные обряды в лесах.' },
+  { id: 'xviii', name: 'XVIII век', start: 1700, desc: 'Просвещение и салоны: магия уходит в кабинеты учёных.', tech: 1.3, suspicionBase: 35, flavor: 'Перья, парики и первые научные трактаты о нечеловеках.' },
+  { id: 'xix', name: 'XIX век', start: 1800, desc: 'Пар и железо. Охотники вооружены как никогда.', tech: 1.7, suspicionBase: 40, flavor: 'Паровозы, газовые фонари и бульварные газеты.' },
+  { id: 'xx', name: 'XX век', start: 1900, desc: 'Век войны и тайных служб: Завеса создана.', tech: 2.4, suspicionBase: 30, flavor: 'Радио, кинематограф и всемирные заговоры.' },
+  { id: 'modern', name: 'Современность', start: 2000, desc: 'Смартфоны и камеры. Скрываться сложнее, но знания доступны.', tech: 3.2, suspicionBase: 25, flavor: 'Сети, блоги и подпольные форумы ордена.' },
+  { id: 'future', name: 'Будущее', start: 2100, desc: 'Колонии, ИИ и магические технологии. Сверхъестественное стало наукой.', tech: 4.5, suspicionBase: 15, flavor: 'Орбитальные станции и лаборатории, где магию измеряют приборами.' },
+];
+
+export function eraOfYear(year: number): EraDef {
+  let cur = ERAS[0];
+  for (const e of ERAS) if (year >= e.start) cur = e;
+  return cur;
+}
+
 export function regionName(id: string): string {
   return REGIONS.find((r) => r.id === id)?.name ?? id;
 }

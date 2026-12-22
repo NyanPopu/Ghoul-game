@@ -3,7 +3,7 @@ import { clamp } from './core';
 import { TRAITS } from './data';
 import { RACES } from './races';
 import { addRel, ageOf, bioLine, personAlive, recordHistory } from './sim';
-import type { GameEvent, Person, World as W } from './types';
+import type { GameEvent, Person, RaceId, World as W } from './types';
 
 type Ev = GameEvent;
 
@@ -263,6 +263,131 @@ export const PLAYER_EVENTS: Ev[] = [
       { label: 'Отказаться', apply: (w, rng, p) => { w.flags['awakened'] = true; p.stats.stability = clamp(p.stats.stability + 8); p.stats.humanity = clamp(p.stats.humanity + 5); bioLine(w, p, 'Отказался(ась) от новой силы.'); return ['Ты сохранил(а) себя. Спокойствие — тоже сила.']; } },
     ],
   },
+];
+
+export interface RaceStory {
+  race: RaceId;
+  minRank: number;
+  flag: string;
+  build: (w: W, p: Person) => GameEvent;
+}
+
+/** Расовые сюжетные цепочки: открываются рангом, один раз на мир. */
+export const RACE_STORIES: RaceStory[] = [
+  { race: 'vampire', minRank: 1, flag: 'story_vampire_creator', build: (w, p) => ({
+      id: 'st_creator', title: 'Встреча с создателем',
+      text: () => 'Ночью тебя находит он — тот, кто проклял твою кровь. «Ты выглядишь как семья», — говорит он.',
+      options: [
+        { label: 'Принять наставника', apply: (w2, rng, pl) => { pl.stats.magic = clamp(pl.stats.magic + 8); pl.stats.xp += 80; pl.secrets.push('создатель известен'); bioLine(w2, pl, 'Встретил(а) создателя.'); return ['Создатель открыл тебе древние знания.']; } },
+        { label: 'Отвергнуть', apply: (w2, rng, pl) => { pl.stats.selfControl = clamp(pl.stats.selfControl + 8); pl.rels.push({ with: -1, type: 'enemy', trust: 0, affection: 0, respect: 0, jealousy: 0, grudge: 80, fear: 20, loyalty: 0, since: w2.year, knowledge: 'personal', met: true }); bioLine(w2, pl, 'Отверг(ла) создателя.'); return ['Ты отверг(ла) свой исток. Он не простит.']; } },
+        { label: 'Убить его', hint: 'риск', apply: (w2, rng, pl) => { if (rng.chance(0.4)) { pl.stats.reputation = clamp(pl.stats.reputation + 10); pl.stats.xp += 150; bioLine(w2, pl, 'Убил(а) создателя.'); return ['Создатель пал. Твоя кровь свободна — и опасна.']; } pl.stats.health = clamp(pl.stats.health - 35); return ['Создатель оказался сильнее. Ты чудом выжил(а).']; } },
+      ] }) },
+  { race: 'werewolf', minRank: 2, flag: 'story_wolf_alpha', build: (w, p) => ({
+      id: 'st_alpha', title: 'Вызов альфы',
+      text: () => 'Альфа стаи смотрит в глаза: «Или ты ведёшь, или кормишь лес».',
+      options: [
+        { label: 'Бросить вызов', apply: (w2, rng, pl) => { if (rng.chance(0.5 + pl.stats.strength / 300)) { pl.rank = Math.max(pl.rank, 4); pl.gauges.pack = clamp((pl.gauges.pack ?? 0) + 30); bioLine(w2, pl, 'Победил(а) альфу.'); return ['Ты новая альфа. Стая за тобой.']; } pl.stats.health = clamp(pl.stats.health - 30); return ['Альфа сильнее. Ты проиграл(а), но выжил(а).']; } },
+        { label: 'Признать власть', apply: (w2, rng, pl) => { pl.gauges.pack = clamp((pl.gauges.pack ?? 0) + 20); pl.stats.reputation = clamp(pl.stats.reputation + 3); bioLine(w2, pl, 'Принял(а) власть альфы.'); return ['Стая приняла твою покорность — связь крепнет.']; } },
+      ] }) },
+  { race: 'wendigo', minRank: 2, flag: 'story_wendigo_origin', build: (w, p) => ({
+      id: 'st_curse', title: 'Источник проклятия',
+      text: () => 'В глубине зимнего леса ты находишь следы: здесь проклятие родилось.',
+      options: [
+        { label: 'Снять проклятие', hint: 'нужна человечность 60+', apply: (w2, rng, pl) => { if ((pl.gauges.humanityG ?? 0) >= 60) { pl.gauges.hunger = 0; pl.stats.humanity = clamp(pl.stats.humanity + 15); w2.flags['wendigo_free'] = true; bioLine(w2, pl, 'Снял(а) проклятие голода.'); return ['Проклятие спало. Впервые за века ты сыт(а).']; } return ['Человечности не хватило — проклятие держится.']; } },
+        { label: 'Властвовать над голодом', apply: (w2, rng, pl) => { pl.gauges.hunger = clamp((pl.gauges.hunger ?? 0) - 40); pl.stats.strength = clamp(pl.stats.strength + 8); bioLine(w2, pl, 'Взял(а) голод под контроль.'); return ['Голод теперь слушается тебя.']; } },
+      ] }) },
+  { race: 'demon', minRank: 3, flag: 'story_demon_throne', build: (w, p) => ({
+      id: 'st_throne', title: 'Борьба за престол',
+      text: () => 'Двор Бездны зовёт: престол пуст, и демоны уже точат когти.',
+      options: [
+        { label: 'Заявить о праве', apply: (w2, rng, pl) => { if (rng.chance(0.35 + pl.gauges.authority / 300)) { pl.gauges.authority = clamp((pl.gauges.authority ?? 0) + 40); pl.stats.influence = clamp(pl.stats.influence + 15); bioLine(w2, pl, 'Занял(а) трон Бездны.'); return ['Ты сидишь на троне. Двор склоняется.']; } pl.stats.health = clamp(pl.stats.health - 25); return ['Соперники оказались жестче. Ты отступил(а).']; } },
+        { label: 'Торговаться о доле', apply: (w2, rng, pl) => { pl.money += 15000; pl.gauges.pact = clamp((pl.gauges.pact ?? 0) + 1); return ['Ты выторговал(а) долю владений: +15000 ₽ и договор.']; } },
+      ] }) },
+  { race: 'witch', minRank: 2, flag: 'story_witch_book', build: (w, p) => ({
+      id: 'st_book', title: 'Древняя книга заклинаний',
+      text: () => 'В запретной секции библиотеки книга сама открывается на твоей странице.',
+      options: [
+        { label: 'Изучить запретное', apply: (w2, rng, pl) => { pl.stats.magic = clamp(pl.stats.magic + 12); pl.stats.stability = clamp(pl.stats.stability - 8); pl.secrets.push('знание запретной магии'); bioLine(w2, pl, 'Изучил(а) запретную книгу.'); return ['Знание вошло в тебя — и просит выхода.']; } },
+        { label: 'Закрыть книгу', apply: (w2, rng, pl) => { pl.stats.stability = clamp(pl.stats.stability + 8); pl.stats.selfControl = clamp(pl.stats.selfControl + 5); return ['Ты закрыл(а) книгу. Мудрость — в умении отказаться.']; } },
+      ] }) },
+  { race: 'dragon', minRank: 3, flag: 'story_dragon_hoard', build: (w, p) => ({
+      id: 'st_hoard', title: 'Древнее логово',
+      text: () => 'Гора в центре Чёрного леса хранит сокровищницу дракона, умершего век назад.',
+      options: [
+        { label: 'Занять логово', apply: (w2, rng, pl) => { pl.money += 40000; pl.properties.push('hoard'); pl.gauges.scale = clamp((pl.gauges.scale ?? 0) + 15); bioLine(w2, pl, 'Занял(а) древнее логово.'); return ['Сокровищница твоя: +40000 ₽ и чешуя окрепла.']; } },
+        { label: 'Уважить покойного', apply: (w2, rng, pl) => { pl.stats.reputation = clamp(pl.stats.reputation + 6); pl.stats.xp += 60; return ['Дух дракона благословил тебя.']; } },
+      ] }) },
+  { race: 'lich', minRank: 2, flag: 'story_lich_anchor', build: (w, p) => ({
+      id: 'st_anchor', title: 'Древнее филактерия',
+      text: () => 'В руинах башни пульсирует якорь, старше твоего существования.',
+      options: [
+        { label: 'Связать свою душу', apply: (w2, rng, pl) => { pl.gauges.anchor = clamp((pl.gauges.anchor ?? 0) + 40); pl.secrets.push('якорь в руинах'); bioLine(w2, pl, 'Привязал(а) душу к древнему якорю.'); return ['Якорь принял тебя. Смерть отступила.']; } },
+        { label: 'Разрушить якорь', apply: (w2, rng, pl) => { pl.stats.xp += 120; pl.gauges.necroPower = clamp((pl.gauges.necroPower ?? 0) + 30); return ['Якорь рассыпался, отдав силу.']; } },
+      ] }) },
+  { race: 'kitsune', minRank: 3, flag: 'story_kitsune_shrine', build: (w, p) => ({
+      id: 'st_shrine', title: 'Забытое святилище',
+      text: () => 'Духи ведут тебя к святилищу, где когда-то поклонялись девяти хвостам.',
+      options: [
+        { label: 'Стать хранителем', apply: (w2, rng, pl) => { pl.gauges.wisdom = clamp((pl.gauges.wisdom ?? 0) + 25); pl.gauges.spirit = clamp((pl.gauges.spirit ?? 0) + 20); pl.properties.push('shrine'); bioLine(w2, pl, 'Стал(а) хранителем святилища.'); return ['Святилище приняло тебя: мудрость и дух растут.']; } },
+        { label: 'Продолжить путь', apply: (w2, rng, pl) => { pl.stats.xp += 90; return ['Духи провожают тебя дальше по тропе.']; } },
+      ] }) },
+  { race: 'fallen', minRank: 2, flag: 'story_fallen_return', build: (w, p) => ({
+      id: 'st_return', title: 'Предложение вернуться',
+      text: () => 'Небесный гонец: «Падение можно отменить — если ты станешь нашим инструментом».',
+      options: [
+        { label: 'Отказаться и принять падение', apply: (w2, rng, pl) => { pl.gauges.dark = clamp((pl.gauges.dark ?? 0) + 25); pl.gauges.balance = clamp((pl.gauges.balance ?? 0) + 15); pl.secrets.push('выбрал свободу'); bioLine(w2, pl, 'Принял(а) свою природу.'); return ['Ты выбрал(а) себя. Тёмная сила растёт.']; } },
+        { label: 'Согласиться на испытание', apply: (w2, rng, pl) => { pl.gauges.holy = clamp((pl.gauges.holy ?? 0) + 30); pl.stats.humanity = clamp(pl.stats.humanity + 8); return ['Небеса дали испытание: свет вернулся в крылья.']; } },
+      ] }) },
+  { race: 'fairy', minRank: 3, flag: 'story_fairy_crown', build: (w, p) => ({
+      id: 'st_crown', title: 'Спор двора о короне',
+      text: () => 'Светлый и тёмный дворы зовут тебя решить, чья корона сияет ярче.',
+      options: [
+        { label: 'Светлый двор', apply: (w2, rng, pl) => { pl.gauges.courtRep = clamp((pl.gauges.courtRep ?? 0) + 30); pl.gauges.nature = clamp((pl.gauges.nature ?? 0) + 20); bioLine(w2, pl, 'Присоединился(лась) к светлому двору.'); return ['Светлый двор принял тебя. Сады цветут.']; } },
+        { label: 'Тёмный двор', apply: (w2, rng, pl) => { pl.gauges.courtRep = clamp((pl.gauges.courtRep ?? 0) + 30); pl.stats.influence = clamp(pl.stats.influence + 8); bioLine(w2, pl, 'Присоединился(лась) к тёмному двору.'); return ['Тёмный двор ценит твою решимость.']; } },
+        { label: 'Взять корону себе', hint: 'риск', apply: (w2, rng, pl) => { if (rng.chance(0.3)) { pl.gauges.courtRep = 100; pl.stats.influence = clamp(pl.stats.influence + 15); return ['Корона твоя! Дворы признали власть.']; } pl.gauges.courtRep = clamp((pl.gauges.courtRep ?? 0) - 30); return ['Корона ускользнула. Дворы в ярости.']; } },
+      ] }) },
+  { race: 'siren', minRank: 3, flag: 'story_siren_song', build: (w, p) => ({
+      id: 'st_song', title: 'Древняя песня',
+      text: () => 'Из глубин доносится песня, которой не должно было остаться в мире живых.',
+      options: [
+        { label: 'Допеть песню', apply: (w2, rng, pl) => { pl.gauges.song = clamp((pl.gauges.song ?? 0) + 30); pl.stats.magic = clamp(pl.stats.magic + 8); bioLine(w2, pl, 'Допел(а) песню глубин.'); return ['Песня завершена — океан ответил приливом силы.']; } },
+        { label: 'Запомнить и уйти', apply: (w2, rng, pl) => { pl.stats.intelligence = clamp(pl.stats.intelligence + 6); pl.stats.xp += 70; return ['Мелодия сохранена в памяти.']; } },
+      ] }) },
+  { race: 'banshee', minRank: 2, flag: 'story_banshee_vision', build: (w, p) => ({
+      id: 'st_vision', title: 'Видение на поколения',
+      text: () => 'Ты видишь лицо через три поколения вперёд — потомок помнит твой крик.',
+      options: [
+        { label: 'Оставить послание потомку', apply: (w2, rng, pl) => { pl.secrets.push('послание потомкам'); pl.stats.xp += 100; pl.stats.magic = clamp(pl.stats.magic + 6); bioLine(w2, pl, 'Оставил(а) послание будущему.'); return ['Послание вплетено в род. Когда-то его прочтут.']; } },
+        { label: 'Изменить видение', hint: 'риск', apply: (w2, rng, pl) => { if (rng.chance(0.5)) { pl.stats.stability = clamp(pl.stats.stability + 10); return ['Будущее подчинилось твоему крику.']; } pl.stats.stability = clamp(pl.stats.stability - 12); return ['Видение сопротивлялось — разум пошатнулся.']; } },
+      ] }) },
+  { race: 'arachne', minRank: 2, flag: 'story_arachne_colony', build: (w, p) => ({
+      id: 'st_colony', title: 'Сеть убежищ',
+      text: () => 'Другие ткачихи предлагают объединить логова в единую сеть.',
+      options: [
+        { label: 'Построить сеть', apply: (w2, rng, pl) => { pl.gauges.web = clamp((pl.gauges.web ?? 0) + 30); pl.stats.influence = clamp(pl.stats.influence + 6); pl.money += 8000; bioLine(w2, pl, 'Объединил(а) логова в сеть.'); return ['Сеть убежищ оплела регион: +8000 ₽ и власть.']; } },
+        { label: 'Остаться одной', apply: (w2, rng, pl) => { pl.gauges.web = clamp((pl.gauges.web ?? 0) + 15); return ['Твоя паутина стала плотнее.']; } },
+      ] }) },
+  { race: 'hybrid', minRank: 2, flag: 'story_hybrid_three', build: (w, p) => ({
+      id: 'st_three', title: 'Третья природа',
+      text: () => 'В кризисе две природы отзываются третьей — неизвестной никому.',
+      options: [
+        { label: 'Принять третью природу', apply: (w2, rng, pl) => { pl.gauges.second = clamp((pl.gauges.second ?? 0) + 35); pl.stats.magic = clamp(pl.stats.magic + 10); pl.stats.stability = clamp(pl.stats.stability + 8); pl.secrets.push('третья природа'); bioLine(w2, pl, 'Принял(а) третью природу.'); return ['Три природы зазвучали хором. Ты стал(а) совершеннее.']; } },
+        { label: 'Сохранить баланс', apply: (w2, rng, pl) => { pl.gauges.stabilityG = clamp((pl.gauges.stabilityG ?? 0) + 30); return ['Баланс укреплён — ни одна природа не берёт верх.']; } },
+      ] }) },
+  { race: 'ghost', minRank: 2, flag: 'story_ghost_peace', build: (w, p) => ({
+      id: 'st_peace', title: 'Незавершённое дело',
+      text: () => 'Ты вспоминаешь то, ради чего остался: дело, слово, обещание.',
+      options: [
+        { label: 'Завершить дело', apply: (w2, rng, pl) => { pl.gauges.calm = clamp((pl.gauges.calm ?? 0) + 40); pl.gauges.ether = clamp((pl.gauges.ether ?? 0) + 20); bioLine(w2, pl, 'Завершил(а) незавершённое дело.'); return ['Дело завершено. Спокойствие пришло вместе с силой.']; } },
+        { label: 'Отпустить', apply: (w2, rng, pl) => { pl.gauges.anchor = clamp((pl.gauges.anchor ?? 0) - 30); pl.gauges.calm = 100; return ['Ты отпустил(а) прошлое. Покой — тоже форма бессмертия.']; } },
+      ] }) },
+  { race: 'human', minRank: 3, flag: 'story_human_legend', build: (w, p) => ({
+      id: 'st_legend', title: 'Песня о тебе',
+      text: () => 'Барды слагают балладу о твоих деяниях. Слава обретает голос.',
+      options: [
+        { label: 'Усилить легенду', apply: (w2, rng, pl) => { pl.stats.reputation = clamp(pl.stats.reputation + 15); pl.stats.influence = clamp(pl.stats.influence + 8); bioLine(w2, pl, 'Баллада о тебе разошлась по свету.'); return ['Балладу поют в каждом трактире. Легенда растёт.']; } },
+        { label: 'Скрыться за анонимностью', apply: (w2, rng, pl) => { pl.stats.suspicion = clamp(pl.stats.suspicion - 15); pl.stats.stability = clamp(pl.stats.stability + 6); return ['Ты остался(ась) в тени — и это безопаснее.']; } },
+      ] }) },
 ];
 
 export function pickEvent(rng: { pick<T>(a: readonly T[]): T }, w: W, p: Person): GameEvent | null {

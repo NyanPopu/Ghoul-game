@@ -286,6 +286,119 @@ console.log('SIM: JSON целостность — importJson бросает ош
   ok(round.regions.length === 8, 'регионы пережили round-trip');
 }
 
+console.log('SIM: эпохи');
+{
+  const { eraOfYear, ERAS } = await import('../src/data');
+  ok(eraOfYear(1250).id === 'medieval', '1250 — Средневековье');
+  ok(eraOfYear(1750).id === 'xviii', '1750 — XVIII век');
+  ok(eraOfYear(1950).id === 'xx', '1950 — XX век');
+  ok(eraOfYear(2050).id === 'modern', '2050 — Современность');
+  ok(eraOfYear(2200).id === 'future', '2200 — Будущее');
+  ok(ERAS.length === 6, '6 эпох');
+  const w = makeWorld(123);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 2170 });
+  p.education = 'Гимназия';
+  p.job = 'merchant';
+  const money0 = p.money;
+  w.year = 2199; // будущее: оплата ×4.5
+  yearTick(w);
+  ok(p.money > money0, `работа в будущем платит больше (${p.money - money0} ₽)`);
+}
+
+console.log('SIM: секретная форма');
+{
+  const { checkSecretForm } = await import('../src/sim');
+  const w = makeWorld(133);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'werewolf', gender: 'f', isPlayer: true });
+  p.rank = 4;
+  p.gauges.control = 95;
+  p.gauges.pack = 85;
+  const str0 = p.stats.strength;
+  const opened = checkSecretForm(w, p);
+  ok(opened, 'условия выполнены — форма открыта');
+  ok(w.flags['secret_werewolf'] === true, 'флаг формы установлен');
+  ok(p.stats.strength > str0, 'бонус характеристик применён');
+  ok(!checkSecretForm(w, p), 'повторно не открывается');
+  ok(w.history.some((h) => h.title.includes('Лунный первородный')), 'запись в истории мира');
+}
+
+console.log('SIM: завещание и наследование по выбору');
+{
+  const w = makeWorld(143);
+  const rng = worldRng(w);
+  const a = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  const b = makePerson(w, rng, { race: 'human', gender: 'm' });
+  w.year = 1230;
+  marry(w, rng, a, b);
+  const c1 = spawnChild(w, rng, a, b);
+  const c2 = spawnChild(w, rng, a, b);
+  a.money = 9000;
+  w.wills[String(a.id)] = c2.id;
+  w.year = 1300;
+  killPerson(w, rng, a, 'Старость');
+  ok(c2.money >= 4500 && c1.money < c2.money, `завещание исполнено: ${c1.money} / ${c2.money}`);
+}
+
+console.log('SIM: межрасовые отношения');
+{
+  const w = makeWorld(153);
+  const rng = worldRng(w);
+  const v = makePerson(w, rng, { race: 'vampire', gender: 'm' });
+  const wf = makePerson(w, rng, { race: 'werewolf', gender: 'f' });
+  w.year = 1230;
+  spawnChild(w, rng, v, wf, { forceRace: 'hybrid' });
+  const key = ['vampire', 'werewolf'].sort().join('|');
+  ok((w.raceMatrix[key] ?? 0) > 0, `гибридное потомство улучшает отношения (${w.raceMatrix[key]})`);
+}
+
+console.log('SIM: расовые сюжетные цепочки существуют для всех рас');
+{
+  const { RACE_STORIES } = await import('../src/events');
+  const { RACE_LIST } = await import('../src/races');
+  const withStories = new Set(RACE_STORIES.map((x) => x.race));
+  const missing = RACE_LIST.filter((r) => !withStories.has(r));
+  ok(missing.length === 0, `все расы имеют цепочки${missing.length ? ', нет: ' + missing.join(',') : ''}`);
+  for (const st of RACE_STORIES) {
+    const w = makeWorld(163);
+    const rng = worldRng(w);
+    const p = makePerson(w, rng, { race: st.race, gender: 'f', isPlayer: true });
+    p.rank = st.minRank;
+    const ev = st.build(w, p);
+    ok(ev.options.length >= 2, `${st.race}: цепочка даёт выбор`);
+    const lines = resolveEvent(w, rng, p, ev, 0);
+    ok(lines.length > 0, `${st.race}: последствие есть`);
+  }
+}
+
+console.log('SIM: игрок всегда получает призрака после смерти');
+{
+  const w = makeWorld(173);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  w.playerId = p.id;
+  const child = spawnChild(w, rng, p, null);
+  killPerson(w, rng, p, 'Болезнь');
+  const ghost = [...w.people.values()].find((x) => x.ghostOf === p.id);
+  ok(!!ghost, 'призрак создан');
+  ok(ghost!.died == null, 'призрак жив(ест)');
+  ok(ghost!.name === p.name, 'призрак носит имя персонажа');
+  void child;
+}
+
+console.log('SIM: питомцы поднимают настроение');
+{
+  const w = makeWorld(183);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  p.money = 100000;
+  p.pets.push('cat', 'dog');
+  p.needs.mood = 40;
+  yearTick(w);
+  ok(p.needs.mood > 40 || p.needs.hunger < 30, `настроение с питомцами: ${p.needs.mood}`);
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

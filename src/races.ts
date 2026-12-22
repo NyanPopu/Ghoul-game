@@ -427,6 +427,118 @@ export function raceOf(id: RaceId): RaceDef {
   return RACES[id];
 }
 
+/** Секретные формы: открываются сочетанием условий, не выбираются в меню. */
+export interface SecretForm {
+  name: string;
+  desc: string;
+  conditions: string[];
+  check: (p: {
+    rank: number; money: number; age: number; artifacts: number;
+    gauges: Record<string, number>; stats: Record<string, number>;
+    factionRank: number; traits: string[]; children: number;
+  }) => boolean;
+  effect: Record<string, number>;
+}
+
+export const SECRET_FORMS: Partial<Record<RaceId, SecretForm>> = {
+  vampire: {
+    name: 'Древняя кровь', desc: 'Кровь первых проклятых возвращается в жилах.',
+    conditions: ['ранг Древний+', 'жажда 0 и кровь 100', '3 артефакта'],
+    check: (p) => p.rank >= 3 && (p.gauges.thirst ?? 100) <= 5 && (p.gauges.blood ?? 0) >= 95 && p.artifacts >= 3,
+    effect: { magic: 10, influence: 10, strength: 8 },
+  },
+  werewolf: {
+    name: 'Лунный первородный', desc: 'Зверь первой луны признал тебя своим.',
+    conditions: ['ранг Старейшина+', 'контроль 90+', 'связь со стаей 80+'],
+    check: (p) => p.rank >= 4 && (p.gauges.control ?? 0) >= 90 && (p.gauges.pack ?? 0) >= 80,
+    effect: { strength: 12, endurance: 10 },
+  },
+  banshee: {
+    name: 'Банши судьбы', desc: 'Голос судеб услышал твой и ответил.',
+    conditions: ['ранг Хранительница+', 'чувствительность 90+', 'интеллект 75+'],
+    check: (p) => p.rank >= 3 && (p.gauges.sens ?? 0) >= 90 && p.stats.intelligence >= 75,
+    effect: { magic: 12, stability: 8 },
+  },
+  wendigo: {
+    name: 'Освобождённый вендиго', desc: 'Голод познал власть того, кто ест его самого.',
+    conditions: ['ранг Охотник зимы+', 'голод 90+', 'человечность 60+'],
+    check: (p) => p.rank >= 2 && (p.gauges.hunger ?? 0) >= 90 && (p.gauges.humanityG ?? 0) >= 60,
+    effect: { strength: 12, selfControl: 10 },
+  },
+  demon: {
+    name: 'Первородный демон', desc: 'Печать Бездны приняла тебя как своего.',
+    conditions: ['ранг Князь+', '3 договора', 'авторитет 80+'],
+    check: (p) => p.rank >= 3 && (p.gauges.pact ?? 0) >= 3 && (p.gauges.authority ?? 0) >= 80,
+    effect: { influence: 15, magic: 10 },
+  },
+  witch: {
+    name: 'Абсолютная хранительница магии', desc: 'Все школы магии зазвучали одним голосом.',
+    conditions: ['ранг Архимаг+', 'резерв 95+', 'мастерство 90+'],
+    check: (p) => p.rank >= 5 && (p.gauges.mana ?? 0) >= 95 && (p.gauges.mastery ?? 0) >= 90,
+    effect: { magic: 15, intelligence: 8 },
+  },
+  siren: {
+    name: 'Голос бездны', desc: 'Песня, от которой дрожат приливы.',
+    conditions: ['ранг Королева+', 'голос 95+', 'водная энергия 90+'],
+    check: (p) => p.rank >= 4 && (p.gauges.song ?? 0) >= 95 && (p.gauges.waterPower ?? 0) >= 90,
+    effect: { magic: 12, beauty: 8 },
+  },
+  dragon: {
+    name: 'Абсолют стихий', desc: 'Все стихии признали тебя наследником.',
+    conditions: ['ранг Прародитель+', 'энергия 95+', 'чешуя 90+'],
+    check: (p) => p.rank >= 4 && (p.gauges.dragonEnergy ?? 0) >= 95 && (p.gauges.scale ?? 0) >= 90,
+    effect: { strength: 15, magic: 12 },
+  },
+  lich: {
+    name: 'Лич вечности', desc: 'Якорь стал частью самого времени.',
+    conditions: ['ранг Древний лич+', 'якорь 95+', 'разум 90+'],
+    check: (p) => p.rank >= 3 && (p.gauges.anchor ?? 0) >= 95 && (p.gauges.mind ?? 0) >= 90,
+    effect: { intelligence: 15, magic: 10 },
+  },
+  kitsune: {
+    name: 'Лиса тысячи духов', desc: 'Девять хвостов слились в один свет.',
+    conditions: ['ранг Девятихвостая+', 'дух 95+', 'мудрость 90+'],
+    check: (p) => p.rank >= 5 && (p.gauges.spirit ?? 0) >= 95 && (p.gauges.wisdom ?? 0) >= 90,
+    effect: { magic: 15, intelligence: 10 },
+  },
+  arachne: {
+    name: 'Ткачиха миров', desc: 'Паутина плетётся уже между мирами.',
+    conditions: ['ранг Королева+', 'паутина 95+', 'ловкость 85+'],
+    check: (p) => p.rank >= 4 && (p.gauges.web ?? 0) >= 95 && p.stats.agility >= 85,
+    effect: { agility: 12, strength: 8 },
+  },
+  fallen: {
+    name: 'Ангел равновесия', desc: 'Свет и тьма заключили мир внутри тебя.',
+    conditions: ['ранг Архангел+', 'баланс 90+', 'небесная+тёмная 150 суммарно'],
+    check: (p) => p.rank >= 4 && (p.gauges.balance ?? 0) >= 90 && ((p.gauges.holy ?? 0) + (p.gauges.dark ?? 0)) >= 150,
+    effect: { magic: 12, humanity: 10 },
+  },
+  ghost: {
+    name: 'Семейный хранитель', desc: 'Дух прочно встал на стражу рода.',
+    conditions: ['ранг Хранитель рода+', 'привязанность 90+', 'энергия 80+'],
+    check: (p) => p.rank >= 3 && (p.gauges.anchor ?? 0) >= 90 && (p.gauges.ether ?? 0) >= 80,
+    effect: { magic: 10, stability: 15 },
+  },
+  fairy: {
+    name: 'Абсолютная фея', desc: 'Волшебная пыльца засияла всеми цветами.',
+    conditions: ['ранг Королева фей+', 'природа 95+', 'авторитет двора 90+'],
+    check: (p) => p.rank >= 4 && (p.gauges.nature ?? 0) >= 95 && (p.gauges.courtRep ?? 0) >= 90,
+    effect: { magic: 12, beauty: 10 },
+  },
+  hybrid: {
+    name: 'Наследник двух миров', desc: 'Обе природы наконец заговорили как одно целое.',
+    conditions: ['ранг Совершенный+', 'стабильность 90+', 'вторая природа 80+'],
+    check: (p) => p.rank >= 3 && (p.gauges.stabilityG ?? 0) >= 90 && (p.gauges.second ?? 0) >= 80,
+    effect: { magic: 10, strength: 10, stability: 10 },
+  },
+  human: {
+    name: 'Легенда человечества', desc: 'О тебе будут петь через века.',
+    conditions: ['репутация 95+', 'влияние 80+', '100 лет'],
+    check: (p) => p.stats.reputation >= 95 && p.stats.influence >= 80 && p.age >= 100,
+    effect: { influence: 15, reputation: 5 },
+  },
+};
+
 export function gaugeName(race: RaceId, gaugeId: string): string {
   return RACES[race].gauges.find((g) => g.id === gaugeId)?.name ?? gaugeId;
 }
