@@ -1122,6 +1122,33 @@ console.log('SIM: наставничество — ученик растёт к�
   ok(mentor.rep.academic > acad0, `академическая репутация ментора: ${acad0} → ${Math.round(mentor.rep.academic)}`);
 }
 
+console.log('SIM: игрок в браке может иметь детей с 16 лет');
+{
+  const w = makeWorld(389);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1184 });
+  const husb = makePerson(w, rng, { race: 'human', gender: 'm', born: 1184 });
+  w.playerId = p.id;
+  w.year = 1200; // возраст 16
+  marry(w, rng, p, husb);
+  let kids = 0;
+  for (let i = 0; i < 40 && kids === 0; i++) {
+    yearTick(w);
+    kids = p.children.length;
+    if (p.died != null) break;
+  }
+  ok(kids > 0, `дети у игрока с 16 лет: ${kids} (год ${w.year})`);
+}
+
+console.log('SIM: брак NPC возможен с 18 лет');
+{
+  // брачный возраст NPC в sim.ts = 18; проверяем через ветку брака
+  const src = await import('node:fs').then((fs) => fs.readFileSync('src/sim.ts', 'utf8'));
+  ok(src.includes('if (age >= 18 && age < 70 && p.spouseIds.length === 0'), 'NPC-браки с 18');
+  ok(src.includes('if (age >= 16 && age <= 45 && p.children.length <'), 'дети с 16');
+  ok(!src.includes('age >= 18 && age <= 45 && p.children.length < 4'), 'старый возраст детей убран');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

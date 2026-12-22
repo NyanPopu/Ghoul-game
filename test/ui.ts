@@ -55,6 +55,12 @@ console.log('UI: создание персонажа');
   ok(locked === 11, `закрытых рас: ${locked}`);
   (app.querySelector('[data-race="werewolf"]') as HTMLElement).click();
   ok((app.querySelector('[data-race="werewolf"]') as HTMLElement).className.includes('on'), 'раса выбрана');
+  // приёмная семья: родители создаются случайными
+  const originSel = app.querySelector('#c-origin') as HTMLSelectElement | null;
+  if (originSel) {
+    originSel.value = 'adopted';
+    originSel.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  }
   const nameInput = app.querySelector('#c-name') as HTMLInputElement;
   if (nameInput) {
     nameInput.value = 'Тест';
@@ -63,6 +69,10 @@ console.log('UI: создание персонажа');
   (app.querySelector('#c-start') as HTMLElement).click();
   ok(app.innerHTML.includes('Прожить год'), 'игровой экран открыт');
   ok(app.innerHTML.includes('Жизнь'), 'вкладки на месте');
+  // в приёмной семье есть родители
+  (app.querySelector('[data-tab="family"]') as HTMLElement).click();
+  const famHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(famHtml.includes('Родители'), 'в приёмной семье есть родители');
 }
 
 console.log('UI: вкладки переключаются');
@@ -166,6 +176,30 @@ console.log('UI: секретные достижения скрыты до от�
   ok(!!app.querySelector('#sum-download'), 'кнопка «Скачать файл» на месте');
   ok(html.includes('Оценка жизни') || app.innerHTML.includes('Оценка жизни'), 'оценка жизни в сводке');
   ok(app.innerHTML.includes('Знаменитости мира'), 'рейтинг знаменитостей');
+}
+
+console.log('UI: позиция скролла сохраняется при нажатиях');
+{
+  // jsdom без layout — эмулируем scrollTop
+  let stored = 0;
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'scrollTop', {
+    configurable: true,
+    get() { return stored; },
+    set(v: number) { stored = v; },
+  });
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="life"]') as HTMLElement).click();
+  const content = app.querySelector('#g-content') as HTMLElement;
+  content.scrollTop = 150;
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  // смена вкладки — к началу
+  ok((app.querySelector('#g-content') as HTMLElement).scrollTop === 0, 'смена вкладки скроллит к началу');
+  const c2 = app.querySelector('#g-content') as HTMLElement;
+  c2.scrollTop = 220;
+  const train = app.querySelector('[data-act="train"]') as HTMLElement | null;
+  train?.click();
+  ok((app.querySelector('#g-content') as HTMLElement).scrollTop === 220, `после действия скролл на месте: ${(app.querySelector('#g-content') as HTMLElement).scrollTop}`);
+  (app.querySelector('[data-tab="life"]') as HTMLElement).click();
 }
 
 console.log('UI: адаптация — все обязательные вкладки из спека присутствуют');

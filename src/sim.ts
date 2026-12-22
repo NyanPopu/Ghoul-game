@@ -293,7 +293,7 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     upgradeRel(p, other, w.year);
   }
   // брак и дети у NPC
-  if (age >= 20 && age < 70 && p.spouseIds.length === 0 && p.children.length < 6 && rng.chance(0.12)) {
+  if (age >= 18 && age < 70 && p.spouseIds.length === 0 && p.children.length < 6 && rng.chance(0.12)) {
     const candidates: Person[] = [];
     for (let i = 0; i < 15 && aliveList.length > 0; i++) {
       const o = aliveList[rng.range(0, aliveList.length - 1)];
@@ -792,13 +792,17 @@ export function yearTick(w: W): YearResult {
   if (aliveNow < POP_CAP) {
     const density = Math.min(1, 500 / Math.max(1, aliveNow));
     for (const p of aliveList) {
-      if (p.isPlayer) continue;
       const age = ageOf(w, p);
-      if (age >= 18 && age <= 45 && p.children.length < 4 && rng.chance(0.05 * density)) {
+      const chance = p.isPlayer ? 0.06 : 0.05 * density;
+      if (age >= 16 && age <= 45 && p.children.length < (p.isPlayer ? 6 : 4) && rng.chance(chance)) {
         const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((s): s is Person => !!s);
-        if (spouse) {
-          spawnChild(w, rng, p, spouse);
+        if (spouse && ageOf(w, spouse) >= 16 && ageOf(w, spouse) <= 45) {
+          const baby = spawnChild(w, rng, p, spouse);
           w.flags['_alive'] = (w.flags['_alive'] as number) + 1;
+          if (p.isPlayer) {
+            bioLine(w, p, `Родился(ась) ребёнок: ${baby.name} ${baby.surname}.`);
+            recordHistory(w, 'Семья', `Рождение: ${baby.name} ${baby.surname}`, `${p.name} ${p.surname} и ${spouse.name} стали родителями.`, [baby.id, p.id, spouse.id]);
+          }
         }
       }
     }

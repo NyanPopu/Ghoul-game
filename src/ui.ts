@@ -303,11 +303,22 @@ export class Game {
 
     // семья по происхождению
     if (c.origin === 'family' || c.origin === 'adopted' || c.origin === 'ancient') {
-      const parentRace = c.race === 'hybrid' ? rng.pick(['human', 'witch'] as RaceId[]) : c.race;
+      const isAdopted = c.origin === 'adopted';
+      const randomRace = (): RaceId => (rng.chance(0.55) ? 'human' : rng.pick(RACE_LIST));
+      // приёмная семья: родители совершенно случайные (человек или любая другая раса)
+      const parentRace: RaceId = isAdopted
+        ? randomRace()
+        : (c.race === 'hybrid' ? rng.pick(['human', 'witch'] as RaceId[]) : c.race);
+      const motherRace: RaceId = isAdopted
+        ? (rng.chance(0.7) ? parentRace : randomRace())
+        : parentRace;
       const father = makePerson(w, rng, { race: parentRace, gender: 'm', region: c.region, born: w.year - rng.range(24, 40) });
-      const mother = makePerson(w, rng, { race: parentRace, gender: 'f', region: c.region, born: w.year - rng.range(22, 38) });
-      father.surname = player.surname;
-      mother.surname = player.surname;
+      const mother = makePerson(w, rng, { race: motherRace, gender: 'f', region: c.region, born: w.year - rng.range(22, 38) });
+      if (!isAdopted) {
+        // родная семья носит фамилию игрока
+        father.surname = player.surname;
+        mother.surname = player.surname;
+      }
       w.people.set(father.id, father);
       w.people.set(mother.id, mother);
       player.parents = [father.id, mother.id];
@@ -331,6 +342,8 @@ export class Game {
       if (c.origin === 'adopted') {
         player.origin = 'приёмная семья';
         player.secrets.push('настоящие родители неизвестны');
+        player.bio.push({ year: w.year, text: `Усыновлён(а) в семью ${father.name} ${father.surname} (${RACES[father.race].name}) и ${mother.name} (${RACES[mother.race].name}).` });
+        recordHistory(w, 'Род', `Приёмная семья: ${player.name} ${player.surname}`, `Родители — ${father.name} (${RACES[father.race].name}) и ${mother.name} (${RACES[mother.race].name}).`, [player.id, father.id, mother.id]);
       }
     } else if (c.origin === 'lone') {
       player.origin = 'сирота';
@@ -363,6 +376,9 @@ export class Game {
     if (!p || p.died != null) { this.renderDeath(); return; }
     const age = ageOf(w, p);
     const def = RACES[p.race];
+    // запоминаем позицию скролла, чтобы интерфейс не прыгал вверх
+    const prevContent = this.root.querySelector('#g-content') as HTMLElement | null;
+    const keepScroll = prevContent ? prevContent.scrollTop : 0;
 
     this.root.innerHTML = `
       <div class="game">
@@ -387,10 +403,16 @@ export class Game {
         </nav>
       </div>`;
 
+    // восстановление позиции скролла
+    const content = this.root.querySelector('#g-content') as HTMLElement | null;
+    if (content) content.scrollTop = keepScroll;
+
     this.root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
       this.beep();
       this.tab = (b as HTMLElement).dataset.tab as TabId;
       this.renderGame();
+      const c2 = this.root.querySelector('#g-content') as HTMLElement | null;
+      if (c2) c2.scrollTop = 0; // смена вкладки — к началу
     }));
     this.on('#g-avatar', 'click', () => { this.beep(); this.renderProfile(); });
     this.on('#g-year', 'click', () => this.endYear());
@@ -537,6 +559,7 @@ export class Game {
         <button class="mbtn small" id="f-tree">Древо</button></div>
       ${section('Родители', parents)}
       ${section('Супруг(а)', spouses)}
+      ${spouses.length && ageOf(w, p) >= 16 && ageOf(w, p) <= 45 ? `<div class="row-actions"><button class="mbtn small" data-act="trybaby">👶 Попытаться зачать ребёнка (с 16 лет, шанс в год)</button></div>` : ''}
       ${section('Дети', children)}
       ${section('Братья и сёстры', siblings)}
       ${section('Друзья', friends)}
@@ -1198,7 +1221,7 @@ export class Game {
           ${ageOf(w, p) >= 25 && ageOf(w, other) <= ageOf(w, p) - 5 && p.stats.influence >= 40 && rel?.type !== 'mentor' && rel?.type !== 'student' ? '<button class="btn" data-talk="mentor">Взять в ученики</button>' : ''}
           ${rel?.type === 'mentor' || rel?.type === 'student' ? `<button class="btn" data-talk="mentor">${rel.type === 'student' ? 'Мой ученик' : 'Мой наставник'}</button>` : ''}
           ${p.spouseIds.includes(other.id) ? '<button class="btn danger" data-talk="divorce">Развод</button>' : ''}
-          ${!p.spouseIds.length && other.spouseIds.length === 0 && rel && rel.affection > 60 ? '<button class="btn primary" data-talk="marry">Предложить брак</button>' : ''}
+          ${!p.spouseIds.length && other.spouseIds.length === 0 && rel && rel.affection > 60 && ageOf(w, p) >= 18 && ageOf(w, other) >= 18 ? '<button class="btn primary" data-talk="marry">Предложить брак (с 18 лет)</button>' : ''}
           ` : `<div class="mini">Умер(ла) в ${other.died}. Причина: ${esc(other.deathCause ?? 'неизвестна')}.</div>`}
           <button class="btn ghost" data-close>Закрыть</button>
         </div>
@@ -1334,6 +1357,7 @@ export class Game {
         }
         break;
       case 'marry':
+        if (ageOf(w, p) < 18 || ageOf(w, other) < 18) { this.toast('Брак доступен с 18 лет'); return; }
         if (p.money < 1000) { this.toast('Нужно 1000 ₽ на свадьбу'); return; }
         p.money -= 1000;
         marry(w, this.rng, p, other);
@@ -1868,6 +1892,28 @@ export class Game {
     if (act === 'will') { this.willModal(); return; }
     if (p.jailedUntil != null && p.jailedUntil > w.year) {
       this.toast('Ты в тюрьме — выбор делается в событии года');
+      return;
+    }
+    if (act === 'trybaby') {
+      const used = (w.flags[`act_${p.id}_trybaby`] as number) ?? 0;
+      if (w.year < used) { this.toast('Уже пробовали в этом году'); return; }
+      const age = ageOf(w, p);
+      if (age < 16 || age > 45) { this.toast('Зачатие доступно с 16 до 45 лет'); return; }
+      const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((x): x is Person => !!x);
+      if (!spouse) { this.toast('Нужен супруг(а)'); return; }
+      if (ageOf(w, spouse) < 16 || ageOf(w, spouse) > 45) { this.toast('Для супруга(и) слишком поздно — нужно 16–45 лет'); return; }
+      if (this.rng.chance(0.5)) {
+        const baby = spawnChild(w, this.rng, p, spouse);
+        w.flags['_alive'] = ((w.flags['_alive'] as number) ?? 0) + 1;
+        recordHistory(w, 'Семья', `Рождение: ${baby.name} ${baby.surname}`, `${p.name} ${p.surname} и ${spouse.name} стали родителями.`, [baby.id, p.id, spouse.id]);
+        this.toast(`Поздравляем — родился(ась) ${baby.name}!`);
+        this.beep('event');
+      } else {
+        this.toast('В этот раз не получилось… Попробуй в следующем году.');
+        this.beep();
+      }
+      w.flags[`act_${p.id}_trybaby`] = w.year + 1;
+      this.renderGame();
       return;
     }
     if (act === 'lifestyle') {
