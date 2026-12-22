@@ -199,8 +199,8 @@ export const PLAYER_EVENTS: Ev[] = [
           const cand = [...w.people.values()].filter((o) => o.id !== p.id && o.died == null && o.spouseIds.length === 0 && Math.abs(o.born - p.born) < 30 && (o.orientation === 'hetero' ? o.gender !== p.gender : true));
           if (!cand.length) return ['Никто не был рядом. Симпатия растворилась.'];
           const other = rng.pick(cand);
-          addRel(p, other, w.year, { affection: 30, trust: 15 });
-          addRel(other, p, w.year, { affection: 25, trust: 10 });
+          addRel(p, other, w.year, { affection: 30, trust: 15, attraction: 45 });
+          addRel(other, p, w.year, { affection: 25, trust: 10, attraction: 40 });
           const { a } = { a: p.rels.find((r) => r.with === other.id)! };
           a.type = 'lover';
           bioLine(w, p, `Начал(а) отношения с ${other.name} ${other.surname}.`);
@@ -437,7 +437,7 @@ export const RACE_STORIES: RaceStory[] = [
       text: () => 'Ночью тебя находит он — тот, кто проклял твою кровь. «Ты выглядишь как семья», — говорит он.',
       options: [
         { label: 'Принять наставника', apply: (w2, rng, pl) => { pl.stats.magic = clamp(pl.stats.magic + 8); pl.stats.xp += 80; pl.secrets.push('создатель известен'); bioLine(w2, pl, 'Встретил(а) создателя.'); return ['Создатель открыл тебе древние знания.']; } },
-        { label: 'Отвергнуть', apply: (w2, rng, pl) => { pl.stats.selfControl = clamp(pl.stats.selfControl + 8); pl.rels.push({ with: -1, type: 'enemy', trust: 0, affection: 0, respect: 0, jealousy: 0, grudge: 80, fear: 20, loyalty: 0, since: w2.year, knowledge: 'personal', met: true }); bioLine(w2, pl, 'Отверг(ла) создателя.'); return ['Ты отверг(ла) свой исток. Он не простит.']; } },
+        { label: 'Отвергнуть', apply: (w2, rng, pl) => { pl.stats.selfControl = clamp(pl.stats.selfControl + 8); pl.rels.push({ with: -1, type: 'enemy', trust: 0, affection: 0, respect: 0, jealousy: 0, grudge: 80, fear: 20, loyalty: 0, attraction: 0, since: w2.year, knowledge: 'personal', met: true }); bioLine(w2, pl, 'Отверг(ла) создателя.'); return ['Ты отверг(ла) свой исток. Он не простит.']; } },
         { label: 'Убить его', hint: 'риск', apply: (w2, rng, pl) => { if (rng.chance(0.4)) { pl.stats.reputation = clamp(pl.stats.reputation + 10); pl.stats.xp += 150; bioLine(w2, pl, 'Убил(а) создателя.'); return ['Создатель пал. Твоя кровь свободна — и опасна.']; } pl.stats.health = clamp(pl.stats.health - 35); return ['Создатель оказался сильнее. Ты чудом выжил(а).']; } },
       ] }) },
   { race: 'werewolf', minRank: 2, flag: 'story_wolf_alpha', build: (w, p) => ({

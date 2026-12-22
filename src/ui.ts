@@ -491,6 +491,7 @@ export class Game {
       friend: 'друг', bestfriend: 'лучший друг', lover: 'возлюбленный', partner: 'партнёр',
       spouse: 'супруг(а)', relative: 'родственник', mentor: 'наставник', student: 'ученик',
       ally: 'союзник', enemy: 'враг', rival: 'соперник', acquaintance: 'знакомый', faction: 'член фракции',
+      crush: 'симпатия', ex: 'бывшие',
     };
     return `
       <div class="cardrow" data-person="${other.id}">
@@ -794,6 +795,9 @@ export class Game {
         <div class="boxtitle">🏆 Достижения (${ach.length}/${ACHIEVEMENTS.length})</div>
         ${ACHIEVEMENTS.map((a) => {
           const got = w.achievements[a.id];
+          if ((a as { secret?: boolean }).secret && !got) {
+            return `<div class="mini achlock">🔒 ??? — скрытое достижение</div>`;
+          }
           return `<div class="mini ${got ? 'achgot' : 'achlock'}">${got ? '✓' : '🔒'} ${esc(a.name)} — ${esc(a.desc)}</div>`;
         }).join('')}
       </div>
@@ -1132,7 +1136,12 @@ export class Game {
         ${rel ? `
         <div class="statrow"><span>Доверие</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.trust)}%"></div></div><b>${Math.round(rel.trust)}</b></div>
         <div class="statrow"><span>Симпатия</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.affection)}%"></div></div><b>${Math.round(rel.affection)}</b></div>
-        <div class="statrow"><span>Уважение</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.respect)}%"></div></div><b>${Math.round(rel.respect)}</b></div>` : '<div class="mini">Вы ещё не знакомы.</div>'}
+        <div class="statrow"><span>Уважение</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.respect)}%"></div></div><b>${Math.round(rel.respect)}</b></div>
+        <div class="statrow"><span>Влечение</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.attraction ?? 0)}%"></div></div><b>${Math.round(rel.attraction ?? 0)}</b></div>
+        <div class="statrow"><span>Ревность</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.jealousy)}%;background:#d9822b"></div></div><b>${Math.round(rel.jealousy)}</b></div>
+        <div class="statrow"><span>Обида</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.grudge)}%;background:#d93025"></div></div><b>${Math.round(rel.grudge)}</b></div>
+        <div class="statrow"><span>Страх</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.fear)}%;background:#7a5ad9"></div></div><b>${Math.round(rel.fear)}</b></div>
+        <div class="statrow"><span>Преданность</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.loyalty)}%;background:#22a55b"></div></div><b>${Math.round(rel.loyalty)}</b></div>` : '<div class="mini">Вы ещё не знакомы.</div>'}
         <div class="modal-opts">
           ${other.died == null && !other.isPlayer && this.isCloseRelative(p, other) ? '<button class="btn primary" data-switch>Управлять этим персонажем</button>' : ''}
           ${other.died == null && rel && rel.knowledge !== 'personal' ? '<button class="btn" data-talk="research">Разузнать (−200 ₽)</button>' : ''}
@@ -1245,7 +1254,8 @@ export class Game {
       case 'confess':
         if (a.affection > 55) {
           a.type = a.type === 'spouse' ? 'spouse' : 'lover';
-          addRel(other, p, w.year, { affection: 15 });
+          a.attraction = Math.max(a.attraction, 60);
+          addRel(other, p, w.year, { affection: 15, attraction: 20 });
           msg = `${other.name} ответил(а) взаимностью!`;
           this.beep('event');
         } else {

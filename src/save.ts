@@ -190,6 +190,7 @@ export function deserializeWorld(json: string): W {
   // проверка целостности ссылок
   for (const p of w.people.values()) {
     p.rels = p.rels.filter((r) => w.people.has(r.with));
+    for (const r of p.rels) if (r.attraction == null) r.attraction = 0;
     p.parents = p.parents.filter((id) => w.people.has(id));
     p.children = p.children.filter((id) => w.people.has(id));
     p.spouseIds = p.spouseIds.filter((id) => w.people.has(id));

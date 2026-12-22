@@ -224,7 +224,7 @@ function tickJob(w: W, rng: Rng, p: Person): void {
 }
 
 // ─── Отношения и семьи NPC ──────────────────────────────────────────────────
-const REL_ORDER: Record<string, number> = {
+const REL_ORDER: Record<string, number> = { crush: 1.5, ex: 0.5,
   stranger: 0, acquaintance: 1, friend: 2, bestfriend: 3, rival: 2, enemy: 3,
   lover: 4, partner: 4, spouse: 5, relative: 4, mentor: 3, student: 3, ally: 3, faction: 3,
 };
@@ -233,13 +233,15 @@ function upgradeRel(a: Person, b: Person, year: number): void {
   const { a: ra } = ensureRel(a, b, year);
   const score = ra.trust * 0.4 + ra.affection * 0.4 + ra.respect * 0.2;
   const cur = REL_ORDER[ra.type] ?? 0;
-  if (score > 75 && cur < 4 && ra.met) {
+  if (ra.grudge > 70 && cur < 4) {
+    ra.type = 'enemy';
+  } else if (ra.attraction > 65 && ra.affection > 40 && cur < 3 && ra.met && ageOfSafe(a, b)) {
+    ra.type = 'crush';
+  } else if (score > 75 && cur < 4 && ra.met && ra.type !== 'crush') {
     ra.type = 'friend';
     if (score > 90 && cur < 3) ra.type = 'bestfriend';
-  } else if (score > 85 && cur < 5 && (ra.affection > 70) && ageOfSafe(a, b) && cur >= 3) {
+  } else if (score > 85 && cur < 5 && ra.affection > 70 && ra.attraction > 50 && ageOfSafe(a, b) && cur >= 3) {
     ra.type = ra.type === 'spouse' ? 'spouse' : 'partner';
-  } else if (ra.grudge > 70 && cur < 3) {
-    ra.type = 'enemy';
   }
 }
 
@@ -277,6 +279,8 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     const other = w.people.get(r.with);
     if (!other) continue;
     if (r.met && r.affection > 0 && rng.chance(0.4)) r.affection = clamp(r.affection + rng.range(-3, 3));
+    if (r.met && r.affection >= 55 && age >= 16 && rng.chance(0.3)) r.attraction = clamp(r.attraction + rng.range(1, 5));
+    if (r.met && r.affection < 25 && rng.chance(0.2)) r.attraction = clamp(r.attraction - 2);
     if (r.trust > 0 && rng.chance(0.2)) r.trust = clamp(r.trust - 1);
     if (other.died != null) r.fear = clamp(r.fear - 1);
     upgradeRel(p, other, w.year);
@@ -345,10 +349,13 @@ export function divorce(w: W, rng: Rng, a: Person, b: Person): void {
   b.spouseIds = b.spouseIds.filter((id) => id !== a.id);
   if (!a.exIds.includes(b.id)) a.exIds.push(b.id);
   if (!b.exIds.includes(a.id)) b.exIds.push(a.id);
-  const { a: ra } = ensureRel(a, b, w.year);
-  ra.type = 'stranger';
+  const { a: ra, b: rb } = ensureRel(a, b, w.year);
+  ra.type = 'ex';
+  rb.type = 'ex';
   ra.affection = clamp(ra.affection - 50);
+  rb.affection = clamp(rb.affection - 50);
   ra.grudge = clamp(ra.grudge + 25);
+  rb.grudge = clamp(rb.grudge + 15);
   recordHistory(w, 'Семья', `Развод: ${a.name} ${a.surname} и ${b.name} ${b.surname}`, 'Путь разошёлся.', [a.id, b.id]);
   bioLine(w, a, `Развод с ${b.name} ${b.surname}.`);
 }
@@ -391,7 +398,7 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
           if (h.id === chosen.id) continue;
           const rel = h.rels.find((x) => x.with === chosen.id);
           if (rel) rel.grudge = clamp(rel.grudge + 35);
-          else h.rels.push({ with: chosen.id, type: 'rival', trust: 5, affection: 0, respect: 0, jealousy: 20, grudge: 35, fear: 0, loyalty: 0, since: w.year, knowledge: 'personal', met: true });
+          else h.rels.push({ with: chosen.id, type: 'rival', trust: 5, affection: 0, respect: 0, jealousy: 20, grudge: 35, fear: 0, loyalty: 0, attraction: 0, since: w.year, knowledge: 'personal', met: true });
         }
       }
       // завещание: основная доля наследнику
@@ -788,12 +795,13 @@ export function yearTick(w: W): YearResult {
   return { playerEvent, lines };
 }
 
-function addRelSafe(a: Person, b: Person, patch: Partial<{ trust: number; affection: number; respect: number; jealousy: number; grudge: number; fear: number; loyalty: number }>): void {
+function addRelSafe(a: Person, b: Person, patch: Partial<{ trust: number; affection: number; respect: number; jealousy: number; grudge: number; fear: number; loyalty: number; attraction: number }>): void {
   const cur = a.rels.find((r) => r.with === b.id);
   if (!cur) {
-    a.rels.push({ with: b.id, type: 'stranger', trust: 15, affection: 0, respect: 0, jealousy: 0, grudge: 0, fear: 0, loyalty: 0, since: 0, knowledge: 'personal', met: true });
+    a.rels.push({ with: b.id, type: 'stranger', trust: 15, affection: 0, respect: 0, jealousy: 0, grudge: 0, fear: 0, loyalty: 0, attraction: 0, since: 0, knowledge: 'personal', met: true });
   }
   const r = a.rels.find((x) => x.with === b.id)!;
+  r.attraction = clamp(r.attraction + (patch.attraction ?? 0));
   r.trust = clamp(r.trust + (patch.trust ?? 0));
   r.affection = clamp(r.affection + (patch.affection ?? 0));
   r.respect = clamp(r.respect + (patch.respect ?? 0));

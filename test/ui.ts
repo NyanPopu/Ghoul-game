@@ -139,6 +139,32 @@ console.log('UI: банк — кнопки настоящие');
   (dom.window.document.querySelector('[data-close]') as HTMLElement | null)?.click();
 }
 
+console.log('UI: профиль отношений — все 8 метрик');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="relations"]') as HTMLElement).click();
+  const person = app.querySelector('[data-person]') as HTMLElement | null;
+  if (person) {
+    person.click();
+    const modal = dom.window.document.querySelector('.modalcard');
+    const html = modal?.innerHTML ?? '';
+    for (const m of ['Доверие', 'Симпатия', 'Уважение', 'Влечение', 'Ревность', 'Обида', 'Страх', 'Преданность']) {
+      ok(html.includes(m), `метрика «${m}» в профиле`);
+    }
+    (dom.window.document.querySelector('[data-close]') as HTMLElement | null)?.click();
+  } else {
+    ok(false, 'есть знакомый для профиля');
+  }
+}
+
+console.log('UI: секретные достижения скрыты до открытия');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="summary"]') as HTMLElement).click();
+  const html = app.innerHTML;
+  ok(html.includes('???') || html.includes('скрытое достижение'), 'секретные достижения скрыты');
+}
+
 console.log('UI: адаптация — все обязательные вкладки из спека присутствуют');
 {
   const app = dom.window.document.getElementById('app')!;

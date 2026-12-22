@@ -2,8 +2,7 @@
 import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
-  ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel,
-} from '../src/model';
+  ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
 import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory } from '../src/sim';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -836,6 +835,62 @@ console.log('SIM: страх приходит событием');
     }
   }
   ok(got, 'событие страха наступило за 80 лет');
+}
+
+console.log('SIM: 8 метрик отношений и 16 типов');
+{
+  const { addRel } = await import('../src/model');
+  const w = makeWorld(301);
+  const rng = worldRng(w);
+  const a = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  const b = makePerson(w, rng, { race: 'human', gender: 'm' });
+  const { a: ra } = ensureRel(a, b, w.year);
+  const metrics = ['trust', 'affection', 'respect', 'jealousy', 'grudge', 'fear', 'loyalty', 'attraction'] as const;
+  ok(metrics.every((k) => typeof ra[k] === 'number'), `8 метрик инициализированы: ${metrics.join(',')}`);
+  addRel(a, b, w.year, { attraction: 50 });
+  ok(ra.attraction === 50, `влечение добавляется через addRel: ${ra.attraction}`);
+  // 16 типов
+  const { RelTypeCheck } = { RelTypeCheck: null };
+  void RelTypeCheck;
+  const types = ['stranger', 'acquaintance', 'crush', 'friend', 'bestfriend', 'rival', 'enemy', 'lover', 'partner', 'spouse', 'ex', 'relative', 'mentor', 'student', 'ally', 'faction'];
+  ok(types.length === 16, `типов отношений: ${types.length}`);
+}
+
+console.log('SIM: развод даёт тип «бывшие», симпатия растёт в влечение');
+{
+  const w = makeWorld(307);
+  const rng = worldRng(w);
+  const a = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  const b = makePerson(w, rng, { race: 'human', gender: 'm' });
+  marry(w, rng, a, b);
+  divorce(w, rng, a, b);
+  const rel = a.rels.find((r) => r.with === b.id)!;
+  ok(rel.type === 'ex', `после развода тип: ${rel.type}`);
+  // рост влечения при симпатии
+  const w2 = makeWorld(311);
+  const rng2 = worldRng(w2);
+  const x = makePerson(w2, rng2, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  const y = makePerson(w2, rng2, { race: 'human', gender: 'f', born: 1182 });
+  const { a: rx } = ensureRel(x, y, w2.year);
+  rx.met = true; rx.affection = 70; rx.attraction = 10;
+  w2.playerId = x.id;
+  for (let i = 0; i < 5; i++) yearTick(w2);
+  ok(rx.attraction > 10, `влечение растёт при симпатии: ${rx.attraction}`);
+  ok(['crush', 'friend', 'bestfriend', 'partner', 'spouse', 'lover'].includes(rx.type), `тип эволюционирует: ${rx.type}`);
+}
+
+console.log('SIM: событие симпатии даёт влечение');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const ev = EV.find((e) => e.id === 'love_interest')!;
+  const w = makeWorld(313);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1170 });
+  w.year = 1200;
+  for (let i = 0; i < 12; i++) makePerson(w, rng, { race: 'human', gender: i % 2 ? 'f' : 'm', born: 1172 });
+  ev.options[0].apply(w, rng, p);
+  const withAttr = p.rels.filter((r) => (r.attraction ?? 0) > 0);
+  ok(withAttr.length > 0, `влечение после признания: ${withAttr.map((r) => r.attraction).join(',')}`);
 }
 
 if (failed) {

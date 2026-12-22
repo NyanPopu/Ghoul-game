@@ -241,24 +241,25 @@ export function getRel(p: Person, id: number) {
 export function ensureRel(a: Person, b: Person, year: number): { a: NonNullable<ReturnType<typeof getRel>>; b: NonNullable<ReturnType<typeof getRel>> } {
   let ra = a.rels.find((r) => r.with === b.id);
   if (!ra) {
-    ra = { with: b.id, type: 'stranger', trust: 10, affection: 0, respect: 0, jealousy: 0, grudge: 0, fear: 0, loyalty: 0, since: year, knowledge: 'none', met: false };
+    ra = { with: b.id, type: 'stranger', trust: 10, affection: 0, respect: 0, jealousy: 0, grudge: 0, fear: 0, loyalty: 0, attraction: 0, since: year, knowledge: 'none', met: false };
     a.rels.push(ra);
   }
   let rb = b.rels.find((r) => r.with === a.id);
   if (!rb) {
-    rb = { with: a.id, type: 'stranger', trust: 10, affection: 0, respect: 0, jealousy: 0, grudge: 0, fear: 0, loyalty: 0, since: year, knowledge: 'none', met: false };
+    rb = { with: a.id, type: 'stranger', trust: 10, affection: 0, respect: 0, jealousy: 0, grudge: 0, fear: 0, loyalty: 0, attraction: 0, since: year, knowledge: 'none', met: false };
     b.rels.push(rb);
   }
   return { a: ra, b: rb };
 }
 
-export function addRel(p: Person, other: Person, year: number, patch: Partial<{ trust: number; affection: number; respect: number; jealousy: number; grudge: number; fear: number; loyalty: number }>): void {
+export function addRel(p: Person, other: Person, year: number, patch: Partial<{ trust: number; affection: number; respect: number; jealousy: number; grudge: number; fear: number; loyalty: number; attraction: number }>): void {
   const { a } = ensureRel(p, other, year);
   a.trust = clamp(a.trust + (patch.trust ?? 0));
   a.affection = clamp(a.affection + (patch.affection ?? 0));
   a.respect = clamp(a.respect + (patch.respect ?? 0));
   a.jealousy = clamp(a.jealousy + (patch.jealousy ?? 0));
   a.grudge = clamp(a.grudge + (patch.grudge ?? 0));
+  a.attraction = clamp(a.attraction + (patch.attraction ?? 0));
   a.fear = clamp(a.fear + (patch.fear ?? 0));
   a.loyalty = clamp(a.loyalty + (patch.loyalty ?? 0));
   a.met = true;

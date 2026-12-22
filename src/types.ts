@@ -68,6 +68,7 @@ export interface Needs {
 export type RelType =
   | 'stranger'
   | 'acquaintance'
+  | 'crush'
   | 'friend'
   | 'bestfriend'
   | 'rival'
@@ -75,6 +76,7 @@ export type RelType =
   | 'lover'
   | 'partner'
   | 'spouse'
+  | 'ex'
   | 'relative'
   | 'mentor'
   | 'student'
@@ -93,6 +95,7 @@ export interface Relation {
   grudge: number;
   fear: number;
   loyalty: number;
+  attraction: number;
   since: number;
   knowledge: Knowledge;
   met: boolean;

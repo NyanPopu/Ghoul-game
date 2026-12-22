@@ -68,11 +68,12 @@ export interface AchDef {
   id: string;
   name: string;
   desc: string;
+  secret?: boolean;
   check: (w: W, p: Person) => boolean;
 }
 
 export const ACHIEVEMENTS: AchDef[] = [
-  { id: 'relic_hoarder', name: 'Реликварий', desc: 'Найди 3 артефакта мира', check: (_w, p) => p.artifacts.length >= 3 },
+  { id: 'relic_hoarder', name: 'Реликварий', desc: 'Найди 3 артефакта мира', secret: true, check: (_w, p) => p.artifacts.length >= 3 },
   { id: 'first_power', name: 'Первая сила', desc: 'Принять дар своей природы', check: (w) => w.flags['awakened'] === true },
   { id: 'legend', name: 'Легенда', desc: 'Репутация 90+', check: (w, p) => p.stats.reputation >= 90 },
   { id: 'wealth', name: 'Богач', desc: 'Накопить 100 000 ₽', check: (w, p) => p.money >= 100000 },
@@ -83,13 +84,13 @@ export const ACHIEVEMENTS: AchDef[] = [
   { id: 'collector', name: 'Коллекционер', desc: '5 артефактов', check: (w, p) => p.artifacts.length >= 5 },
   { id: 'climber', name: 'Восхождение', desc: 'Ранг фракции 3+', check: (w, p) => p.factionRank >= 3 },
   { id: 'ancient_blood', name: 'Древняя кровь', desc: 'Достичь предпоследней стадии расы', check: (w, p) => p.rank >= RACES[p.race].stages.length - 2 },
-  { id: 'two_natures', name: 'Две природы', desc: 'Стать гибридом', check: (w, p) => p.race === 'hybrid' || p.secondRace != null },
+  { id: 'two_natures', name: 'Две природы', desc: 'Стать гибридом', secret: true, check: (w, p) => p.race === 'hybrid' || p.secondRace != null },
   { id: 'tree', name: 'Семейное древо', desc: '10 родственников в живом дереве', check: (w, p) => countRelatives(w, p) >= 10 },
-  { id: 'undying', name: 'Бессмертная династия', desc: 'Мир пережил 500 лет', check: (w) => w.year >= 1700 },
+  { id: 'undying', name: 'Бессмертная династия', desc: 'Мир пережил 500 лет', secret: true, check: (w) => w.year >= 1700 },
   { id: 'first_death', name: 'Последний из рода', desc: 'Пережить первую смерть персонажа', check: (w) => w.flags['player_ever_died'] === true },
-  { id: 'secret_form', name: 'Секретная форма', desc: 'Открыть скрытую форму своей расы', check: (w, p) => !!w.flags[`secret_${p.race}`] },
-  { id: 'reborn', name: 'Круговорот', desc: 'Переродиться после смерти', check: (w) => (w.flags['reborn'] as number) > 0 },
-  { id: 'story', name: 'Хронист рода', desc: 'Пройти расовую сюжетную цепочку', check: (w) => Object.keys(w.flags).some((k) => k.startsWith('story_')) },
+  { id: 'secret_form', name: 'Секретная форма', desc: 'Открыть скрытую форму своей расы', secret: true, check: (w, p) => !!w.flags[`secret_${p.race}`] },
+  { id: 'reborn', name: 'Круговорот', desc: 'Переродиться после смерти', secret: true, check: (w) => (w.flags['reborn'] as number) > 0 },
+  { id: 'story', name: 'Хронист рода', desc: 'Пройти расовую сюжетную цепочку', secret: true, check: (w) => Object.keys(w.flags).some((k) => k.startsWith('story_')) },
 ];
 
 function countRelatives(w: W, p: Person): number {
