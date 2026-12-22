@@ -1,6 +1,6 @@
 // ─── События игрока: выбор с последствиями ──────────────────────────────────
 import { clamp } from './core';
-import { TRAITS, illnessById } from './data';
+import { FEARS, TRAITS, illnessById } from './data';
 import { RACES } from './races';
 import { addRel, ageOf, bioLine, personAlive, recordHistory } from './sim';
 import { makePerson } from './model';
@@ -44,6 +44,135 @@ function cureIllnessLocal(p: Person, rng: { chance(p: number): boolean }, bonus:
 
 export const PLAYER_EVENTS: Ev[] = [
   // ── день рождения ──
+  // ── раннее детство: первые годы жизни не пустуют ──
+  {
+    id: 'first_steps', title: 'Первые шаги', minAge: 1, maxAge: 2,
+    text: () => 'Ты стоишь на ножках и смотришь на мир снизу вверх.',
+    options: [
+      { label: 'Побежал(а) к родителям', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood + 8);
+          p.rep.family = clamp(p.rep.family + 3);
+          p.stats.stability = clamp(p.stats.stability + 2);
+          bioLine(w, p, 'Сделал(а) первые шаги — прямо в объятия.');
+          return ['Первые шаги заканчиваются объятиями: настроение +8, семья +3, стабильность +2.'];
+        } },
+      { label: 'Упал(а), но засмеялся(ась)', apply: (w, rng, p) => {
+          p.stats.health = clamp(p.stats.health - 3, 1, 100);
+          p.stats.endurance = clamp(p.stats.endurance + 2);
+          p.needs.mood = clamp(p.needs.mood + 5);
+          return ['Падение закалывает: −3 здоровья, +2 выносливости, а смех лечит лучше мамы.'];
+        } },
+      { label: 'Отказал(ся) идти', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood + 3);
+          p.stats.stability = clamp(p.stats.stability - 2);
+          p.stats.influence = clamp(p.stats.influence + 1);
+          return ['Свой характер: не пошёл, пока не донесли. Влияние +1, стабильность −2.'];
+        } },
+    ],
+  },
+  {
+    id: 'first_words', title: 'Первые слова', minAge: 2, maxAge: 4,
+    text: () => 'Семья ждёт: что первым скажет малыш?',
+    options: [
+      { label: 'Поздравил(а) всех подряд', apply: (w, rng, p) => {
+          p.stats.intelligence = clamp(p.stats.intelligence + 2);
+          p.needs.mood = clamp(p.needs.mood + 6);
+          p.rep.family = clamp(p.rep.family + 2);
+          bioLine(w, p, 'Заговорил(а) рано и обрадовал(а) всех.');
+          return ['Раннее развитие: интеллект +2, настроение +6, семья +2.'];
+        } },
+      { label: 'Первое слово было… невежливым', apply: (w, rng, p) => {
+          p.needs.mood = clamp(p.needs.mood + 8);
+          p.rep.family = clamp(p.rep.family - 2);
+          p.stats.influence = clamp(p.stats.influence + 1);
+          return ['Весь дом смеялся, бабушка ужаснулась: настроение +8, семья −2, харизма +1.'];
+        } },
+      { label: 'Молчал(а) почти до трёх', apply: (w, rng, p) => {
+          p.stats.intelligence = clamp(p.stats.intelligence + 1);
+          p.stats.stability = clamp(p.stats.stability + 3);
+          p.needs.mood = clamp(p.needs.mood - 2);
+          return ['Наблюдал(а) молча: стабильность +3, интеллект +1, но настроение −2.'];
+        } },
+    ],
+  },
+  {
+    id: 'child_fear', title: 'Детский страх', minAge: 3, maxAge: 6,
+    text: () => 'Ночью что-то шевелится в шкафу. Или это только кажется?',
+    options: [
+      { label: 'Рассказать родителям', apply: (w, rng, p) => {
+          const fear = rng.pick(FEARS);
+          p.rep.family = clamp(p.rep.family + 3);
+          p.needs.mood = clamp(p.needs.mood + 5);
+          p.stats.stability = clamp(p.stats.stability + 2);
+          return [`Родители прогнали монстра из шкафа. Страх «${fear}» побеждён семьёй — семья +3.`];
+        } },
+      { label: 'Перерасти страх самому', apply: (w, rng, p) => {
+          const fear = rng.pick(FEARS);
+          if (!p.fears.includes(fear)) p.fears.push(fear);
+          p.stats.intelligence = clamp(p.stats.intelligence + 1);
+          p.needs.mood = clamp(p.needs.mood - 3);
+          return [`Страх «${fear}» остался с тобой навсегда. Интеллект +1 (пришлось думать), настроение −3.`];
+        } },
+      { label: 'Сделать вид, что ничего нет', apply: (w, rng, p) => {
+          p.stats.stability = clamp(p.stats.stability - 3);
+          p.stats.influence = clamp(p.stats.influence + 1);
+          p.needs.mood = clamp(p.needs.mood + 2);
+          return ['Твёрдый характер с трёх лет: влияние +1, но стабильность −3.'];
+        } },
+    ],
+  },
+  {
+    id: 'first_friend', title: 'Первый друг', minAge: 4, maxAge: 6,
+    text: () => 'На дворе ребёнок ровесник. Кажется, это дружба.',
+    options: [
+      { label: 'Познакомиться', apply: (w, rng, p) => {
+          const friend = makePerson(w, rng as never, {
+            race: p.race === 'hybrid' ? 'human' : p.race,
+            gender: rng.chance(0.5) ? 'm' : 'f',
+            born: p.born + rng.range(-1, 1),
+            region: p.location,
+          });
+          w.people.set(friend.id, friend);
+          addRel(p, friend, w.year, { affection: 70, trust: 60 });
+          addRel(friend, p, w.year, { affection: 65, trust: 55 });
+          const r1 = p.rels.find((r) => r.with === friend.id);
+          const r2 = friend.rels.find((r) => r.with === p.id);
+          if (r1) r1.type = 'friend';
+          if (r2) r2.type = 'friend';
+          p.needs.mood = clamp(p.needs.mood + 10);
+          p.rep.people = clamp(p.rep.people + 2);
+          bioLine(w, p, `Подружился(ась) с ${friend.name} ${friend.surname}.`);
+          return [`Первый друг — ${friend.name} ${friend.surname}: настроение +10, репутация среди людей +2.`];
+        } },
+      { label: 'Поделиться игрушкой', apply: (w, rng, p) => {
+          const friend = makePerson(w, rng as never, {
+            race: p.race === 'hybrid' ? 'human' : p.race,
+            gender: rng.chance(0.5) ? 'm' : 'f',
+            born: p.born + rng.range(-1, 1),
+            region: p.location,
+          });
+          w.people.set(friend.id, friend);
+          addRel(p, friend, w.year, { affection: 75, trust: 70 });
+          addRel(friend, p, w.year, { affection: 70, trust: 65 });
+          const r1 = p.rels.find((r) => r.with === friend.id);
+          const r2 = friend.rels.find((r) => r.with === p.id);
+          if (r1) r1.type = 'bestfriend';
+          if (r2) r2.type = 'bestfriend';
+          p.needs.mood = clamp(p.needs.mood + 8);
+          p.rep.people = clamp(p.rep.people + 4);
+          p.stats.stability = clamp(p.stats.stability + 2);
+          return [`Щедрость с детства: ${friend.name} теперь лучший друг. Люди +4, стабильность +2.`];
+        } },
+      { label: 'Подраться из-за игрушки', apply: (w, rng, p) => {
+          p.stats.influence = clamp(p.stats.influence + 2);
+          p.stats.strength = clamp(p.stats.strength + 1);
+          p.rep.people = clamp(p.rep.people - 2);
+          p.needs.mood = clamp(p.needs.mood + 3);
+          return ['Показал(а), кто хозяин песочницы: влияние +2, сила +1, но репутация среди людей −2.'];
+        } },
+    ],
+  },
+  // ── детство и юность: праздник каждые 5 лет ──
   {
     id: 'birthday', title: 'День рождения', minAge: 5, maxAge: 95,
     when: (w, p) => (w.year - p.born) % 5 === 0,

@@ -666,12 +666,17 @@ export class Game {
       <div class="cardrow" data-act="pets"><div class="cicon">🐾</div>
         <div class="cbody"><div class="ctitle">Зоомагазин</div><div class="csub">${p.pets.length ? `Питомцы: ${p.pets.length}` : 'Возьми друга'}</div></div><div class="chev">›</div></div>`;
 
+    const kidActs = `
+      ${age >= 1 ? '<div class="cardrow" data-act="cling"><div class="cicon">👶</div><div class="cbody"><div class="ctitle">Обнимать родителей</div><div class="csub">Настроение, семья, стабильность</div></div><div class="chev">›</div></div>' : ''}
+      ${age >= 2 ? '<div class="cardrow" data-act="sandbox"><div class="cicon">🏖️</div><div class="cbody"><div class="ctitle">Играть в песочнице</div><div class="csub">Настроение и немного красоты</div></div><div class="chev">›</div></div>' : ''}
+      ${age >= 2 ? '<div class="cardrow" data-act="stories"><div class="cicon">📖</div><div class="cbody"><div class="ctitle">Слушать сказки</div><div class="csub">Интеллект и настроение</div></div><div class="chev">›</div></div>' : ''}
+      ${age < 1 ? '<div class="empty">Ты совсем маленький — пока только расти и слушать сердцебиение мамы.</div>' : ''}`;
+
     return `
       <div class="sectionbar sub">${def.icon} Способности (${def.name})</div>
       ${abilityRows || '<div class="empty">У твоей природы пока нет открытых способностей.</div>'}
       <div class="sectionbar sub">Занятия</div>
-      ${selfImprove}
-      ${age < 6 ? '<div class="empty">Ты ещё слишком мал для активностей.</div>' : ''}`;
+      ${age < 6 ? kidActs : selfImprove}`;
   }
 
   private relationsHtml(w: W, p: Person): string {
@@ -1931,6 +1936,32 @@ export class Game {
     if (w.year < cost) { this.toast('Уже заняты этим в этом году'); return; }
     let msg = '';
     switch (act) {
+      case 'cling': {
+        const age = ageOf(w, p);
+        if (age < 1 || age > 5) { this.toast('Это для малышей (1–5 лет)'); return; }
+        p.needs.mood = clamp(p.needs.mood + 5);
+        p.rep.family = clamp(p.rep.family + 3);
+        p.stats.stability = clamp(p.stats.stability + 2);
+        msg = 'Мамины объятия: настроение +5, семья +3, стабильность +2.';
+        break;
+      }
+      case 'sandbox': {
+        const age = ageOf(w, p);
+        if (age < 2 || age > 5) { this.toast('Песочница для детей 2–5 лет'); return; }
+        p.needs.mood = clamp(p.needs.mood + 6);
+        p.stats.beauty = clamp(p.stats.beauty + 1);
+        p.needs.energy = clamp(p.needs.energy - 5);
+        msg = 'Песочница и зелёный чай из трав: настроение +6, красота +1.';
+        break;
+      }
+      case 'stories': {
+        const age = ageOf(w, p);
+        if (age < 2 || age > 5) { this.toast('Сказки слушают в 2–5 лет'); return; }
+        p.stats.intelligence = clamp(p.stats.intelligence + 2);
+        p.needs.mood = clamp(p.needs.mood + 3);
+        msg = 'Сказки перед сном: интеллект +2, настроение +3.';
+        break;
+      }
       case 'train':
         p.stats.strength = clamp(p.stats.strength + this.rng.range(2, 6));
         p.stats.agility = clamp(p.stats.agility + this.rng.range(1, 4));

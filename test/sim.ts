@@ -1161,6 +1161,50 @@ console.log('SIM: браки и зачатие — возрастные поро
   ok(born > 0, `дети у NPC с 16 лет: ${born} (seed ${seedUsed})`);
 }
 
+console.log('SIM: события раннего детства');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const steps = EV.find((e) => e.id === 'first_steps')!;
+  const words = EV.find((e) => e.id === 'first_words')!;
+  const fear = EV.find((e) => e.id === 'child_fear')!;
+  const friend = EV.find((e) => e.id === 'first_friend')!;
+  ok(steps.minAge === 1 && steps.maxAge === 2, 'первые шаги: 1–2 года');
+  ok(words.minAge === 2 && words.maxAge === 4, 'первые слова: 2–4 года');
+  ok(fear.minAge === 3 && fear.maxAge === 6, 'детский страх: 3–6 лет');
+  ok(friend.minAge === 4 && friend.maxAge === 6, 'первый друг: 4–6 лет');
+
+  const w = makeWorld(401);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1199 });
+  w.playerId = p.id;
+  w.year = 1200; // возраст 1
+
+  const mood0 = p.needs.mood;
+  steps.options[0].apply(w, rng, p);
+  ok(p.needs.mood > mood0 && p.rep.family > 0, 'шаги к родителям: настроение и семья растут');
+
+  const fearBefore = p.fears.length;
+  const resFear = fear.options[1].apply(w, rng, p); // перерасти страх
+  ok(p.fears.length === fearBefore + 1, 'страх записан в список страхов');
+  ok(resFear.length > 0 && resFear[0].includes('Страх'), 'описание страха вернулось');
+
+  const peopleBefore = w.people.size;
+  friend.options[0].apply(w, rng, p); // познакомиться
+  ok(w.people.size === peopleBefore + 1, 'друг-ребёнок создан в мире');
+  const fr = p.rels.find((r) => r.met && r.affection >= 60 && r.type === 'friend');
+  ok(!!fr, 'отношение типа friend установлено');
+
+  // пул в детском возрасте содержит детские события
+  w.year = 1201; // 2 года
+  const { pickPlayerEvent } = await import('../src/sim');
+  let sawKid = false;
+  for (let i = 0; i < 60 && !sawKid; i++) {
+    const ev = pickPlayerEvent(w, rng, p);
+    if (ev && ['first_steps', 'first_words', 'child_fear', 'first_friend'].includes(ev.id)) sawKid = true;
+  }
+  ok(sawKid, 'детское событие выпадает в пуле в возрасте 2 лет');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

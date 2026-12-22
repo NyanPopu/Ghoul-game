@@ -121,16 +121,41 @@ console.log('UI: профиль открывается и закрывается
   ok(!modal!.classList.contains('show'), 'модалка закрыта');
 }
 
-console.log('UI: активность работает');
+console.log('UI: активность работает (детские и взрослые)');
 {
   const app = dom.window.document.getElementById('app')!;
+  const settle = () => {
+    for (let i = 0; i < 4; i++) {
+      const opt = app.querySelector('#modal.show [data-opt]:not([disabled])') as HTMLElement | null;
+      if (opt) {
+        opt.click();
+        (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+        continue;
+      }
+      (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+      break;
+    }
+  };
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  // возраст 1: только детские занятия
+  const cling = app.querySelector('[data-act="cling"]') as HTMLElement | null;
+  ok(!!cling, 'в 1 год есть «Обнимать родителей»');
+  ok(!app.querySelector('[data-act="train"]'), 'взрослых активностей в 1 год нет');
+  if (cling) {
+    cling.click();
+    ok(!!dom.window.document.querySelector('.toast'), 'детское действие подтверждено тостом');
+  }
+  // дорасти до 6 лет
+  for (let i = 0; i < 5; i++) {
+    (app.querySelector('#g-year') as HTMLElement).click();
+    settle();
+  }
   (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
   const train = app.querySelector('[data-act="train"]') as HTMLElement | null;
-  ok(!!train, 'активность Тренировка на месте');
+  ok(!!train, `активность Тренировка на месте (возраст 6)`);
   for (const act of ['trade', 'duel', 'hunt', 'volunteer', 'nightlife', 'steal']) {
     ok(!!app.querySelector(`[data-act="${act}"]`), `активность ${act} в списке`);
   }
-  ok(!!train, 'тренировка доступна');
   train?.click();
   const toast = dom.window.document.querySelector('.toast');
   ok(!!toast, 'появилось подтверждение действия');

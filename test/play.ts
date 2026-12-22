@@ -82,7 +82,9 @@ for (let i = 0; i < 40; i++) {
   // иногда действуем во вкладках
   if (i % 7 === 3) {
     click('[data-tab="activities"]');
-    click('[data-act="train"]');
+    if (!click('[data-act="train"]')) {
+      click('[data-act="cling"]') || click('[data-act="sandbox"]') || click('[data-act="stories"]');
+    }
     settleEvent();
     click('[data-tab="life"]');
   }
