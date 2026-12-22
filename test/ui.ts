@@ -69,10 +69,13 @@ console.log('UI: создание персонажа');
   (app.querySelector('#c-start') as HTMLElement).click();
   ok(app.innerHTML.includes('Прожить год'), 'игровой экран открыт');
   ok(app.innerHTML.includes('Жизнь'), 'вкладки на месте');
-  // в приёмной семье есть родители
+  // в приёмной семье есть родители и 1–3 брата/сестры
   (app.querySelector('[data-tab="family"]') as HTMLElement).click();
   const famHtml = app.querySelector('#g-content')?.innerHTML ?? '';
   ok(famHtml.includes('Родители'), 'в приёмной семье есть родители');
+  ok(famHtml.includes('Братья и сёстры'), 'братья/сёстры есть с рождения');
+  const famPeople = famHtml.match(/data-person/g)?.length ?? 0;
+  ok(famPeople >= 3, `родители+родня в списке: ${famPeople} (минимум 2 родителя и 1 сиблинг)`);
 }
 
 console.log('UI: вкладки переключаются');

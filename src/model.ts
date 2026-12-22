@@ -355,8 +355,21 @@ export function lifespanOf(rng: Rng, race: RaceId, bonus = 0): number {
   return rng.range(260, 780) + bonus;
 }
 
-export function spawnChild(w: World, rng: Rng, a: Person, b: Person | null, opts: { region?: string; forceRace?: RaceId } = {}): Person {
+export function spawnChild(w: World, rng: Rng, a: Person, b: Person | null, opts: { region?: string; forceRace?: RaceId; born?: number } = {}): Person {
   const gender: Gender = rng.chance(0.5) ? 'm' : 'f';
+  const bornYear = opts.born ?? w.year;
+  // логическая цепочка возраста: каждый родитель минимум на 16 лет старше ребёнка,
+  // и так же — у его собственных родителей (рекурсивно вверх по дереву)
+  const ensureOlder = (person: Person, childBorn: number, depth: number): void => {
+    if (depth > 8) return;
+    if (childBorn - person.born < 16) person.born = childBorn - 16;
+    for (const pid of person.parents) {
+      const gp = w.people.get(pid);
+      if (gp) ensureOlder(gp, person.born, depth + 1);
+    }
+  };
+  ensureOlder(a, bornYear, 0);
+  if (b) ensureOlder(b, bornYear, 0);
   let race: RaceId;
   if (opts.forceRace) race = opts.forceRace;
   else if (b && a.race !== b.race) race = rng.chance(0.45) ? 'hybrid' : rng.chance(0.5) ? a.race : b.race;
@@ -365,7 +378,7 @@ export function spawnChild(w: World, rng: Rng, a: Person, b: Person | null, opts
   const child = makePerson(w, rng, {
     race,
     gender,
-    born: w.year,
+    born: bornYear,
     region: opts.region ?? a.location,
     surname: a.surname,
     parents: b ? [a.id, b.id] : [a.id],

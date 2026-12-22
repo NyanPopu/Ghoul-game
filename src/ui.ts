@@ -312,8 +312,9 @@ export class Game {
       const motherRace: RaceId = isAdopted
         ? (rng.chance(0.7) ? parentRace : randomRace())
         : parentRace;
+      // родители минимум на 16 лет старше игрока (у игрока на рождении 0 лет)
       const father = makePerson(w, rng, { race: parentRace, gender: 'm', region: c.region, born: w.year - rng.range(24, 40) });
-      const mother = makePerson(w, rng, { race: motherRace, gender: 'f', region: c.region, born: w.year - rng.range(22, 38) });
+      const mother = makePerson(w, rng, { race: motherRace, gender: 'f', region: c.region, born: w.year - Math.max(22, 16) - rng.range(0, 16) });
       if (!isAdopted) {
         // родная семья носит фамилию игрока
         father.surname = player.surname;
@@ -328,10 +329,10 @@ export class Game {
       addRel(player, mother, w.year, { affection: 45, trust: 40, loyalty: 35 });
       addRel(father, player, w.year, { affection: 55, loyalty: 45 });
       addRel(mother, player, w.year, { affection: 55, loyalty: 45 });
-      // братья/сёстры
-      const sibs = rng.range(0, 2);
+      // братья/сёстры: 1–3 штуки уже на момент рождения игрока (старше на 0–5 лет)
+      const sibs = rng.range(1, 3);
       for (let i = 0; i < sibs; i++) {
-        spawnChild(w, rng, father, mother, { region: c.region });
+        spawnChild(w, rng, father, mother, { region: c.region, born: w.year - rng.range(0, 5) });
       }
       if (c.origin === 'ancient') {
         player.secrets.push('род основателя');
