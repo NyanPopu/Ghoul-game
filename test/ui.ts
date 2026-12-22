@@ -1,37 +1,339 @@
-// UI smoke: меню -> создание мира -> игра -> действия
+// ─── Тесты интерфейса в jsdom ───────────────────────────────────────────────
 import { JSDOM } from 'jsdom';
 
-const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
-const g = globalThis as any;
-g.window = dom.window;
-g.document = dom.window.document;
-g.localStorage = dom.window.localStorage;
-g.HTMLElement = dom.window.HTMLElement;
-g.requestAnimationFrame = (cb: any) => setTimeout(cb, 16);
-Object.defineProperty(g, 'navigator', { value: dom.window.navigator, configurable: true });
-// jsdom не умеет canvas — подменяем, чтобы не спамить ошибками
-(dom.window.HTMLCanvasElement.prototype as any).getContext = () => null;
+let failed = 0;
+function ok(cond: boolean, msg: string): void {
+  if (cond) console.log('  ✓ ' + msg);
+  else { console.error('  ✗ ' + msg); failed++; }
+}
 
-const { UI } = await import('../src/ui');
-const root = document.getElementById('app') as HTMLElement;
-new UI(root);
-const text = () => root.textContent || '';
-console.log('menu:', text().includes('Новая жизнь'));
-(root.querySelector('#btn-new') as HTMLElement).click();
-console.log('world create screen:', text().includes('Новый мир'));
-(root.querySelector('#wname') as HTMLInputElement).value = 'Мир теста';
-(root.querySelector('#whistory') as HTMLSelectElement).value = '600';
-(root.querySelector('#create') as HTMLElement).click();
-await new Promise((r) => setTimeout(r, 150));
-console.log('character screen:', text().includes('Кто ты'));
-(root.querySelector('#start') as HTMLElement).click();
-console.log('game screen:', text().includes('Летопись жизни'), text().includes('Действия'));
-const act = root.querySelector('[data-act="read"]') as HTMLElement | null;
-if (act) { act.click(); console.log('action click ok'); }
-const end = root.querySelector('#endyear') as HTMLElement | null;
-if (end) { end.click(); console.log('end year ok'); }
-for (const t of ['family', 'rel', 'dynasty', 'orgs', 'artifacts', 'history', 'world']) {
-  const b = root.querySelector(`[data-tab="${t}"]`) as HTMLElement | null;
-  if (b) { b.click(); console.log('tab', t, 'ok'); }
+const dom = new JSDOM('<!DOCTYPE html><html><body><div id="app"></div></body></html>', {
+  url: 'https://localhost/',
+  pretendToBeVisual: true,
+});
+
+
+const defineGlobal = (key: string, value: unknown): void => {
+  try {
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  } catch {
+    /* some globals are read-only */
+  }
+};
+
+defineGlobal('window', dom.window);
+defineGlobal('document', dom.window.document);
+defineGlobal('localStorage', dom.window.localStorage);
+defineGlobal('navigator', dom.window.navigator);
+defineGlobal('HTMLElement', dom.window.HTMLElement);
+defineGlobal('Element', dom.window.Element);
+defineGlobal('Node', dom.window.Node);
+defineGlobal('CustomEvent', dom.window.CustomEvent);
+defineGlobal('Event', dom.window.Event);
+defineGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number);
+defineGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+
+console.log('UI: монтирование и главное меню');
+{
+  const { mountGame } = await import('../src/ui');
+  const app = dom.window.document.getElementById('app')!;
+  mountGame(app);
+  ok(app.innerHTML.includes('ИНАЯ ЖИЗНЬ'), 'логотип на месте');
+  ok(app.innerHTML.includes('Новая жизнь'), 'кнопка новой жизни');
+  ok(app.innerHTML.includes('Продолжить'), 'кнопка продолжить');
+  ok(app.querySelectorAll('.mbtn').length >= 4, 'кнопки меню кликабельны');
+}
+
+console.log('UI: создание персонажа');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('#m-new') as HTMLElement).click();
+  ok(app.innerHTML.includes('Новая жизнь') && app.innerHTML.includes('Раса'), 'экран создания открыт');
+  const races = app.querySelectorAll('[data-race]');
+  ok(races.length === 16, `всего рас в выборе: ${races.length}`);
+  const locked = app.querySelectorAll('[data-race].locked').length;
+  ok(locked === 11, `закрытых рас: ${locked}`);
+  (app.querySelector('[data-race="werewolf"]') as HTMLElement).click();
+  ok((app.querySelector('[data-race="werewolf"]') as HTMLElement).className.includes('on'), 'раса выбрана');
+  // приёмная семья: родители создаются случайными
+  const originSel = app.querySelector('#c-origin') as HTMLSelectElement | null;
+  if (originSel) {
+    originSel.value = 'adopted';
+    originSel.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  }
+  const nameInput = app.querySelector('#c-name') as HTMLInputElement;
+  if (nameInput) {
+    nameInput.value = 'Тест';
+    nameInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  }
+  (app.querySelector('#c-start') as HTMLElement).click();
+  ok(app.innerHTML.includes('Прожить год'), 'игровой экран открыт');
+  ok(app.innerHTML.includes('Жизнь'), 'вкладки на месте');
+  // в приёмной семье есть родители и 1–3 брата/сестры
+  (app.querySelector('[data-tab="family"]') as HTMLElement).click();
+  const famHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(famHtml.includes('Родители'), 'в приёмной семье есть родители');
+  ok(famHtml.includes('Братья и сёстры'), 'братья/сёстры есть с рождения');
+  const famPeople = famHtml.match(/data-person/g)?.length ?? 0;
+  ok(famPeople >= 3, `родители+родня в списке: ${famPeople} (минимум 2 родителя и 1 сиблинг)`);
+}
+
+console.log('UI: вкладки переключаются');
+{
+  const app = dom.window.document.getElementById('app')!;
+  const tabs = ['family', 'job', 'activities', 'relations', 'assets', 'world', 'summary'];
+  for (const t of tabs) {
+    const btn = app.querySelector(`[data-tab="${t}"]`) as HTMLElement;
+    ok(!!btn, `вкладка ${t} есть`);
+    btn?.click();
+    const content = app.querySelector('#g-content')?.innerHTML ?? '';
+    ok(content.length > 50, `вкладка ${t}: контент отрисован`);
+  }
+}
+
+console.log('UI: кнопка года двигает время');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="life"]') as HTMLElement).click();
+  const before = (app.querySelector('.money-val') as HTMLElement)?.textContent;
+  (app.querySelector('#g-year') as HTMLElement).click();
+  // может открыться модалка события — закрываем
+  const opt = app.querySelector('[data-opt]') as HTMLElement | null;
+  if (opt) {
+    opt.click();
+    const close = app.querySelector('[data-close]') as HTMLElement | null;
+    close?.click();
+  }
+  const yearBtn = app.querySelector('#g-year') as HTMLElement | null;
+  ok(!!yearBtn, 'кнопка года снова доступна');
+  const after = (app.querySelector('.money-val') as HTMLElement)?.textContent;
+  ok(before !== undefined && after !== undefined, `статус игрока отображается (${after})`);
+}
+
+console.log('UI: профиль открывается и закрывается');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('#g-avatar') as HTMLElement).click();
+  const modal = app.querySelector('#modal');
+  ok(!!modal && modal.innerHTML.includes('Профиль'), 'модалка профиля');
+  ok(modal!.innerHTML.includes('Здоровье'), 'шкалы в профиле');
+  (modal!.querySelector('[data-close]') as HTMLElement).click();
+  ok(!modal!.classList.contains('show'), 'модалка закрыта');
+}
+
+console.log('UI: активность работает (детские и взрослые)');
+{
+  const app = dom.window.document.getElementById('app')!;
+  const settle = () => {
+    for (let i = 0; i < 4; i++) {
+      const opt = app.querySelector('#modal.show [data-opt]:not([disabled])') as HTMLElement | null;
+      if (opt) {
+        opt.click();
+        (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+        continue;
+      }
+      (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+      break;
+    }
+  };
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  // возраст 1: только детские занятия
+  const cling = app.querySelector('[data-act="cling"]') as HTMLElement | null;
+  ok(!!cling, 'в 1 год есть «Обнимать родителей»');
+  ok(!app.querySelector('[data-act="train"]'), 'взрослых активностей в 1 год нет');
+  if (cling) {
+    cling.click();
+    ok(!!dom.window.document.querySelector('.toast'), 'детское действие подтверждено тостом');
+  }
+  // дорасти до 6 лет
+  for (let i = 0; i < 5; i++) {
+    (app.querySelector('#g-year') as HTMLElement).click();
+    settle();
+  }
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  const train = app.querySelector('[data-act="train"]') as HTMLElement | null;
+  ok(!!train, `активность Тренировка на месте (возраст 6)`);
+  for (const act of ['trade', 'duel', 'hunt', 'volunteer', 'nightlife', 'steal']) {
+    ok(!!app.querySelector(`[data-act="${act}"]`), `активность ${act} в списке`);
+  }
+  train?.click();
+  const toast = dom.window.document.querySelector('.toast');
+  ok(!!toast, 'появилось подтверждение действия');
+}
+
+console.log('UI: банк — кнопки настоящие');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
+  const dep = app.querySelector('[data-act="deposit"]') as HTMLElement | null;
+  const wd = app.querySelector('[data-act="withdraw"]') as HTMLElement | null;
+  ok(!!dep && !!wd, 'кнопки банка на месте');
+  dep?.click();
+  const modal = dom.window.document.querySelector('.modalcard');
+  ok(!!modal && modal.innerHTML.includes('Ставка'), 'модалка банка открылась со ставкой');
+  const depBtns = dom.window.document.querySelectorAll('[data-dep]').length;
+  const wdBtns = dom.window.document.querySelectorAll('[data-wd]').length;
+  ok(depBtns === 3 && wdBtns === 2, `кнопки операций: ${depBtns}+/−${wdBtns}`);
+  (dom.window.document.querySelector('[data-close]') as HTMLElement | null)?.click();
+}
+
+console.log('UI: профиль отношений — все 8 метрик');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="relations"]') as HTMLElement).click();
+  const person = app.querySelector('[data-person]') as HTMLElement | null;
+  if (person) {
+    person.click();
+    const modal = dom.window.document.querySelector('.modalcard');
+    const html = modal?.innerHTML ?? '';
+    for (const m of ['Доверие', 'Симпатия', 'Уважение', 'Влечение', 'Ревность', 'Обида', 'Страх', 'Преданность']) {
+      ok(html.includes(m), `метрика «${m}» в профиле`);
+    }
+    (dom.window.document.querySelector('[data-close]') as HTMLElement | null)?.click();
+  } else {
+    ok(false, 'есть знакомый для профиля');
+  }
+}
+
+console.log('UI: знакомства — эпоха, ориентация, способы');
+{
+  const app = dom.window.document.getElementById('app')!;
+  const settle = () => {
+    for (let i = 0; i < 4; i++) {
+      const opt = app.querySelector('#modal.show [data-opt]:not([disabled])') as HTMLElement | null;
+      if (opt) {
+        opt.click();
+        (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+        continue;
+      }
+      (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+      break;
+    }
+  };
+  (app.querySelector('[data-tab="relations"]') as HTMLElement).click();
+  let html = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(html.includes('Начать отношения'), 'секция знакомств на месте');
+  ok(html.includes('Средневековье'), 'эпоха отображается');
+  ok(html.includes('Отношения начинаются с 16 лет'), 'до 16 лет способы скрыты');
+  // до 16 лет попытка отклоняется
+  const acts = (app.querySelector('[data-act="date_song"]') as HTMLElement | null);
+  ok(!acts, 'строки способов до 16 лет нет');
+
+  // дорастить до 16
+  for (let i = 0; i < 10; i++) {
+    (app.querySelector('#g-year') as HTMLElement).click();
+    settle();
+  }
+  (app.querySelector('[data-tab="relations"]') as HTMLElement).click();
+  html = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(html.includes('data-act="date_song"'), 'в 16 лет «Песнь под окном» доступна');
+  ok(html.includes('data-act="date_match"'), 'сватовство в средневековье доступно');
+  ok(!html.includes('data-act="date_app"'), 'сеть в средневековье недоступна');
+  ok(html.includes('бесплатно'), 'есть бесплатный способ');
+
+  // ориентация переключается
+  (app.querySelector('[data-act="orient"]') as HTMLElement).click();
+  html = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(html.includes('Би'), `ориентация сменилась: ${html.includes('Би')}`);
+
+  // бесплатная попытка: деньги не меняются, кулдаун работает
+  const moneyBefore = (app.querySelector('.money-val') as HTMLElement)?.textContent;
+  const lastToast = () => {
+    const all = dom.window.document.querySelectorAll('.toast');
+    return all[all.length - 1]?.textContent ?? '';
+  };
+  (app.querySelector('[data-act="date_song"]') as HTMLElement).click();
+  const toast1 = lastToast();
+  ok(/познакомился|не сложилось|16 лет/.test(toast1), `исход попытки: ${toast1.slice(0, 60)}`);
+  const moneyAfter = (app.querySelector('.money-val') as HTMLElement)?.textContent;
+  ok(moneyBefore === moneyAfter, 'бесплатный способ не тратит деньги');
+  (app.querySelector('[data-tab="relations"]') as HTMLElement).click();
+  (app.querySelector('[data-act="date_song"]') as HTMLElement).click();
+  const toast2 = lastToast();
+  ok(toast2.includes('Уже пробовали') || toast2.includes('познакомился') || toast2.includes('не сложилось'), `кулдаун: ${toast2.slice(0, 50)}`);
+
+  // призвание: выбрать и работать (кулдаун — раз в год)
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  let actHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(actHtml.includes('Призвание'), 'секция «Призвание» в 16 лет');
+  ok(actHtml.includes('data-act="call_science"'), 'варианты призвания показаны');
+  (app.querySelector('[data-act="call_science"]') as HTMLElement).click();
+  actHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(actHtml.includes('Год работы: Учёный'), 'после выбора появляется строка работы');
+  (app.querySelector('[data-act="call_work"]') as HTMLElement).click();
+  const vocToast = lastToast();
+  ok(vocToast.includes('прогресс'), `работа года: ${vocToast.slice(0, 60)}`);
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  (app.querySelector('[data-act="call_work"]') as HTMLElement).click();
+  const vocToast2 = lastToast();
+  ok(vocToast2.includes('Уже заняты'), `кулдаун призвания: ${vocToast2.slice(0, 50)}`);
+
+  // магазин в средневековье: скакун есть, мотоцикла нет
+  (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
+  let assetsHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(assetsHtml.includes('Скакун'), 'в 1200 есть скакун');
+  ok(!assetsHtml.includes('Мотоцикл'), 'в 1200 нет мотоцикла');
+  ok(!assetsHtml.includes('Смартфон'), 'в 1200 нет смартфона');
+  ok(assetsHtml.includes('Клинок предков'), 'в 1200 есть средневековые реликвии');
+
+  // прогулка по городу (с 16)
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  const walk = app.querySelector('[data-act="walk"]') as HTMLElement | null;
+  ok(!!walk, 'прогулка в занятиях после 16');
+  walk?.click();
+  const toast3 = lastToast();
+  ok(/прогулк|встретил|Поднял|карманник|воздух/i.test(toast3), `исход прогулки: ${toast3.slice(0, 60)}`);
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  (app.querySelector('[data-act="walk"]') as HTMLElement).click();
+  const toast4 = lastToast();
+  ok(toast4.includes('Уже') || /прогулк|встретил|Поднял|карманник/i.test(toast4), `кулдаун прогулки: ${toast4.slice(0, 50)}`);
+}
+
+console.log('UI: секретные достижения скрыты до открытия');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="summary"]') as HTMLElement).click();
+  const html = app.innerHTML;
+  ok(html.includes('???') || html.includes('скрытое достижение'), 'секретные достижения скрыты');
+  ok(!!app.querySelector('#sum-download'), 'кнопка «Скачать файл» на месте');
+  ok(html.includes('Оценка жизни') || app.innerHTML.includes('Оценка жизни'), 'оценка жизни в сводке');
+  ok(app.innerHTML.includes('Знаменитости мира'), 'рейтинг знаменитостей');
+}
+
+console.log('UI: позиция скролла сохраняется при нажатиях');
+{
+  // jsdom без layout — эмулируем scrollTop
+  let stored = 0;
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'scrollTop', {
+    configurable: true,
+    get() { return stored; },
+    set(v: number) { stored = v; },
+  });
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="life"]') as HTMLElement).click();
+  const content = app.querySelector('#g-content') as HTMLElement;
+  content.scrollTop = 150;
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  // смена вкладки — к началу
+  ok((app.querySelector('#g-content') as HTMLElement).scrollTop === 0, 'смена вкладки скроллит к началу');
+  const c2 = app.querySelector('#g-content') as HTMLElement;
+  c2.scrollTop = 220;
+  const train = app.querySelector('[data-act="train"]') as HTMLElement | null;
+  train?.click();
+  ok((app.querySelector('#g-content') as HTMLElement).scrollTop === 220, `после действия скролл на месте: ${(app.querySelector('#g-content') as HTMLElement).scrollTop}`);
+  (app.querySelector('[data-tab="life"]') as HTMLElement).click();
+}
+
+console.log('UI: адаптация — все обязательные вкладки из спека присутствуют');
+{
+  const app = dom.window.document.getElementById('app')!;
+  const labels = Array.from(app.querySelectorAll('.navbtn') as Element[]).map((b) => b.textContent ?? '');
+  const need = ['Жизнь', 'Семья', 'Работа', 'Активности', 'Связи', 'Имущество', 'Мир', 'Сводка'];
+  for (const n of need) ok(labels.some((l) => l.includes(n)), `вкладка «${n}»`);
+}
+
+if (failed) {
+  console.error(`UI FAILED: ${failed}`);
+  process.exit(1);
 }
 console.log('UI ALL OK');

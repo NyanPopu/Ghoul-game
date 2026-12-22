@@ -2,9 +2,14 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: './',
-  server: { host: '0.0.0.0', port: 5173, strictPort: false, allowedHosts: true, open: '/dev.html' },
+  allowedHosts: true,
+  server: { allowedHosts: true },
+  preview: { allowedHosts: true },
   build: {
-    target: 'es2020',
-    rollupOptions: { input: 'dev.html' },
+    outDir: 'dist',
+    emptyOutDir: true,
+    rollupOptions: {
+      input: 'dev.html',
+    },
   },
 });

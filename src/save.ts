@@ -1,101 +1,342 @@
-// ─── Сохранения: несколько независимых миров ───────────────────────────────
-import { Rng, mulberry32 } from './core';
-import type { World } from './types';
-import { pruneWorld } from './sim';
+// ─── Сохранения: слоты, экспорт/импорт, миграции ────────────────────────────
+import { emptyStats, WORLD_VERSION, type World } from './model';
+import type { Person, World as W } from './types';
 
-const PREFIX = 'bitghoul_world_';
+const SLOT_KEY = 'otherlife_slots_v1';
+const MAX_SLOTS = 8;
 
 interface WorldDTO {
-  id: string; name: string; seed: number; year: number; tech: number; eraIndex: number;
-  people: any[]; families: any[]; orgs: any[]; settlements: any[]; artifacts: any[];
-  wars: any[]; cases: any[]; history: any[]; legends: any[]; playerId: number | null; nextId: number;
-  log: string[]; flags: Record<string, boolean>; wills: Record<string, number>; colony: number; playerDead: boolean;
-  ending: string | null; lastHeir: number | null; stats: any; savedAt: number;
+  version: number;
+  year: number;
+  people: Person[];
+  playerId: number | null;
+  playerDead: boolean;
+  factions: W['factions'] extends Map<number, infer F> ? F[] : never;
+  artifacts: W['artifacts'] extends Map<number, infer A> ? A[] : never;
+  regions: W['regions'];
+  history: W['history'];
+  log: string[];
+  flags: W['flags'];
+  achievements: W['achievements'];
+  nextId: number;
+  seed: number;
+  wills: Record<string, number>;
+  marriages: number;
+  playerChronicle: string[];
+  raceMatrix: Record<string, number>;
+  dynasties: W['dynasties'];
+  legends: W['legends'];
 }
 
-export function serialize(w: World): string {
+/** Мёртвые: только ID, родство, имя и эпилог биографии. */
+function compactDead(p: Person): Person {
+  const minimal = {
+    ...p,
+    stats: undefined,
+    gauges: {},
+    needs: { hunger: 0, energy: 0, mood: 0 },
+    traits: [],
+    abilities: [],
+    bio: p.bio.slice(-1),
+    memories: [],
+    goals: [],
+    secrets: [],
+    rels: [],
+    artifacts: [],
+    properties: [],
+    pets: [],
+    money: 0,
+    bank: 0,
+    job: null,
+    rep: { people: 20, creatures: 15, politics: 10, family: 25, criminal: 5, academic: 15 },
+    fears: [],
+    desires: [],
+    school: null,
+    careerLevel: 0,
+  };
+  return minimal as unknown as Person;
+}
+
+function trimRels(p: Person, limit: number, keepFamOnly: boolean): Person['rels'] {
+  const keepFam = new Set<number>([...p.parents, ...p.children, ...p.spouseIds, ...p.exIds]);
+  return [...p.rels]
+    .filter((r) => !keepFamOnly || keepFam.has(r.with))
+    .sort((a, b) => ((keepFam.has(b.with) ? 1000 : 0) + (b.met ? 400 : 0) + b.affection) - ((keepFam.has(a.with) ? 1000 : 0) + (a.met ? 400 : 0) + a.affection))
+    .slice(0, limit)
+    .map((r) => ({
+      ...r,
+      respect: r.respect || undefined,
+      jealousy: r.jealousy || undefined,
+      grudge: r.grudge || undefined,
+      fear: r.fear || undefined,
+      loyalty: r.loyalty || undefined,
+      since: r.since || undefined,
+    })) as Person['rels'];
+}
+
+/** Близкое окружение игрока (2 поколения родни) — полная детализация. */
+function closeSetOf(w: W, people: Person[]): Set<number> {
+  const player = w.playerId != null ? w.people.get(w.playerId) : null;
+  const keep = new Set<number>();
+  if (!player) return keep;
+  keep.add(player.id);
+  let frontier = [player.id];
+  for (let hop = 0; hop < 2; hop++) {
+    const next: number[] = [];
+    for (const id of frontier) {
+      const per = people.find((x) => x.id === id);
+      if (!per) continue;
+      for (const rid of [...per.parents, ...per.children, ...per.spouseIds]) {
+        if (!keep.has(rid)) { keep.add(rid); next.push(rid); }
+      }
+    }
+    frontier = next;
+  }
+  return keep;
+}
+
+function compactAlive(p: Person, full: boolean): Person {
+  const rels = trimRels(p, full ? 30 : 12, !full);
+  return {
+    ...p,
+    bio: p.bio.slice(full ? 20 : 6),
+    memories: p.memories.slice(full ? 8 : 3),
+    rels,
+  };
+}
+
+/** Живут все, кто связан с живыми родственными ветвями; отсечённые ветви целиком мертвы. */
+function connectedToLiving(people: Person[]): Set<number> {
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const keep = new Set<number>();
+  const queue: number[] = [];
+  for (const p of people) {
+    if (p.died == null) { keep.add(p.id); queue.push(p.id); }
+  }
+  while (queue.length) {
+    const id = queue.pop()!;
+    const per = byId.get(id);
+    if (!per) continue;
+    for (const rid of [...per.parents, ...per.children, ...per.spouseIds]) {
+      if (!keep.has(rid) && byId.has(rid)) {
+        keep.add(rid);
+        queue.push(rid);
+      }
+    }
+  }
+  return keep;
+}
+
+export function serializeWorld(w: W): string {
   const dto: WorldDTO = {
-    id: w.id, name: w.name, seed: w.seed, year: w.year, tech: w.tech, eraIndex: w.eraIndex,
-    people: [...w.people.values()].map(compactPerson), families: [...w.families.values()], orgs: [...w.orgs.values()],
-    settlements: [...w.settlements.values()], artifacts: [...w.artifacts.values()],
-    wars: w.wars, cases: w.cases, history: w.history, legends: w.legends, playerId: w.playerId, nextId: w.nextId,
-    log: w.log.slice(-600), flags: w.flags, wills: w.wills, colony: w.colony, playerDead: w.playerDead,
-    ending: w.ending, lastHeir: w.lastHeir, stats: w.stats, savedAt: Date.now(),
+    version: WORLD_VERSION,
+    year: w.year,
+    people: (() => {
+      const all = [...w.people.values()];
+      const aliveIds = new Set(all.filter((p) => p.died == null).map((p) => p.id));
+      const keep = connectedToLiving(all);
+      const close = closeSetOf(w, all);
+      return all
+        .filter((p) => aliveIds.has(p.id) || keep.has(p.id))
+        .map((p) => (p.died != null ? compactDead(p) : compactAlive(p, close.has(p.id))));
+    })(),
+    playerId: w.playerId,
+    playerDead: w.playerDead,
+    factions: [...w.factions.values()],
+    artifacts: [...w.artifacts.values()],
+    regions: w.regions,
+    history: w.history.slice(-1200),
+    log: w.log.slice(-800),
+    flags: w.flags,
+    achievements: w.achievements,
+    nextId: w.nextId,
+    seed: w.seed,
+    wills: w.wills,
+    marriages: w.marriages,
+    playerChronicle: w.playerChronicle.slice(-400),
+    raceMatrix: w.raceMatrix ?? {},
+    dynasties: w.dynasties ?? {},
+    legends: (w.legends ?? []).slice(-60),
   };
   return JSON.stringify(dto);
 }
 
-/** Живые — целиком, мёртвые — только то, что нужно для древа и наследства. */
-function compactPerson(p: any) {
-  if (p.alive) return { ...p, memories: (p.memories || []).slice(-5), rels: p.rels || [] };
-  return {
-    id: p.id, name: p.name, surname: p.surname, gender: p.gender, born: p.born, died: p.died,
-    causeOfDeath: p.causeOfDeath, species: p.species, hybridOf: p.hybridOf, mother: p.mother,
-    father: p.father, children: p.children || [], familyId: p.familyId, alive: false,
-    isPlayer: !!p.isPlayer, adopted: !!p.adopted, titles: p.titles || [], artifacts: p.artifacts || [],
-  };
-}
-
-const PERSON_DEFAULTS = {
-  stats: { health: 50, happiness: 50, intelligence: 50, charisma: 50, looks: 50, magic: 10, sanity: 70 },
-  rep: { public: 0, human: 30, supernatural: 30, political: 0, family: 0, criminal: 0, academic: 0 },
-  traits: [], gifts: [], fears: [], desires: [], values: [], temperament: 'Флегматик', ambition: 'жить',
-  orientation: 'hetero', money: 0, orgs: [], ventures: [], education: null, job: null, careerLevel: 0, bank: 0, employer: null,
-  location: 'karasu', memories: [], rels: [], titles: [], artifacts: [], children: [],
-};
-
-export function deserialize(json: string): World {
+export function deserializeWorld(json: string): W {
   const d = JSON.parse(json) as WorldDTO;
-  const w: World = {
-    id: d.id, name: d.name, seed: d.seed, year: d.year, tech: d.tech, eraIndex: d.eraIndex,
-    people: new Map(d.people.map((p: any) => [p.id, { ...PERSON_DEFAULTS, ...p }])),
-    families: new Map(d.families.map((f: any) => [f.id, f])),
-    orgs: new Map(d.orgs.map((o: any) => [o.id, o])),
-    settlements: new Map(d.settlements.map((s: any) => [s.id, s])),
-    artifacts: new Map(d.artifacts.map((a: any) => [a.id, a])),
-    wars: d.wars, cases: d.cases || [], history: d.history, legends: d.legends, playerId: d.playerId, nextId: d.nextId,
-    log: d.log, flags: d.flags, wills: d.wills || {}, colony: d.colony, playerDead: d.playerDead, ending: d.ending,
-    lastHeir: d.lastHeir, stats: d.stats,
+  if (!d || typeof d.year !== 'number' || !Array.isArray(d.people)) throw new Error('Неверный формат сохранения');
+  const w: W = {
+    version: d.version ?? 1,
+    year: d.year,
+    people: new Map(d.people.map((p) => [p.id, normalizePerson(p)])),
+    playerId: d.playerId,
+    playerDead: !!d.playerDead,
+    pending: null,
+    factions: new Map((d.factions ?? []).map((f) => [f.id, { ...f, atWarWith: f.atWarWith ?? [] }])),
+    artifacts: new Map((d.artifacts ?? []).map((a) => [a.id, a])),
+    regions: (d.regions ?? []).map((r) => ({ ...r, knownSecrets: r.knownSecrets ?? [] })),
+    history: d.history ?? [],
+    log: d.log ?? [],
+    flags: d.flags ?? {},
+    achievements: d.achievements ?? {},
+    nextId: d.nextId ?? 1,
+    seed: d.seed ?? 1,
+    wills: d.wills ?? {},
+    marriages: d.marriages ?? 0,
+    playerChronicle: d.playerChronicle ?? [],
+    raceMatrix: d.raceMatrix ?? {},
+    dynasties: d.dynasties ?? {},
+    legends: d.legends ?? [],
   };
+  // проверка целостности ссылок
+  for (const p of w.people.values()) {
+    p.rels = p.rels.filter((r) => w.people.has(r.with));
+    for (const r of p.rels) if (r.attraction == null) r.attraction = 0;
+    p.parents = p.parents.filter((id) => w.people.has(id));
+    p.children = p.children.filter((id) => w.people.has(id));
+    p.spouseIds = p.spouseIds.filter((id) => w.people.has(id));
+    p.artifacts = p.artifacts.filter((id) => w.artifacts.has(id));
+  }
+  if (w.playerId != null && !w.people.has(w.playerId)) w.playerId = null;
   return w;
 }
 
-export function saveWorld(w: World): void {
+function normalizePerson(p: Person): Person {
+  const base = emptyStats();
+  return {
+    ...p,
+    stats: { ...base, ...(p.stats ?? {}) },
+    gauges: { ...(p.gauges ?? {}) },
+    needs: p.needs ?? { hunger: 25, energy: 80, mood: 70 },
+    traits: p.traits ?? [],
+    abilities: p.abilities ?? [],
+    parents: p.parents ?? [],
+    children: p.children ?? [],
+    spouseIds: p.spouseIds ?? [],
+    exIds: p.exIds ?? [],
+    artifacts: p.artifacts ?? [],
+    properties: p.properties ?? [],
+    pets: p.pets ?? [],
+    illnesses: p.illnesses ?? [],
+    visited: p.visited ?? [],
+    jailedUntil: p.jailedUntil ?? null,
+    bio: p.bio ?? [],
+    memories: p.memories ?? [],
+    goals: p.goals ?? [],
+    secrets: p.secrets ?? [],
+    rels: p.rels ?? [],
+    careerLevel: p.careerLevel ?? 0,
+    bank: p.bank ?? 0,
+    factionRank: p.factionRank ?? 0,
+    school: p.school ?? null,
+    education: p.education ?? null,
+    pregnantBy: p.pregnantBy ?? null,
+    rep: p.rep ?? { people: 25, creatures: 20, politics: 15, family: 30, criminal: 10, academic: 20 },
+    fears: p.fears ?? [],
+    desires: p.desires ?? [],
+    ghostOf: p.ghostOf ?? null,
+    creator: p.creator ?? null,
+    packId: p.packId ?? null,
+    covenant: p.covenant ?? null,
+    lastActiveYear: p.lastActiveYear ?? 0,
+    orientation: p.orientation ?? 'hetero',
+    isPlayer: !!p.isPlayer,
+    deathCause: p.deathCause ?? null,
+    secondRace: p.secondRace ?? null,
+    origin: p.origin ?? 'неизвестно',
+  };
+}
+
+interface SlotMeta {
+  key: string;
+  name: string;
+  year: number;
+  savedAt: number;
+  playerName: string;
+  size: number;
+}
+
+function readSlots(): Record<string, SlotMeta & { data: string }> {
   try {
-    pruneWorld(w);
-    localStorage.setItem(PREFIX + w.id, serialize(w));
-  } catch (e) {
-    console.warn('save failed', e);
+    return JSON.parse(localStorage.getItem(SLOT_KEY) ?? '{}');
+  } catch {
+    return {};
   }
 }
 
-export function loadWorld(id: string): World | null {
+function writeSlots(slots: Record<string, SlotMeta & { data: string }>): boolean {
+  const trimmed: typeof slots = {};
+  const keys = Object.keys(slots).slice(-MAX_SLOTS);
+  for (const k of keys) trimmed[k] = slots[k];
   try {
-    const raw = localStorage.getItem(PREFIX + id);
-    return raw ? deserialize(raw) : null;
+    localStorage.setItem(SLOT_KEY, JSON.stringify(trimmed));
+    return true;
+  } catch {
+    // хранилище переполнено — удаляем самый старый слот и пробуем снова
+    const oldest = keys[0];
+    if (oldest && keys.length > 1) {
+      delete slots[oldest];
+      return writeSlots(slots);
+    }
+    return false;
+  }
+}
+
+export function listSlots(): (SlotMeta & { count: number })[] {
+  const slots = readSlots();
+  return Object.values(slots).map((s) => ({ key: s.key, name: s.name, year: s.year, savedAt: s.savedAt, playerName: s.playerName, size: s.data.length, count: Object.keys(slots).length }));
+}
+
+export function saveSlot(key: string, w: W): boolean {
+  const slots = readSlots();
+  const p = w.playerId != null ? w.people.get(w.playerId) : null;
+  slots[key] = {
+    key,
+    name: p ? `${p.name} ${p.surname}` : 'Мир',
+    year: w.year,
+    savedAt: Date.now(),
+    playerName: p ? `${p.name} ${p.surname}` : '—',
+    data: serializeWorld(w),
+    size: 0,
+  };
+  return writeSlots(slots);
+}
+
+export function loadSlot(key: string): W | null {
+  const slots = readSlots();
+  const s = slots[key];
+  if (!s) return null;
+  return deserializeWorld(s.data);
+}
+
+export function deleteSlot(key: string): void {
+  const slots = readSlots();
+  delete slots[key];
+  writeSlots(slots);
+}
+
+const AUTOSAVE_KEY = 'otherlife_autosave_v1';
+
+export function autosave(w: W): void {
+  try {
+    localStorage.setItem(AUTOSAVE_KEY, serializeWorld(w));
+  } catch {
+    /* переполнение — не критично */
+  }
+}
+
+export function loadAutosave(): W | null {
+  try {
+    const data = localStorage.getItem(AUTOSAVE_KEY);
+    return data ? deserializeWorld(data) : null;
   } catch {
     return null;
   }
 }
 
-export function listWorlds(): { id: string; name: string; year: number; savedAt: number; player: string }[] {
-  const out: { id: string; name: string; year: number; savedAt: number; player: string }[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (!k || !k.startsWith(PREFIX)) continue;
-    try {
-      const d = JSON.parse(localStorage.getItem(k) || '{}') as WorldDTO;
-      const pl = d.people.find((p: any) => p.id === d.playerId);
-      out.push({ id: d.id, name: d.name, year: d.year, savedAt: d.savedAt || 0, player: pl ? `${pl.name} ${pl.surname}` : '—' });
-    } catch { /* skip */ }
-  }
-  return out.sort((a, b) => b.savedAt - a.savedAt);
+export function exportJson(w: W): string {
+  return serializeWorld(w);
 }
 
-export function deleteWorld(id: string): void {
-  localStorage.removeItem(PREFIX + id);
-}
-
-export function worldRng(w: World): Rng {
-  return mulberry32((w.seed ^ (w.year * 2654435761)) >>> 0);
+export function importJson(json: string): W {
+  return deserializeWorld(json);
 }

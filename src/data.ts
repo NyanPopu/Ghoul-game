@@ -1,209 +1,370 @@
-// ─── Статические данные мира ──────────────────────────────────────────────
-import type { ArtifactKind, Era, Rarity, Species } from './types';
+// ─── Мир: регионы, фракции, черты, профессии, недвижимость ──────────────────
+import type { Property, RaceId } from './types';
 
-export const SPECIES: Species[] = [
-  { id: 'human', name: 'Человек', plural: 'люди', lifespan: [72, 96], magic: 0.1, strength: 0.5, aggression: 0.3, rarity: 0.52, desc: 'Короткая жизнь, но упорство и амбиции компенсируют многое.', weakness: 'Уязвим к магии и болезням.' },
-  { id: 'vampire', name: 'Вампир', plural: 'вампиры', lifespan: [380, 900], magic: 0.75, strength: 0.95, aggression: 0.6, rarity: 0.09, desc: 'Вечная жизнь, скорость и обаяние. Платит за это жаждой и солнцем.', weakness: 'Солнечный свет, серебро, жажда крови.' },
-  { id: 'werewolf', name: 'Оборотень', plural: 'оборотни', lifespan: [95, 165], magic: 0.3, strength: 1.0, aggression: 0.85, rarity: 0.09, desc: 'Сила зверя и верность стае. Гнев — опасный союзник.', weakness: 'Серебро, полнолуние, ярость.' },
-  { id: 'witch', name: 'Ведьма', plural: 'ведьмы', lifespan: [120, 210], magic: 1.0, strength: 0.4, aggression: 0.4, rarity: 0.09, desc: 'Магия — наследство и проклятие. Знание важнее силы.', weakness: 'Железо, усталость от заклинаний, долги перед источниками.' },
-  { id: 'banshee', name: 'Банши', plural: 'банши', lifespan: [150, 320], magic: 0.9, strength: 0.3, aggression: 0.2, rarity: 0.05, desc: 'Слышит смерть раньше, чем она приходит. Печаль — её спутница.', weakness: 'Шум, толпа, собственные видения.' },
-  { id: 'fae', name: 'Фея', plural: 'фей', lifespan: [600, 1400], magic: 1.0, strength: 0.3, aggression: 0.35, rarity: 0.05, desc: 'Древняя кровь, чуждые мораль и долг памяти.', weakness: 'Железо, ложь, обещания.' },
-  { id: 'demon', name: 'Демон', plural: 'демоны', lifespan: [800, 2200], magic: 1.0, strength: 0.9, aggression: 0.9, rarity: 0.03, desc: 'Сила, рождённая в огне. Контракты и цена — его стихия.', weakness: 'Свет, святые имена, слово, данное однажды.' },
-  { id: 'hybrid', name: 'Гибрид', plural: 'гибриды', lifespan: [180, 520], magic: 0.85, strength: 0.8, aggression: 0.6, rarity: 0, desc: 'Две крови в одном теле. Ни одно общество не принимает его полностью.', weakness: 'Внутренний конфликт, стереотипы обоих миров.' },
-  { id: 'synth', name: 'Синт', plural: 'синты', lifespan: [90, 180], magic: 0.5, strength: 0.7, aggression: 0.2, rarity: 0, desc: 'Искусственная форма жизни, рождённая в космическую эпоху. Магия и машина в одном теле.', weakness: 'Зависимость от источников энергии, недоверие людей.' },
+export const REGIONS: { id: string; name: string; desc: string; danger: number; wealth: number; factionKey: string | null; secrets: string[] }[] = [
+  { id: 'northwood', name: 'Нортвуд', desc: 'Тихий город у края древнего леса. Люди не подозревают, что лес смотрит в ответ.', danger: 25, wealth: 50, factionKey: 'hunters', secrets: ['Под ратушей — вход в катакомбы.', 'Лесничий знает больше, чем говорит.'] },
+  { id: 'blackforest', name: 'Чёрный лес', desc: 'Территория древних существ. Свет сюда не добирается.', danger: 70, wealth: 40, factionKey: 'ancients', secrets: ['В центре леса стоит древний алтарь.', 'Здесь помнят каждое имя.'] },
+  { id: 'bloodquarter', name: 'Кровавый квартал', desc: 'Район вампиров: дворцы, вечные тусовки и Совет древних.', danger: 55, wealth: 85, factionKey: 'council', secrets: ['Совет древних заседает под часами.', 'Кланы не забывают долгов.'] },
+  { id: 'evermore', name: 'Академия Эвермор', desc: 'Школа магии: башни, библиотеки и строгие экзамены.', danger: 35, wealth: 70, factionKey: 'academy', secrets: ['Запретная секция закрыта на века.', 'Один из преподавателей не живой.'] },
+  { id: 'forgotten', name: 'Забытый мир', desc: 'Измерение древних существ. Время течёт иначе.', danger: 85, wealth: 60, factionKey: 'ancients', secrets: ['Здесь растут деревья из воспоминаний.', 'Граница мира — стена из тумана.'] },
+  { id: 'underground', name: 'Подземное королевство', desc: 'Владения демонов: троны, договоры и политика Бездны.', danger: 75, wealth: 90, factionKey: 'infernal', secrets: ['Престол стоит на заключённом договоре.', 'Имена правителей меняются каждую эпоху.'] },
+  { id: 'silvercoast', name: 'Серебряное побережье', desc: 'Берег, где по ночам поют сирены. Днём — пристань и рынок.', danger: 45, wealth: 65, factionKey: 'tide', secrets: ['Под пристанью — вход в подводный город.', 'Штормы здесь предупреждают о войнах.'] },
+  { id: 'oldtown', name: 'Старый город', desc: 'Территория людей: гильдии, охотники, тайные общества и рынки.', danger: 30, wealth: 75, factionKey: 'hunters', secrets: ['Гильдия охотников хранит список всех известных существ.', 'На старом рынке продают артефакты без вопросов.'] },
 ];
 
-export const SPECIES_MAP: Record<string, Species> = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
+export const REGION_IDS = REGIONS.map((r) => r.id);
 
-export const NAMES: Record<string, { first: Record<string, string[]>; last: string[] }> = {
-  russian: {
-    first: {
-      m: ['Алексей', 'Дмитрий', 'Игорь', 'Максим', 'Артём', 'Никита', 'Роман', 'Кирилл', 'Владимир', 'Сергей'],
-      f: ['Анна', 'Мария', 'Елена', 'Ольга', 'Наталья', 'Ирина', 'Светлана', 'Татьяна', 'Вера', 'Дарья'],
-    },
-    last: ['Волков', 'Морозов', 'Соколов', 'Кузнецов', 'Лебедев', 'Козлов', 'Орлов', 'Зимин', 'Громов', 'Тёмный'],
-  },
-  japanese: {
-    first: {
-      m: ['Кайто', 'Рэн', 'Хару', 'Сора', 'Такэси', 'Юки', 'Аои', 'Рэй', 'Минато', 'Дзин'],
-      f: ['Юи', 'Хана', 'Сакура', 'Аяка', 'Мия', 'Рин', 'Каори', 'Нами', 'Цукико', 'Эми'],
-    },
-    last: ['Мори', 'Амамия', 'Кагами', 'Фудзивара', 'Оку', 'Татибана', 'Куро', 'Хосино', 'Синдзю', 'Ямато'],
-  },
-  european: {
-    first: {
-      m: ['Люк', 'Анри', 'Маркус', 'Эдвард', 'Виктор', 'Адриан', 'Теодор', 'Дамиан', 'Феликс', 'Оскар'],
-      f: ['Элен', 'Изабель', 'Шарлотта', 'Аделаида', 'Вивьен', 'Корнелия', 'Селена', 'Марго', 'Одетта', 'Летисия'],
-    },
-    last: ['Блэквуд', 'Равенкрофт', 'Монтгомери', 'Ашер', 'Валлор', 'Кров', 'Сен-Клер', 'Дюваль', 'Гримм', 'Хейл'],
-  },
-  arabic: {
-    first: {
-      m: ['Омар', 'Халид', 'Тарик', 'Зайд', 'Амир', 'Самир', 'Джамиль', 'Фарид'],
-      f: ['Лейла', 'Амира', 'Нура', 'Самира', 'Далия', 'Захра', 'Мариам', 'Сафия'],
-    },
-    last: ['Аль-Рашид', 'Ибн-Халдун', 'Аль-Фарид', 'Аш-Шамс', 'Аль-Масри', 'Ибн-Сина'],
-  },
+/** Исторические эпохи: технологии, отношение к сверхъестественному, экономика. */
+export interface EraDef {
+  id: string;
+  name: string;
+  start: number;
+  desc: string;
+  tech: number;          // множитель оплаты труда
+  suspicionBase: number; // базовое подозрение к нечеловекам
+  bankRate: number;      // годовая ставка по вкладу
+  flavor: string;
+}
+
+export const ERAS: EraDef[] = [
+  { id: 'medieval', name: 'Средневековье', start: 1200, desc: 'Крепости, костры и вера в чудеса. Нечеловеков боятся и ловят.', tech: 1, suspicionBase: 45, bankRate: 0.02, flavor: 'Факелы, ярмарки и тайные обряды в лесах.' },
+  { id: 'xviii', name: 'XVIII век', start: 1700, desc: 'Просвещение и салоны: магия уходит в кабинеты учёных.', tech: 1.3, suspicionBase: 35, bankRate: 0.03, flavor: 'Перья, парики и первые научные трактаты о нечеловеках.' },
+  { id: 'xix', name: 'XIX век', start: 1800, desc: 'Пар и железо. Охотники вооружены как никогда.', tech: 1.7, suspicionBase: 40, bankRate: 0.035, flavor: 'Паровозы, газовые фонари и бульварные газеты.' },
+  { id: 'xx', name: 'XX век', start: 1900, desc: 'Век войны и тайных служб: Завеса создана.', tech: 2.4, suspicionBase: 30, bankRate: 0.04, flavor: 'Радио, кинематограф и всемирные заговоры.' },
+  { id: 'modern', name: 'Современность', start: 2000, desc: 'Смартфоны и камеры. Скрываться сложнее, но знания доступны.', tech: 3.2, suspicionBase: 25, bankRate: 0.045, flavor: 'Сети, блоги и подпольные форумы ордена.' },
+  { id: 'future', name: 'Будущее', start: 2100, desc: 'Колонии, ИИ и магические технологии. Сверхъестественное стало наукой.', tech: 4.5, suspicionBase: 15, bankRate: 0.05, flavor: 'Орбитальные станции и лаборатории, где магию измеряют приборами.' },
+];
+
+export function eraOfYear(year: number): EraDef {
+  let cur = ERAS[0];
+  for (const e of ERAS) if (year >= e.start) cur = e;
+  return cur;
+}
+
+export function regionName(id: string): string {
+  return REGIONS.find((r) => r.id === id)?.name ?? id;
+}
+
+export const FACTION_DEFS: { key: string; name: string; type: string; ideology: string; region: string; ranks: string[] }[] = [
+  { key: 'hunters', name: 'Орден охотников', type: 'орден', ideology: 'Защита людей от ночных созданий.', region: 'oldtown', ranks: ['Новобранец', 'Охотник', 'Ветеран', 'Мастер', 'Владыка охоты'] },
+  { key: 'council', name: 'Совет древних вампиров', type: 'совет', ideology: 'Власть древней крови и тайна клана.', region: 'bloodquarter', ranks: ['Новорождённый', 'Слуга клана', 'Советник', 'Древний', 'Первый среди равных'] },
+  { key: 'pack', name: 'Великая стая', type: 'стая', ideology: 'Сила, верность и воля к стае.', region: 'blackforest', ranks: ['Щенок', 'Волк', 'Бета', 'Альфа', 'Старейшина'] },
+  { key: 'coven', name: 'Ковен Эвермор', type: 'ковен', ideology: 'Знание и власть магии.', region: 'evermore', ranks: ['Ученица', 'Практикующая', 'Мастер', 'Совет ковена', 'Верховная'] },
+  { key: 'infernal', name: 'Двор Бездны', type: 'иерархия', ideology: 'Договоры и порядок Бездны.', region: 'underground', ranks: ['Младший', 'Служитель', 'Князь', 'Архидемон', 'Владыка'] },
+  { key: 'tide', name: 'Морской двор', type: 'двор', ideology: 'Глубина, песни и власть приливов.', region: 'silvercoast', ranks: ['Ребёнок глубин', 'Певица', 'Хранительница', 'Королева'] },
+  { key: 'academy', name: 'Академия Эвермор', type: 'академия', ideology: 'Наука и магия ради будущего.', region: 'evermore', ranks: ['Студент', 'Магистр', 'Профессор', 'Ректор'] },
+  { key: 'ancients', name: 'Древние', type: 'тайное общество', ideology: 'Помнят прошлое и хранят забытое.', region: 'forgotten', ranks: ['Посвящённый', 'Хранитель', 'Древний', 'Голос забвения'] },
+  { key: 'veil', name: 'Завеса', type: 'тайное общество', ideology: 'Мир людей не должен знать правду.', region: 'northwood', ranks: ['Агент', 'Куратор', 'Маска', 'Первая маска'] },
+  { key: 'court', name: 'Двор фей', type: 'двор', ideology: 'Равновесие светлого и тёмного дворов.', region: 'forgotten', ranks: ['Малая фея', 'Герольд', 'Совет двора', 'Корона'] },
+];
+
+export interface PropertyDef extends Property {}
+
+/** Призвания: долгий путь мастерства — 45 лет работы до вершины. */
+export const CALLINGS: Record<string, { icon: string; name: string; stat: string; great: string }> = {
+  science: { icon: '🔬', name: 'Учёный', stat: 'intelligence', great: 'выдающийся учёный' },
+  art: { icon: '🎨', name: 'Художник', stat: 'beauty', great: 'выдающийся художник' },
+  words: { icon: '📜', name: 'Писатель', stat: 'intelligence', great: 'великий писатель' },
+  music: { icon: '🎵', name: 'Музыкант', stat: 'influence', great: 'великий музыкант' },
 };
 
-export const CULTURES = Object.keys(NAMES);
+/** Способы начать отношения: свои у каждой эпохи, есть бесплатные и платные. */
+export interface DateMethod {
+  id: string;
+  icon: string;
+  name: string;
+  cost: number;
+  /** индекс эпохи от (включительно) */
+  eraFrom: number;
+  /** индекс эпохи до (включительно), если не задан — до конца времён */
+  eraTo?: number;
+  /** базовый шанс успеха 0..1 */
+  base: number;
+  /** ключевой стат, улучшающий шанс (+стат/400) */
+  stat?: string;
+}
 
-export const TEMPERAMENTS = ['Холерик', 'Сангвиник', 'Меланхолик', 'Флегматик'];
-export const TRAITS = ['добрый', 'жестокий', 'честный', 'лживый', 'амбициозный', 'ленивый', 'храбрый', 'трусливый', 'любопытный', 'скрытный', 'щедрый', 'жадный', 'романтичный', 'циничный', 'упрямый', 'уступчивый', 'гордый', 'застенчивый', 'мстительный', 'великодушный', 'холодный', 'страстный', 'расчётливый', 'импульсивный'];
-export const FEARS = ['темнота', 'одиночество', 'смерть', 'нищета', 'предательство', 'кровь', 'вода', 'толпа', 'замкнутые пространства', 'высота', 'безумие', 'потеря власти'];
-export const DESIRES = ['власть', 'богатство', 'любовь', 'знания', 'слава', 'свобода', 'семья', 'месть', 'мир', 'бессмертие', 'признание', 'тайна'];
-export const VALUES = ['семья', 'честь', 'знание', 'свобода', 'традиции', 'прогресс', 'вера', 'закон', 'сила', 'красота', 'справедливость', 'выгода'];
-export const AMBITIONS = ['стать правителем', 'основать династию', 'раскрыть древнюю тайну', 'стать легендой', 'защитить свой народ', 'отомстить врагу', 'накопить богатство', 'постичь магию', 'обрести семью', 'изменить мир', 'стать бессмертным', 'уничтожить порядок'];
-export const MOTTOES = ['Кровь помнит всё', 'Тьма — наш дом', 'Мы пережили богов', 'Честь выше жизни', 'Знание — сила', 'Из пепла — к звёздам', 'Семья прежде всего', 'Молчание дороже золота', 'Ни богов, ни хозяев', 'Век шёл — мы остались'];
-export const TITLES = ['Лорд', 'Леди', 'Граф', 'Барон', 'Маркиз', 'Старейшина', 'Архиепископ', 'Мастер', 'Прим', 'Регент'];
-export const ESTATES = ['родовое поместье', 'башня в старом городе', 'вилла у моря', 'замок в горах', 'особняк в столице', 'подземные чертоги', 'остров-крепость', 'усадьба с виноградниками'];
-export const SECRETS = ['склеп под алтарём', 'древний договор с демонами', 'проклятая родословная', 'спрятанный артефакт', 'измена, о которой молчат', 'двойная бухгалтерия', 'тайна происхождения рода', 'зарытый архив'];
-
-export const ERAS: Era[] = [
-  { name: 'Эпоха Тумана', from: 0, tech: 0, desc: 'Мир только пробуждается: племена, культы, первые города-государства.' },
-  { name: 'Эпоха Королевств', from: 300, tech: 30, desc: 'Династии, войны за земли, первые магические ордена.' },
-  { name: 'Эпоха Возрождения', from: 700, tech: 60, desc: 'Города растут, университеты и тайные академии открывают двери.' },
-  { name: 'Эпоха Пара', from: 1100, tech: 100, desc: 'Индустрия и магия сплетаются; скрытые города уходят в тень.' },
-  { name: 'Эпоха Неона', from: 1450, tech: 150, desc: 'Мегаполисы, корпорации, вампирские синдикаты и охотничьи ордена.' },
-  { name: 'Информационная эпоха', from: 1800, tech: 210, desc: 'Сети, surveillance, магия в кремнии. Мир на пороге звёзд.' },
-  { name: 'Космическая эпоха', from: 2100, tech: 300, desc: 'Колонии, межзвёздная торговля и новые формы жизни.' },
+export const DATE_METHODS: DateMethod[] = [
+  // Средневековье
+  { id: 'song', icon: '🎵', name: 'Песнь под окном', cost: 0, eraFrom: 0, eraTo: 0, base: 0.3, stat: 'beauty' },
+  { id: 'match', icon: '💍', name: 'Сватовство через старейшин', cost: 2000, eraFrom: 0, eraTo: 0, base: 0.5, stat: 'influence' },
+  { id: 'tournament', icon: '⚔️', name: 'Турнир в честь дамы', cost: 5000, eraFrom: 0, eraTo: 0, base: 0.35, stat: 'strength' },
+  // Новое время (XVIII–XIX)
+  { id: 'ball', icon: '🩰', name: 'Бал-свидание', cost: 1500, eraFrom: 1, eraTo: 2, base: 0.4, stat: 'beauty' },
+  { id: 'paper', icon: '📜', name: 'Объявление в газете', cost: 500, eraFrom: 1, eraTo: 2, base: 0.45 },
+  { id: 'friends', icon: '🤝', name: 'Через друзей', cost: 0, eraFrom: 1, base: 0.4 },
+  // XX век и дальше
+  { id: 'club', icon: '🪩', name: 'Вечеринка в клубе', cost: 800, eraFrom: 3, base: 0.4, stat: 'beauty' },
+  { id: 'app', icon: '📱', name: 'Знакомство в сети', cost: 300, eraFrom: 3, base: 0.45, stat: 'intelligence' },
 ];
 
-export const JOBS: Record<string, string[]> = {
-  human: ['курьер', 'офисный клерк', 'журналист', 'врач', 'адвокат', 'учитель', 'инженер', 'полицейский', 'программист', 'архивариус'],
-  vampire: ['владелец клуба', 'банкир', 'коллекционер', 'куратор музея', 'ночной таксист', 'адвокат', 'продюсер'],
-  werewolf: ['охотник', 'тренер', 'лесник', 'вышибала', 'спасатель', 'строитель', 'егерь'],
-  witch: ['травница', 'архивист', 'преподаватель', 'алхимик', 'библиотекарь', 'целитель', 'составитель ритуалов'],
-  banshee: 'психолог|медиум|патологоанатом|социальный работник|архивариус'.split('|'),
-  fae: ['ювелир', 'музыкант', 'дипломат', 'антиквар', 'куратор галереи', 'поэт'],
-  demon: ['торговец контрактами', 'финансист', 'владелец казино', 'адвокат дьявола', 'брокер душ'],
-  hybrid: ['наёмник', 'детектив', 'исследователь', 'контрабандист', 'охотник за головами'],
-  synth: ['пилот', 'инженер', 'аналитик', 'дипломат', 'исследователь', 'архивариус'],
+export const PROPERTY_CATALOG: Record<string, PropertyDef[]> = {
+  northwood: [
+    { id: 'n_house', name: 'Дом у леса', region: 'northwood', price: 40000, income: 0, kind: 'house' },
+    { id: 'n_cottage', name: 'Изба', region: 'northwood', price: 15000, income: 0, kind: 'house' },
+    { id: 'n_flat', name: 'Квартира над магазином', region: 'northwood', price: 25000, income: 300, kind: 'flat' },
+    { id: 'n_mill', name: 'Старая мельница', region: 'northwood', price: 30000, income: 400, kind: 'house', desc: 'Тихий дом с водяным колесом.' },
+    { id: 'n_grove', name: 'Тихая роща', region: 'northwood', price: 22000, income: 0, kind: 'shrine', desc: 'Место силы леса.', effect: { stat: 'stability', per: 0.4, label: 'стабильность' } },
+  ],
+  oldtown: [
+    { id: 'o_tower', name: 'Башня гильдии', region: 'oldtown', price: 90000, income: 800, kind: 'estate' },
+    { id: 'o_house', name: 'Каменный дом', region: 'oldtown', price: 60000, income: 0, kind: 'house' },
+    { id: 'o_shop', name: 'Лавка на рынке', region: 'oldtown', price: 45000, income: 1200, kind: 'estate' },
+    { id: 'o_pent', name: 'Верхний этаж гильдии', region: 'oldtown', price: 120000, income: 1000, kind: 'estate', desc: 'Вид на весь Старый город.' },
+    { id: 'o_range', name: 'Стрельбище', region: 'oldtown', price: 40000, income: 200, kind: 'estate', desc: 'Тир гильдии охотников.', effect: { stat: 'strength', per: 0.4, label: 'сила' } },
+  ],
+  bloodquarter: [
+    { id: 'b_palace', name: 'Ночной дворец', region: 'bloodquarter', price: 250000, income: 3000, kind: 'estate' },
+    { id: 'b_mansion', name: 'Особняк клана', region: 'bloodquarter', price: 120000, income: 1500, kind: 'estate' },
+    { id: 'b_cellar', name: 'Крипта', region: 'bloodquarter', price: 35000, income: 0, kind: 'lair' },
+    { id: 'b_tower', name: 'Башня клана', region: 'bloodquarter', price: 180000, income: 2000, kind: 'estate', desc: 'Ночная сторожевая башня.' },
+    { id: 'b_vault', name: 'Хранилище клана', region: 'bloodquarter', price: 90000, income: 600, kind: 'lair', desc: 'Сейф от всех глаз.', effect: { stat: 'suspicion', per: -0.4, label: 'меньше подозрений' } },
+  ],
+  evermore: [
+    { id: 'e_tower', name: 'Студенческая башня', region: 'evermore', price: 70000, income: 0, kind: 'tower' },
+    { id: 'e_lab', name: 'Лаборатория магии', region: 'evermore', price: 110000, income: 900, kind: 'lab' },
+    { id: 'e_library', name: 'Личная библиотека', region: 'evermore', price: 90000, income: 500, kind: 'tower', desc: 'Пять этажей заклинаний.', effect: { stat: 'intelligence', per: 0.5, label: 'интеллект' } },
+    { id: 'e_garden', name: 'Сад чудесных растений', region: 'evermore', price: 60000, income: 300, kind: 'shrine', desc: 'Здесь растёт магия.', effect: { stat: 'magic', per: 0.4, label: 'магия' } },
+  ],
+  blackforest: [
+    { id: 'bf_lair', name: 'Волчье логово', region: 'blackforest', price: 55000, income: 0, kind: 'lair' },
+    { id: 'bf_den', name: 'Логово стаи', region: 'blackforest', price: 80000, income: 400, kind: 'lair' },
+    { id: 'bf_roots', name: 'Дом среди корней', region: 'blackforest', price: 45000, income: 300, kind: 'house', desc: 'Древо вросло в стены.' },
+    { id: 'bf_altar', name: 'Лесной алтарь', region: 'blackforest', price: 70000, income: 0, kind: 'shrine', desc: 'Дар древних.', effect: { stat: 'selfControl', per: 0.5, label: 'контроль' } },
+  ],
+  silvercoast: [
+    { id: 's_dome', name: 'Подводный купол', region: 'silvercoast', price: 130000, income: 1200, kind: 'estate' },
+    { id: 's_house', name: 'Дом на берегу', region: 'silvercoast', price: 65000, income: 500, kind: 'house' },
+    { id: 's_lighthouse', name: 'Маяк', region: 'silvercoast', price: 75000, income: 800, kind: 'tower', desc: 'Огонь виден с моря.' },
+    { id: 's_pearl', name: 'Жемчужная ферма', region: 'silvercoast', price: 100000, income: 1400, kind: 'estate', desc: 'Сирены платят за тишину.' },
+  ],
+  underground: [
+    { id: 'u_throne', name: 'Зал тронов (аренда)', region: 'underground', price: 300000, income: 5000, kind: 'estate' },
+    { id: 'u_cell', name: 'Келья слуг', region: 'underground', price: 20000, income: 0, kind: 'flat' },
+    { id: 'u_forge', name: 'Кузня Бездны', region: 'underground', price: 140000, income: 1600, kind: 'lab', desc: 'Огненное ремесло.', effect: { stat: 'strength', per: 0.4, label: 'сила' } },
+    { id: 'u_archive', name: 'Архив договоров', region: 'underground', price: 80000, income: 400, kind: 'tower', desc: 'Здесь записано всё.', effect: { stat: 'influence', per: 0.4, label: 'влияние' } },
+  ],
+  forgotten: [
+    { id: 'f_shrine', name: 'Древнее святилище', region: 'forgotten', price: 95000, income: 700, kind: 'shrine' },
+    { id: 'f_ruin', name: 'Руины башни', region: 'forgotten', price: 30000, income: 0, kind: 'tower' },
+    { id: 'f_obelisk', name: 'Обелиск памяти', region: 'forgotten', price: 60000, income: 400, kind: 'shrine', desc: 'Помнит каждое имя.', effect: { stat: 'selfControl', per: 0.4, label: 'контроль' } },
+    { id: 'f_garden', name: 'Сад из воспоминаний', region: 'forgotten', price: 85000, income: 300, kind: 'shrine', desc: 'Цветы из чужих снов.', effect: { stat: 'magic', per: 0.5, label: 'магия' } },
+  ],
+  // покупки, доступные в любом регионе
+  __global__: [
+    { id: 'v_carriage', name: 'Карета', region: '__global__', price: 8000, income: 0, kind: 'vehicle', icon: '🐎', desc: 'Путешествия дешевле (−$400).' },
+    { id: 'v_broom', name: 'Летающая метла', region: '__global__', price: 20000, income: 0, kind: 'vehicle', icon: '🧹', desc: 'Быстрые перелёты (−$400).' },
+    { id: 'v_bike', name: 'Мотоцикл', region: '__global__', price: 30000, income: 0, kind: 'vehicle', icon: '🏍️', eraFrom: 3, desc: 'Дорога без лошадей (−$400). Доступен с XX века.' },
+    { id: 'v_ship', name: 'Ветроход', region: '__global__', price: 70000, income: 0, kind: 'vehicle', icon: '⛵', desc: 'Свой корабль (−$400).' },
+    { id: 'v_dragonship', name: 'Драконий корабль', region: '__global__', price: 200000, income: 0, kind: 'vehicle', icon: '🐉', eraFrom: 4, desc: 'Летает и плавает (−$400). Доступен в Современности.' },
+    { id: 'c_portrait', name: 'Портрет предка', region: '__global__', price: 15000, income: 0, kind: 'collection', desc: 'Глядит одобрительно.', effect: { stat: 'reputation', per: 0.3, label: 'репутация' } },
+    { id: 'c_trophies', name: 'Витрина трофеев', region: '__global__', price: 35000, income: 0, kind: 'collection', desc: 'Гости молчат.', effect: { stat: 'influence', per: 0.3, label: 'влияние' } },
+    { id: 'c_library', name: 'Библиотека редкостей', region: '__global__', price: 45000, income: 200, kind: 'collection', desc: 'Редкие фолианты.', effect: { stat: 'intelligence', per: 0.4, label: 'интеллект' } },
+    { id: 'c_relics', name: 'Сундук реликвий', region: '__global__', price: 90000, income: 300, kind: 'collection', desc: 'Тёплое сияние.', effect: { stat: 'selfControl', per: 0.3, label: 'контроль' } },
+    // ── транспорт эпох ──
+    { id: 'v_horse', name: 'Скакун', region: '__global__', price: 4000, income: 0, kind: 'vehicle', icon: '🏇', eraFrom: 0, desc: 'Быстрый конь (−$400).' },
+    { id: 'v_bicycle', name: 'Велосипед', region: '__global__', price: 3500, income: 0, kind: 'vehicle', icon: '🚲', eraFrom: 2, desc: 'Ноги — двигатель прогресса (−$400). С XIX века.' },
+    { id: 'v_car', name: 'Автомобиль', region: '__global__', price: 60000, income: 0, kind: 'vehicle', icon: '🚗', eraFrom: 3, desc: 'Дорога без лошадей (−$400). С XX века.' },
+    { id: 'v_drone', name: 'Дрон', region: '__global__', price: 45000, income: 0, kind: 'vehicle', icon: '🚁', eraFrom: 4, desc: 'Глаз в небе и быстрый перелёт (−$400). Современность.' },
+    // ── предметы эпох (покупаются только в свою эпоху) ──
+    { id: 'c_axe', name: 'Клинок предков', region: '__global__', price: 12000, income: 0, kind: 'collection', icon: '⚔️', eraFrom: 0, eraTo: 0, desc: 'Кован для потомков.', effect: { stat: 'strength', per: 0.3, label: 'сила' } },
+    { id: 'c_spellbook', name: 'Книга заклинаний', region: '__global__', price: 25000, income: 0, kind: 'collection', icon: '📖', eraFrom: 0, eraTo: 0, desc: 'Буквы иногда шевелятся.', effect: { stat: 'magic', per: 0.4, label: 'магия' } },
+    { id: 'c_armor', name: 'Кольчуга героя', region: '__global__', price: 18000, income: 0, kind: 'collection', icon: '🛡️', eraFrom: 0, eraTo: 0, desc: 'Пахнет подвигом.', effect: { stat: 'health', per: 0.2, label: 'здоровье' } },
+    { id: 'c_wig', name: 'Парик и лента', region: '__global__', price: 9000, income: 0, kind: 'collection', icon: '🎩', eraFrom: 1, eraTo: 1, desc: 'Мода Просвещения.', effect: { stat: 'beauty', per: 0.3, label: 'красота' } },
+    { id: 'c_cabinet', name: 'Кабинет учёного', region: '__global__', price: 30000, income: 150, kind: 'collection', icon: '🔬', eraFrom: 1, eraTo: 1, desc: 'Перья, склянки и трактаты.', effect: { stat: 'intelligence', per: 0.4, label: 'интеллект' } },
+    { id: 'c_camera', name: 'Фотоаппарат', region: '__global__', price: 12000, income: 0, kind: 'collection', icon: '📷', eraFrom: 2, eraTo: 2, desc: 'Свет ловит правду.', effect: { stat: 'influence', per: 0.3, label: 'влияние' } },
+    { id: 'c_loco', name: 'Модель паровоза', region: '__global__', price: 15000, income: 0, kind: 'collection', icon: '🚂', eraFrom: 2, eraTo: 2, desc: 'Пар и железо на столе.', effect: { stat: 'intelligence', per: 0.2, label: 'интеллект' } },
+    { id: 'c_radio', name: 'Домашнее радио', region: '__global__', price: 6000, income: 0, kind: 'collection', icon: '📻', eraFrom: 3, eraTo: 3, desc: 'Голоса эфира.', effect: { stat: 'stability', per: 0.3, label: 'стабильность' } },
+    { id: 'c_vinyl', name: 'Виниловая коллекция', region: '__global__', price: 10000, income: 0, kind: 'collection', icon: '🎵', eraFrom: 3, eraTo: 3, desc: 'Трещание пластинок.', effect: { stat: 'reputation', per: 0.3, label: 'репутация' } },
+    { id: 'c_smart', name: 'Флагманский смартфон', region: '__global__', price: 8000, income: 0, kind: 'collection', icon: '📱', eraFrom: 4, eraTo: 4, desc: 'Весь мир в кармане.', effect: { stat: 'influence', per: 0.3, label: 'влияние' } },
+    { id: 'c_pc', name: 'Игровой ПК', region: '__global__', price: 15000, income: 0, kind: 'collection', icon: '💻', eraFrom: 4, eraTo: 4, desc: 'Кадры и стратегии.', effect: { stat: 'intelligence', per: 0.3, label: 'интеллект' } },
+    { id: 'c_neural', name: 'Нейроинтерфейс', region: '__global__', price: 60000, income: 0, kind: 'collection', icon: '🧠', eraFrom: 5, eraTo: 5, desc: 'Мысли как провода.', effect: { stat: 'intelligence', per: 0.5, label: 'интеллект' } },
+    { id: 'c_storm', name: 'Синтезатор стихий', region: '__global__', price: 80000, income: 0, kind: 'collection', icon: '⚡', eraFrom: 5, eraTo: 5, desc: 'Магия, измеряемая приборами.', effect: { stat: 'magic', per: 0.5, label: 'магия' } },
+  ],
 };
 
-export const ORG_TYPES = ['Орден охотников', 'Совет оборотней', 'Вампирский синдикат', 'Магическая академия', 'Исследовательский институт', 'Древний религиозный орден', 'Тайное общество', 'Криминальная группировка', 'Лига защиты существ', 'Межзвёздная корпорация'];
+export const TRAITS: Record<string, { name: string; desc: string; good?: boolean }> = {
+  brave: { name: 'Храбрый', desc: 'Не отступает перед опасностью.', good: true },
+  coward: { name: 'Трусливый', desc: 'Избегает риска; теряет влияние.', good: false },
+  kind: { name: 'Добрый', desc: 'Часто помогает, +доверие.', good: true },
+  cruel: { name: 'Жестокий', desc: 'Жертвы не прощают; +репутация среди злых.', good: false },
+  clever: { name: 'Хитрый', desc: '+интеллект в интригах.', good: true },
+  honest: { name: 'Честный', desc: '+доверие, −деньги в сделках.', good: true },
+  ambitious: { name: 'Амбициозный', desc: 'Быстрее растёт в ранге.', good: true },
+  lazy: { name: 'Ленивый', desc: 'Медленнее растёт мастерство.', good: false },
+  loyal: { name: 'Верный', desc: '+преданность в отношениях.', good: true },
+  greedy: { name: 'Жадный', desc: '+доход, −щедрость.', good: false },
+  curious: { name: 'Любознательный', desc: 'Частее находит тайны.', good: true },
+  stubborn: { name: 'Упрямый', desc: 'Держит слово, трудно договориться.', good: false },
+  charming: { name: 'Обаятельный', desc: '+симпатия при знакомстве.', good: true },
+  paranoid: { name: 'Параноик', desc: 'Осторожен; меньше попадает в ловушки.', good: false },
+  poetic: { name: 'Поэтичный', desc: 'Глубокие разговоры, +искусство.', good: true },
+  wild: { name: 'Дикий', desc: '+сила в звериных ситуациях.', good: false },
+};
 
-export const ORG_TEMPLATES: { name: string; type: string; ideology: string; power: number; territory: string }[] = [
-  { name: 'Орден Серебряного Клинка', type: 'Орден охотников', ideology: 'Люди должны быть защищены от чудовищ — любой ценой.', power: 62, territory: 'Эпоха Неона' },
-  { name: 'Круг Лунного Волка', type: 'Совет оборотней', ideology: 'Стая — это семья. Клеветникам — клыки.', power: 55, territory: 'Волчья Падь' },
-  { name: 'Синдикат Алой Розы', type: 'Вампирский синдикат', ideology: 'Вечность длинна: её нужно красиво обустроить.', power: 70, territory: 'Кровавый Двор' },
-  { name: 'Академия Северной Короны', type: 'Магическая академия', ideology: 'Знание обязывает. Сила — следствие.', power: 58, territory: 'Башня Короны' },
-  { name: 'Институт Тайных Явлений', type: 'Исследовательский институт', ideology: 'Всё можно измерить. Даже чудо.', power: 44, territory: 'Карасу-Сити' },
-  { name: 'Орден Пепельной Свечи', type: 'Древний религиозный орден', ideology: 'Пламя помнит тех, кого забыли боги.', power: 40, territory: 'Пепельный собор' },
-  { name: 'Маска Молчания', type: 'Тайное общество', ideology: 'Кто знает — молчит. Кто молчит — выживает.', power: 50, territory: 'Ночной Лондриум' },
-  { name: 'Вороны Кобаяси', type: 'Криминальная группировка', ideology: 'Порядок — это просто чей-то бизнес.', power: 66, territory: 'Карасу-Сити' },
-  { name: 'Лига Свободных', type: 'Лига защиты существ', ideology: 'Ни одного вида не вырежут во имя страха.', power: 38, territory: 'Сеть убежищ' },
-  { name: 'Корпорация «Звёздный Путь»', type: 'Межзвёздная корпорация', ideology: 'Космос — рынок. Рынок — закон.', power: 74, territory: 'Орбитальные колонии' },
+export const TRAIT_KEYS = Object.keys(TRAITS);
+
+export interface JobDef {
+  id: string;
+  name: string;
+  desc: string;
+  minLevel: number; // min stats level
+  stat: string;
+  pay: number;
+  races?: RaceId[];
+  repReq?: { axis: 'people' | 'creatures' | 'politics' | 'family' | 'criminal' | 'academic'; min: number; label: string };
+}
+
+export const JOBS: JobDef[] = [
+  { id: 'guard', name: 'Страж', desc: 'Охрана ворот и порядка.', minLevel: 1, stat: 'strength', pay: 3600 },
+  { id: 'apprentice', name: 'Ученик', desc: 'Подмастерье в мастерской.', minLevel: 1, stat: 'intelligence', pay: 2100 },
+  { id: 'scribe', name: 'Переписчик', desc: 'Хроники и письма.', minLevel: 1, stat: 'intelligence', pay: 3000 },
+  { id: 'healer', name: 'Целитель', desc: 'Зелья и лечение ран.', minLevel: 2, stat: 'magic', pay: 5400, races: ['witch', 'human', 'kitsune', 'fairy', 'siren', 'fallen', 'hybrid'] },
+  { id: 'hunter', name: 'Охотник на чудовищ', desc: 'Рискованная, но оплачиваемая работа.', minLevel: 2, stat: 'strength', pay: 7800, races: ['human', 'werewolf', 'hybrid'] },
+  { id: 'teacher', name: 'Преподаватель магии', desc: 'Обучение в Академии Эвермор.', minLevel: 3, stat: 'intelligence', pay: 9600, races: ['witch', 'human', 'kitsune', 'fairy', 'dragon', 'lich', 'hybrid'], repReq: { axis: 'academic', min: 50, label: 'академическая репутация 50+' } },
+  { id: 'diplomat', name: 'Дипломат', desc: 'Переговоры между фракциями.', minLevel: 3, stat: 'influence', pay: 10500, repReq: { axis: 'politics', min: 45, label: 'политический вес 45+' } },
+  { id: 'archivist', name: 'Архивариус', desc: 'Хранитель знаний и тайн.', minLevel: 2, stat: 'intelligence', pay: 6600 },
+  { id: 'smuggler', name: 'Контрабандист', desc: 'Тайные грузы через границы.', minLevel: 2, stat: 'agility', pay: 12000, repReq: { axis: 'criminal', min: 35, label: 'криминальный авторитет 35+' } },
+  { id: 'alchemist', name: 'Алхимик', desc: 'Зелья, реактивы, редкости.', minLevel: 3, stat: 'magic', pay: 11400, races: ['witch', 'human', 'lich', 'kitsune', 'hybrid'] },
+  { id: 'warrior', name: 'Воин клана', desc: 'Служба стае или клану.', minLevel: 2, stat: 'strength', pay: 7200 },
+  { id: 'merchant', name: 'Торговец', desc: 'Рынок, караваны, барыши.', minLevel: 2, stat: 'intelligence', pay: 9000 },
+  { id: 'spymaster', name: 'Шпион', desc: 'Тайны чужих фракций.', minLevel: 3, stat: 'agility', pay: 12600 },
+  { id: 'artist', name: 'Артист', desc: 'Сцена, слава и восторженные поклонники.', minLevel: 1, stat: 'beauty', pay: 7500 },
 ];
 
-export const SETTLEMENTS: { id: string; name: string; kind: string; population: number; species: Record<string, number>; gov: string; wealth: number; danger: number; hidden: boolean }[] = [
-  { id: 'karasu', name: 'Карасу-Сити', kind: 'мегаполис', population: 320000, species: { human: 0.86, vampire: 0.05, witch: 0.04, werewolf: 0.03, other: 0.02 }, gov: 'Выборное руководство', wealth: 80, danger: 45, hidden: false },
-  { id: 'londrium', name: 'Ночной Лондриум', kind: 'тайный город', population: 41000, species: { vampire: 0.5, human: 0.2, fae: 0.12, demon: 0.08, witch: 0.1 }, gov: 'Клановое правление', wealth: 88, danger: 62, hidden: true },
-  { id: 'wolfpit', name: 'Волчья Падь', kind: 'деревня оборотней', population: 6200, species: { werewolf: 0.78, human: 0.14, witch: 0.08 }, gov: 'Совет старейшин', wealth: 42, danger: 55, hidden: true },
-  { id: 'bloodcourt', name: 'Кровавый Двор', kind: 'вампирская территория', population: 9000, species: { vampire: 0.7, human: 0.2, demon: 0.1 }, gov: 'Монархия', wealth: 95, danger: 78, hidden: true },
-  { id: 'mistcoven', name: 'Ковен Тумана', kind: 'поселение ведьм', population: 2400, species: { witch: 0.72, banshee: 0.1, fae: 0.08, human: 0.1 }, gov: 'Теократия', wealth: 60, danger: 50, hidden: true },
-  { id: 'agraat', name: 'Подземный Аграат', kind: 'подземный город', population: 18000, species: { human: 0.4, werewolf: 0.2, vampire: 0.15, fae: 0.1, other: 0.15 }, gov: 'Военная власть', wealth: 52, danger: 70, hidden: true },
-  { id: 'crown', name: 'Башня Северной Короны', kind: 'магическая академия', population: 1400, species: { witch: 0.5, fae: 0.15, human: 0.2, banshee: 0.05, vampire: 0.1 }, gov: 'Совет старейшин', wealth: 74, danger: 30, hidden: true },
-  { id: 'ashen', name: 'Пепельный Собор', kind: 'древний орден', population: 700, species: { human: 0.5, demon: 0.1, witch: 0.2, fae: 0.1, other: 0.1 }, gov: 'Теократия', wealth: 66, danger: 40, hidden: true },
-  { id: 'ruins', name: 'Забытые Сады', kind: 'заброшенное поселение', population: 0, species: {}, gov: 'Независимая коммуна', wealth: 10, danger: 85, hidden: true },
+export const SCHOOLS = [
+  { id: 'town_school', name: 'Нортвудская школа', region: 'northwood', cost: 0, years: 6 },
+  { id: 'oldtown_gym', name: 'Гимназия Старого города', region: 'oldtown', cost: 3000, years: 6 },
+  { id: 'evermore', name: 'Академия Эвермор', region: 'evermore', cost: 25000, years: 8 },
+  { id: 'university', name: 'Университет Стального города', region: 'oldtown', cost: 15000, years: 4 },
 ];
 
-export const ARTIFACTS: { name: string; kind: ArtifactKind; rarity: Rarity; origin: string; effect: string; curse: string | null }[] = [
-  { name: 'Сердце Первого Восхода', kind: 'Источник', rarity: 'Мифический', origin: 'Эпоха Тумана', effect: 'Удваивает магический потенциал владельца.', curse: 'Каждое использование отнимает год жизни.' },
-  { name: 'Клык Лунной Матери', kind: 'Реликвия', rarity: 'Легендарный', origin: 'Волчья Падь', effect: 'Оборотень сохраняет разум в любой форме.', curse: null },
-  { name: 'Кровавый Гримуар Амарант', kind: 'Книга', rarity: 'Очень редкий', origin: 'Кровавый Двор', effect: 'Открывает запретные ритуалы крови.', curse: 'Читающий теряет память о близких.' },
-  { name: 'Печать Молчания', kind: 'Печать', rarity: 'Легендарный', origin: 'Ночной Лондриум', effect: 'Скрывает владельца от любого взгляда.', curse: 'Нельзя снять, пока жив его создатель.' },
-  { name: 'Кольцо Трёх Обетов', kind: 'Украшение', rarity: 'Редкий', origin: 'Эпоха Королевств', effect: 'Три раза спасает от смерти.', curse: 'Четвёртый обет забирает душу.' },
-  { name: 'Клинок Пепельной Клятвы', kind: 'Оружие', rarity: 'Легендарный', origin: 'Пепельный Собор', effect: 'Игровое оружие: +30 к силе в бою.', curse: 'Каждый удар требует крови владельца.' },
-  { name: 'Терминал Звёздной Сети', kind: 'Технология', rarity: 'Очень редкий', origin: 'Космическая эпоха', effect: 'Доступ к межзвёздной торговле.', curse: null },
-  { name: 'Осколок Забытых Садов', kind: 'Реликвия цивилизации', rarity: 'Легендарный', origin: 'Забытые Сады', effect: 'Открывает путь в разрушенные города.', curse: 'Владелец видит призраков прошлого.' },
-  { name: 'Слеза Банши', kind: 'Украшение', rarity: 'Редкий', origin: 'Ковен Тумана', effect: 'Предупреждает о смерти за сутки.', curse: 'Владелец слышит чужие похороны.' },
-  { name: 'Сосуд Древней Тьмы', kind: 'Источник', rarity: 'Мифический', origin: 'Эпоха Тумана', effect: 'Даёт демоническую силу на один час.', curse: 'После этого — сутки слабости.' },
-  { name: 'Перчатка Ткача', kind: 'Украшение', rarity: 'Обычный', origin: 'Эпоха Возрождения', effect: 'Мелкие бытовые чары.', curse: null },
-  { name: 'Карта Подземного Аграата', kind: 'Реликвия', rarity: 'Редкий', origin: 'Подземный Аграат', effect: 'Открывает скрытые пути города.', curse: null },
-  { name: 'Корона Вечного Ночи', kind: 'Реликвия', rarity: 'Мифический', origin: 'Кровавый Двор', effect: 'Подчиняет вампиров старше века.', curse: 'Носитель не может выйти на солнце.' },
-  { name: 'Свиток Тысячи Имён', kind: 'Книга', rarity: 'Очень редкий', origin: 'Башня Северной Короны', effect: 'Позволяет изучить любую способность.', curse: 'Каждое имя требует воспоминания.' },
-  { name: 'Куб Хроноса', kind: 'Технология', rarity: 'Легендарный', origin: 'Информационная эпоха', effect: 'Останавливает время в комнате.', curse: null },
-  { name: 'Порошок Лунного Света', kind: 'Источник', rarity: 'Обычный', origin: 'Волчья Падь', effect: 'Лечит раны оборотней.', curse: null },
-  { name: 'Маска Безликого', kind: 'Реликвия', rarity: 'Очень редкий', origin: 'Маска Молчания', effect: 'Скрывает личность и запах.', curse: 'Маска постепенно стирает лицо.' },
-  { name: 'Сердце Ледяной Долины', kind: 'Источник', rarity: 'Легендарный', origin: 'Эпоха Королевств', effect: 'Замораживает целую долину.', curse: 'Владелец теряет тепло тела.' },
-  { name: 'Кодекс Серебряного Клинка', kind: 'Книга', rarity: 'Редкий', origin: 'Орден Серебряного Клинка', effect: '+20 к знаниям о охоте.', curse: null },
-  { name: 'Амулет Трёх Сестёр', kind: 'Украшение', rarity: 'Редкий', origin: 'Ковен Тумана', effect: 'Защищает от проклятий.', curse: 'Раз в год требует жертвы.' },
-  { name: 'Клинок Ворона', kind: 'Оружие', rarity: 'Обычный', origin: 'Карасу-Сити', effect: 'Игровое оружие: +10 к силе.', curse: null },
-  { name: 'Печать Врат Аграата', kind: 'Печать', rarity: 'Очень редкий', origin: 'Подземный Аграат', effect: 'Открывает врата подземного города.', curse: null },
-  { name: 'Пламя Пепельной Свечи', kind: 'Источник', rarity: 'Легендарный', origin: 'Пепельный Собор', effect: 'Воскрешает один раз.', curse: 'Воскрешённый служит ордену.' },
-  { name: 'Глитч-Кристалл', kind: 'Технология', rarity: 'Редкий', origin: 'Информационная эпоха', effect: 'Взламывает цифровые замки.', curse: 'Иногда показывает ложные данные.' },
-  { name: 'Якорь Орбиты', kind: 'Технология', rarity: 'Очень редкий', origin: 'Космическая эпоха', effect: 'Позволяет дышать в космосе.', curse: null },
-  { name: 'Кости Первого Короля', kind: 'Реликвия', rarity: 'Мифический', origin: 'Эпоха Королевств', effect: 'Даёт право на трон древней династии.', curse: 'Претенденты будут охотиться за владельцем.' },
-  { name: 'Зеркало Истинного Имени', kind: 'Реликвия', rarity: 'Легендарный', origin: 'Эпоха Возрождения', effect: 'Показывает истинный облик любого существа.', curse: 'Владелец видит и свою истинную суть.' },
-  { name: 'Песочные Часы Вечности', kind: 'Источник', rarity: 'Мифический', origin: 'Эпоха Тумана', effect: 'Останавливают старение на 10 лет.', curse: 'Песок — чужие жизни.' },
+export const FEARS = [
+  'потерять близких', 'быть раскрытым', 'одинота', 'смерть', 'война', 'магия',
+  'предательство', 'бедность', 'забвение', 'собственная ярость', 'глубина', 'огонь',
 ];
 
-export const INSTITUTIONS = [
-  { id: 'school', name: 'Начальная школа «Ясный День»', stage: 'school', minAge: 6, years: 6, tuition: 0, rep: 20, req: 0 },
-  { id: 'college', name: 'Колледж Карасу', stage: 'college', minAge: 16, years: 3, tuition: 3000, rep: 35, req: 25 },
-  { id: 'university', name: 'Университет Северной Короны', stage: 'university', minAge: 18, years: 4, tuition: 12000, rep: 55, req: 45 },
-  { id: 'academy', name: 'Академия Арканы', stage: 'academy', minAge: 16, years: 5, tuition: 18000, rep: 70, req: 60 },
-  { id: 'military', name: 'Военная Академия Клинка', stage: 'military', minAge: 16, years: 3, tuition: 8000, rep: 50, req: 40 },
-  { id: 'institute', name: 'Институт Тайных Явлений', stage: 'institute', minAge: 20, years: 3, tuition: 15000, rep: 65, req: 65 },
+export const DESIRES = [
+  'признание рода', 'богатство', 'знание', 'спокойствие', 'власть', 'любовь',
+  'бессмертие', 'месть', 'семья', 'приключения', 'искупление', 'свобода',
 ];
 
-export const MAJORS = ['магическая теория', 'прикладная алхимия', 'история скрытых миров', 'боевые искусства', 'ритуалистика', 'политология', 'медицина', 'космическая инженерия', 'архивное дело', 'демонология'];
-
-export const GIFTS: { name: string; desc: string; stat: 'health' | 'magic' | 'charisma' | 'intelligence' | 'looks' | 'sanity' }[] = [
-  { name: 'Прорицание', desc: 'Иногда видит будущее во сне', stat: 'magic' },
-  { name: 'Регенерация', desc: 'Раны заживают быстрее обычного', stat: 'health' },
-  { name: 'Долголетие', desc: 'Тело стареет медленнее', stat: 'health' },
-  { name: 'Красноречие', desc: 'Слово действует сильнее стали', stat: 'charisma' },
-  { name: 'Ясный ум', desc: 'Сложное даётся легко', stat: 'intelligence' },
-  { name: 'Обаяние', desc: 'Люди тянутся к нему', stat: 'looks' },
-  { name: 'Стойкость', desc: 'Трудно сломать духом', stat: 'sanity' },
+export const MOTTOES = [
+  'Кровь не выбирает, но помнит.',
+  'Тьма — лишь другая форма света.',
+  'Мы строим то, что переживёт века.',
+  'Сила без чести — просто ярость.',
+  'Пока дышим — помним.',
+  'Мир держится на тех, кто хранит тайны.',
+  'Первый шаг в бездну делают вместе.',
+  'Наследие важнее жизни.',
+  'Голос рода громче единого крика.',
+  'Терпение — оружие долгожителей.',
 ];
 
-export const CLUBS = ['Клуб ритори­ки', 'Кружок алхимии', 'Театральная студия', 'Клуб фехтования', 'Общество архивистов', 'Музыкальный кружок', 'Клуб астрономии', 'Дебаты', 'Спортивная секция', 'Клуб программистов'];
+export const CRESTS = ['🐺', '🧛', '🌙', '🔥', '❄️', '🦊', '🐉', '⚓', '⚔️', '🔮', '👑', '🌿', '💀', '⚡', '🦉', '🌹'];
 
-export const PLAYER_EVENTS: { minAge: number; maxAge: number; title: string; text: string; options: { label: string; effect: string; result: string }[] }[] = [
-  { minAge: 6, maxAge: 17, title: 'Школьный вызов', text: 'В школе объявили конкурс проектов. Участвуешь?', options: [{ label: 'Взяться за сложный проект', effect: 'int+4,energy-8', result: 'Проект взял главный приз — тебя заметили.' }, { label: 'Сделать что-нибудь простое', effect: 'int+1,money+50', result: 'Скромно, но работу оценили.' }, { label: 'Пропустить', effect: 'mood-4', result: 'Ты остался в стороне — и немного жалеешь.' }] },
-  { minAge: 16, maxAge: 90, title: 'Незнакомец в переулке', text: 'Тебя окликает незнакомец и предлагает «лёгкие деньги».', options: [{ label: 'Согласиться', effect: 'money+800,criminal+6', result: 'Деньги пришли. И репутация тоже — не самая хорошая.' }, { label: 'Отказаться', effect: 'mood+2', result: 'Ты ушёл. Интуиция — тоже аргумент.' }, { label: 'Сообщить в орден', effect: 'rep+3,money+200', result: 'Орден благодарен: тебе заплатили за информацию.' }] },
-  { minAge: 18, maxAge: 100, title: 'Старый друг', text: 'Друг детства просит помочь с рискованным делом.', options: [{ label: 'Помочь', effect: 'money+300,trust+5', result: 'Дело выгорело, дружба стала крепче.' }, { label: 'Отказать', effect: 'mood-3', result: 'Друг затаил обиду.' }] },
-  { minAge: 20, maxAge: 100, title: 'Приглашение в тайное общество', text: 'Тебя приглашают на закрытый вечер. Там говорят о вещах, о которых молчат.', options: [{ label: 'Пойти', effect: 'rep+5,int+2', result: 'Ты узнал имена, которые открывают двери.' }, { label: 'Не ходить', effect: 'mood+1', result: 'Ты решил не связываться.' }] },
-  { minAge: 25, maxAge: 110, title: 'Семейный архив', text: 'В архиве рода нашли письмо, которое меняет всё.', options: [{ label: 'Изучить', effect: 'int+5,artifact', result: 'Среди бумаг оказался древний артефакт.' }, { label: 'Сжечь', effect: 'sanity+4', result: 'Некоторые тайны лучше оставить в пепле.' }] },
-  { minAge: 30, maxAge: 120, title: 'Политический кризис', text: 'В городе назревает переворот. Твоё имя звучит в списках.', options: [{ label: 'Поддержать реформаторов', effect: 'political+8,rep+4', result: 'Реформаторы запомнили твою помощь.' }, { label: 'Поддержать власть', effect: 'political+5,money+1500', result: 'Власть заплатила — и взяла на заметку.' }, { label: 'Сохранить нейтралитет', effect: 'sanity+3', result: 'Ты пережил смуту, не примкнув ни к одной стороне.' }] },
-  { minAge: 40, maxAge: 130, title: 'Болезнь', text: 'Врачи находят тревожные симптомы.', options: [{ label: 'Лечиться у лучших', effect: 'money-4000,health+15', result: 'Лечение помогло.' }, { label: 'Народные средства', effect: 'money-300,health-5', result: 'Стало легче, но не до конца.' }, { label: 'Игнорировать', effect: 'health-15', result: 'Болезнь не прошла сама.' }] },
-  { minAge: 50, maxAge: 150, title: 'Наследник', text: 'Родня требует раздела имущества.', options: [{ label: 'Разделить по закону', effect: 'money-2000,rep+3', result: 'Скандала удалось избежать.' }, { label: 'Оставить всё себе', effect: 'money+4000,rep-5', result: 'Богатство выросло, семья — нет.' }] },
+export const PETS = [
+  { id: 'cat', name: 'Кот', price: 500, desc: 'Тёплый и независимый.' },
+  { id: 'dog', name: 'Пёс', price: 800, desc: 'Верный друг.' },
+  { id: 'raven', name: 'Ворон', price: 2000, desc: 'Умный и мистический.' },
+  { id: 'serpent', name: 'Змей', price: 5000, desc: 'Тихий и опасный.' },
+  { id: 'phoenix', name: 'Феникс', price: 90000, desc: 'Легенда живёт рядом.' },
 ];
 
+// ─── Артефакты мира ─────────────────────────────────────────────────────────
+export interface ArtifactTemplate { name: string; kind: string; power: number; origin: string }
 
-export const PLAYER_EVENTS_EXTRA: typeof PLAYER_EVENTS = [
-  { minAge: 16, maxAge: 100, title: 'Странник у порога', text: 'Ночью в дверь стучит незнакомец. Он ранен и просит убежища — от него пахнет кровью.', options: [{ label: 'Впустить и спрятать', effect: 'rep+4,mood+3', result: 'К утру он исчез, оставив на столе древнюю монету.' }, { label: 'Выгнать', effect: 'mood-3', result: 'Ты закрыл(а) дверь. Кто-то в ночи запомнил это.' }, { label: 'Сообщить охотникам', effect: 'money+1200,rep-3', result: 'Охотники заплатили. Но не все оценили поступок.' }] },
-  { minAge: 18, maxAge: 110, title: 'Пророчество', text: 'Старая банши хватает тебя за руку: «Я видела твою смерть. Она близко — или нет».', options: [{ label: 'Спросить подробнее', effect: 'sanity-6,magic+6', result: 'Ты знаешь слишком много. Рассудок дрогнул, но магия выросла.' }, { label: 'Уйти, не слушая', effect: 'sanity+2', result: 'Ты решил(а) не искушать судьбу.' }] },
-  { minAge: 20, maxAge: 100, title: 'Дуэль', text: 'Тебя вызывают на дуэль. Отказ означает позор.', options: [{ label: 'Принять', effect: 'rep+6,health-8', result: 'Ты победил(а), но заплатил(а) кровью.' }, { label: 'Отказаться', effect: 'rep-5,mood-4', result: 'Позор. Но ты жив(а).' }] },
-  { minAge: 25, maxAge: 120, title: 'Долг рода', text: 'У твоего рода старый долг — и кредитор пришёл его взыскать.', options: [{ label: 'Заплатить', effect: 'money-8000,rep+3', result: 'Долг закрыт. Честь рода восстановлена.' }, { label: 'Отказаться', effect: 'criminal+5,rep-4', result: 'Долг остался. Вместе с врагом.' }] },
-  { minAge: 30, maxAge: 110, title: 'Меценат', text: 'Богатый покровитель предлагает финансировать твои изыскания.', options: [{ label: 'Согласиться', effect: 'money+15000,int+4', result: 'Деньги открыли новые двери.' }, { label: 'Отказаться', effect: 'mood+2', result: 'Ты остался(ась) свободным(ной).' }] },
-  { minAge: 20, maxAge: 100, title: 'Пропавший человек', text: 'В городе исчезло семейство. Ты можешь заняться расследованием.', options: [{ label: 'Расследовать', effect: 'int+5,rep+4', result: 'Ты раскрыл(а) дело. Люди заговорили о тебе.' }, { label: 'Не вмешиваться', effect: 'sanity+2', result: 'Ты прошёл(шла) мимо.' }] },
-  { minAge: 22, maxAge: 100, title: 'Приглашение на бал', text: 'Тебя приглашают на закрытый бал высшего общества.', options: [{ label: 'Пойти', effect: 'political+6,charisma+3', result: 'Полезные знакомства и пара интриг.' }, { label: 'Отказаться', effect: 'mood+1', result: 'Ты решил(а) не тратить вечер.' }] },
-  { minAge: 30, maxAge: 120, title: 'Клевета', text: 'По городу ползёт слух о твоём прошлом.', options: [{ label: 'Судиться', effect: 'money-3000,rep+5', result: 'Суд восстановил доброе имя.' }, { label: 'Игнорировать', effect: 'rep-3,mood-3', result: 'Слух затих, но осадок остался.' }] },
-  { minAge: 40, maxAge: 130, title: 'Старый враг', text: 'Человек из прошлого вернулся. Он помнит всё.', options: [{ label: 'Попытаться помириться', effect: 'mood+6,trust+5', result: 'Прошлое отпустило.' }, { label: 'Готовиться к войне', effect: 'criminal+3,mood-2', result: 'Ты приготовился(лась).' }] },
-  { minAge: 18, maxAge: 100, title: 'Долг крови', text: 'Ты обязан(а) вернуть старую услугу. Пришло время.', options: [{ label: 'Отдать долг', effect: 'money-4000,trust+8', result: 'Долг возвращён. Слово держат.' }, { label: 'Отказаться', effect: 'rep-6', result: 'От тебя отвернулись.' }] },
+export const ARTIFACT_CATALOG: ArtifactTemplate[] = [
+  { name: 'Клинок Полночи', kind: 'weapon', power: 7, origin: 'Кован во время войны рас' },
+  { name: 'Посох Тихого Прилива', kind: 'weapon', power: 6, origin: 'Найден в подводном городе' },
+  { name: 'Оберег Пепельного Рассвета', kind: 'amulet', power: 7, origin: 'Создан для охотников на вампиров' },
+  { name: 'Амулет Тихого Сердца', kind: 'amulet', power: 6, origin: 'Дар ведьмы из Нортвуда' },
+  { name: 'Том Забытых Имён', kind: 'book', power: 7, origin: 'Вырезан из кости дракона' },
+  { name: 'Гримуар Полуночи', kind: 'book', power: 6, origin: 'Хранится в запретной секции Эвермор' },
+  { name: 'Корона Бездны', kind: 'crown', power: 8, origin: 'Носили демоны-правители' },
+  { name: 'Диадема Совета', kind: 'crown', power: 6, origin: 'Символ власти Кровавого квартала' },
+  { name: 'Кольцо Двойной Луны', kind: 'ring', power: 6, origin: 'Принадлежало предводителю оборотней' },
+  { name: 'Перстень Прилива', kind: 'ring', power: 5, origin: 'Сияет при полнолунии' },
+  { name: 'Маска Багрового Бала', kind: 'mask', power: 7, origin: 'Владелец исчезает каждую годовщину' },
+  { name: 'Лицо Стонущего', kind: 'mask', power: 6, origin: 'Сшит из теней Чёрного леса' },
+  { name: 'Щит Старого Города', kind: 'weapon', power: 5, origin: 'Стоял у ворот гильдии' },
+  { name: 'Сердце Забытого Мира', kind: 'amulet', power: 8, origin: 'Бьётся в такт чужому времени' },
 ];
 
-export const CASES: { title: string; desc: string; clues: string[] }[] = [
-  { title: 'Пропавший архивариус', desc: 'Из городского архива исчез хранитель — вместе с древними свитками.', clues: ['В архиве найден потайной ход', 'Свидетель видел человека в маске', 'Свитки спрятаны в подземелье'] },
-  { title: 'Кровь на мостовой', desc: 'В переулке найдено тело. Орудие — серебряный клинок.', clues: ['На клинке — герб древнего рода', 'Свидетель слышал спор о артефакте', 'Убийца — наёмник из гильдии'] },
-  { title: 'Шёпот в стенах', desc: 'В старом доме по ночам слышат голоса. Жильцы покидают квартиры.', clues: ['В подвале обнаружен тайник', 'Голоса — след старого ритуала', 'В тайнике лежит книга заклинаний'] },
-  { title: 'Пропавшая реликвия', desc: 'Из музея украден артефакт, который не могли вынести за порог.', clues: ['Замок открыт изнутри', 'На полу — следы волшебной пыли', 'Похититель — сотрудник музея'] },
-  { title: 'Эпидемия в нижнем городе', desc: 'Болезнь распространяется слишком быстро для обычной.', clues: ['Источники заражены водой', 'Болезнь — след магии', 'Заклинатель живёт у канала'] },
-  { title: 'Долг крови', desc: 'Две семьи обвиняют друг друга в древнем убийстве.', clues: ['В архивах найдено признание', 'Убийство было подстроено', 'Письмо хранится у старейшины'] },
-  { title: 'Сектанты в катакомбах', desc: 'Под городом исчезают люди. Вход в катакомбы — за старым собором.', clues: ['Найден тайный вход', 'Сектанты поклоняются древнему', 'Жертвы содержатся в зале'] },
-  { title: 'Призрак оперы', desc: 'В театре видят призрака. Директор отказывается комментировать.', clues: ['Призрак — живой человек', 'Он шантажирует директора', 'Ключ — в старой гримёрке'] },
+/** Годовой эффект артефакта по роду. */
+export const ARTIFACT_EFFECTS: Record<string, { stat: string; per: number; label: string }[]> = {
+  weapon: [
+    { stat: 'strength', per: 0.14, label: 'сила растёт' },
+    { stat: 'reputation', per: 0.08, label: 'боевая слава' },
+  ],
+  amulet: [
+    { stat: 'selfControl', per: 0.12, label: 'контроль' },
+    { stat: 'suspicion', per: -0.1, label: 'меньше подозрений' },
+  ],
+  book: [
+    { stat: 'intelligence', per: 0.12, label: 'интеллект' },
+    { stat: 'magic', per: 0.08, label: 'магия' },
+  ],
+  crown: [
+    { stat: 'influence', per: 0.12, label: 'влияние' },
+    { stat: 'reputation', per: 0.08, label: 'статус' },
+  ],
+  ring: [
+    { stat: 'stability', per: 0.1, label: 'стабильность' },
+    { stat: 'health', per: 0.06, label: 'здоровье' },
+  ],
+  mask: [
+    { stat: 'agility', per: 0.12, label: 'ловкость' },
+    { stat: 'suspicion', per: -0.12, label: 'маскировка' },
+  ],
+};
+
+export function artifactEffectText(kind: string, power: number): string {
+  const list = ARTIFACT_EFFECTS[kind];
+  if (!list) return 'таинственная сила';
+  return list.map((e) => `${e.label} +${Math.abs(e.per * power).toFixed(1)}/год`).join(' · ');
+}
+
+/** Все предложения недвижимости по id. */
+export const PROPERTY_BY_ID: Map<string, PropertyDef> = new Map(
+  Object.values(PROPERTY_CATALOG).flat().map((x) => [x.id, x]),
+);
+
+export function propertyEffectText(def: PropertyDef): string {
+  if (def.effect) {
+    const sign = def.effect.per > 0 ? '+' : '−';
+    return `${def.effect.label} ${sign}${Math.abs(def.effect.per)}/год`;
+  }
+  return def.desc ?? '';
+}
+
+// ─── Болезни ────────────────────────────────────────────────────────────────
+export interface IllnessDef {
+  id: string;
+  name: string;
+  sev: number;      // базовая тяжесть
+  drain: number;    // урона здоровью в год
+  cure: number;     // базовый шанс лечения
+  price: number;    // цена лечения в лечебнице
+  freq: number;     // вес при заражении
+  magical?: boolean;
+  minAge?: number;
+}
+
+export const ILLNESSES: IllnessDef[] = [
+  { id: 'flu', name: 'Грипп', sev: 8, drain: 1, cure: 0.8, price: 500, freq: 30 },
+  { id: 'fever', name: 'Лихорадка', sev: 16, drain: 2.2, cure: 0.65, price: 1400, freq: 16 },
+  { id: 'infection', name: 'Раневая инфекция', sev: 14, drain: 2, cure: 0.7, price: 1200, freq: 13 },
+  { id: 'anemia', name: 'Анемия', sev: 11, drain: 1.4, cure: 0.72, price: 900, freq: 12 },
+  { id: 'consumption', name: 'Чахотка', sev: 22, drain: 3, cure: 0.5, price: 2600, freq: 8 },
+  { id: 'plague', name: 'Чума', sev: 36, drain: 5, cure: 0.4, price: 5000, freq: 3 },
+  { id: 'curse_fever', name: 'Проклятая лихорадка', sev: 26, drain: 3.4, cure: 0.45, price: 3500, freq: 6, magical: true },
+  { id: 'rot', name: 'Гниль', sev: 30, drain: 4, cure: 0.45, price: 3000, freq: 5, magical: true },
+  { id: 'madness', name: 'Безумие', sev: 22, drain: 2, cure: 0.5, price: 3000, freq: 5, magical: true },
+  { id: 'oldage', name: 'Старческая слабость', sev: 18, drain: 1.8, cure: 0.3, price: 2000, freq: 9, minAge: 60 },
 ];
 
-export const ENDINGS = [
-  { id: 'legend', title: 'Легенда', cond: 'Известность ≥ 85 и легенды о тебе', desc: 'О тебе рассказывают истории. Ими пугают детей и утешают стариков.' },
-  { id: 'dynasty', title: 'Основатель династии', cond: 'Династия могущественна', desc: 'Твой род переживёт века. Его имя вырубят на камне.' },
-  { id: 'dark', title: 'Тёмный владыка', cond: 'Криминал/политика ≥ 80', desc: 'Ты держал город в тени. Страх — тоже память.' },
-  { id: 'sage', title: 'Хранитель знаний', cond: 'Академическая репутация ≥ 80', desc: 'Твои записки изучают в академиях. Ты стал частью истории.' },
-  { id: 'war', title: 'Павший на войне', cond: 'Смерть в войне', desc: 'Ты умер так, как жил — в гуще событий.' },
-  { id: 'ascended', title: 'Вознесшийся', cond: 'Магия ≥ 90 в космическую эпоху', desc: 'Ты перестал быть просто существом. Оставшиеся смотрят в небо.' },
-  { id: 'forgotten', title: 'Забытый', cond: 'Низкие показатели', desc: 'Мир не заметил твоего ухода. Но ты жил — и это было.' },
-];
+export function illnessById(id: string): IllnessDef | undefined {
+  return ILLNESSES.find((x) => x.id === id);
+}

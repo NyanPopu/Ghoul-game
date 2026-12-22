@@ -1,5 +1,5 @@
-import { UI } from './ui';
 import './style.css';
+import { mountGame } from './ui';
 
-const root = document.getElementById('app')!;
-new UI(root);
+const root = document.getElementById('app');
+if (root) mountGame(root);

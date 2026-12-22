@@ -1,668 +1,1559 @@
-// ─── Живой мир: симуляция населения, семей, организаций, войн и истории ─────
-import { Rng, clamp } from './core';
-import { ERAS, JOBS, MAJORS, SETTLEMENTS, SPECIES_MAP } from './data';
-import { inheritSpecies, inheritStats, makePerson, randomSpecies, speciesOf } from './model';
-import type { HistoryEvent, Legend, Person, Org, Settlement, War, World } from './types';
+// ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
+import { clamp, fmtMoney, makeRng, type Rng } from './core';
+import { CALLINGS, CRESTS, ERAS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
+import { RACES, SECRET_FORMS, type RaceDef } from './races';
+import {
+  addRel, ageOf, ensureRel, lifespanOf, personAlive,
+  spawnChild, worldRng, type World,
+} from './model';
+import type { GameEvent, Person, World as W, Faction } from './types';
+import { RACE_STORIES } from './events';
 
-const MAX_POP = 620;
+export { ageOf, addRel, ensureRel, getRel, personAlive } from './model';
+export type { World } from './model';
 
-export function eraOf(w: World) {
-  return ERAS[w.eraIndex];
+// ─── Запись в историю ───────────────────────────────────────────────────────
+export function recordHistory(w: W, type: string, title: string, text: string, people: number[]): void {
+  w.history.push({ year: w.year, type, title, text, people });
+  if (w.history.length > 4000) w.history.splice(0, 1500);
 }
 
-export function updateEra(w: World, rng: Rng): boolean {
-  let idx = 0;
-  for (let i = 0; i < ERAS.length; i++) if (w.year >= ERAS[i].from) idx = i;
-  if (idx !== w.eraIndex) {
-    w.eraIndex = idx;
-    recordEvent(w, 'Эпоха', `Началась ${ERAS[idx].name}`, ERAS[idx].desc, 8, [], [], []);
-    // организации адаптируются к новой эпохе
-    for (const org of w.orgs.values()) {
-      org.power = clamp(org.power + rng.range(-10, 14), 5, 100);
-      org.treasury = Math.max(0, org.treasury + rng.range(-15000, 30000));
-      if (rng.chance(0.5)) org.history.push(`${w.year}: адаптация к эпохе «${ERAS[idx].name}».`);
+export function logLine(w: W, text: string): void {
+  w.log.push(`${w.year}|${text}`);
+  if (w.log.length > 1200) w.log.splice(0, 500);
+}
+
+export function bioLine(w: W, p: Person, text: string): void {
+  p.bio.push({ year: w.year, text });
+  if (p.bio.length > 120) p.bio.splice(0, 40);
+  if (p.isPlayer) w.playerChronicle.push(`${w.year}: ${text}`);
+}
+
+// ─── Потребности ────────────────────────────────────────────────────────────
+function tickNeeds(w: W, rng: Rng, p: Person): void {
+  const age = ageOf(w, p);
+  const growth = age < 18 ? 1.6 : 1.1;
+  p.needs.hunger = clamp(p.needs.hunger + 22 * growth);
+  p.needs.energy = clamp(p.needs.energy - rng.range(6, 16));
+  if (p.needs.hunger > 70) p.stats.health = clamp(p.stats.health - rng.range(3, 9));
+  if (p.needs.hunger > 85) p.stats.selfControl = clamp(p.stats.selfControl - rng.range(2, 6));
+  if (p.needs.hunger < 30 && p.needs.energy > 50) p.stats.health = clamp(p.stats.health + rng.range(1, 3));
+  if (p.needs.mood > 60 && p.needs.hunger < 50) p.stats.stability = clamp(p.stats.stability + 1);
+  if (p.pets.length) p.needs.mood = clamp(p.needs.mood + Math.min(6, p.pets.length * 2));
+  const season = w.year % 4;
+  if (season === 0) p.needs.energy = clamp(p.needs.energy - 3);   // зима
+  if (season === 2) p.needs.mood = clamp(p.needs.mood + 2);      // лето
+  if (season === 3) p.needs.mood = clamp(p.needs.mood - 1);      // осень
+  // автоматические мелкие траты на еду
+  const food = Math.min(p.money, 40 + age * 2);
+  if (food > 0) {
+    p.money -= food;
+    p.needs.hunger = clamp(p.needs.hunger - rng.range(35, 60));
+    p.needs.mood = clamp(p.needs.mood + 2);
+  } else {
+    p.needs.mood = clamp(p.needs.mood - 5);
+  }
+}
+
+// ─── Расовые механики ───────────────────────────────────────────────────────
+function tickRace(w: W, rng: Rng, p: Person): void {
+  const def: RaceDef = RACES[p.race];
+  if (p.race === 'human') return;
+  const age = ageOf(w, p);
+
+  for (const g of def.gauges) {
+    const growth = def.growth[g.id];
+    if (growth != null) p.gauges[g.id] = clamp((p.gauges[g.id] ?? 0) + growth + rng.range(-2, 2));
+  }
+
+  switch (p.race) {
+    case 'vampire': {
+      // жажда тянет самоконтроль
+      const thirst = p.gauges.thirst ?? 0;
+      if (thirst > 75) {
+        p.stats.selfControl = clamp(p.stats.selfControl - rng.range(2, 7));
+        p.needs.mood = clamp(p.needs.mood - 4);
+      }
+      if (thirst > 92 && rng.chance(0.25)) {
+        recordHistory(w, 'Тьма', `${p.name} ${p.surname} потерял(а) контроль`, 'Жажда взяла верх — ночью были слышны крики.', [p.id]);
+        bioLine(w, p, 'Потерял(а) контроль над жаждой.');
+        p.stats.reputation = clamp(p.stats.reputation - 6);
+        p.stats.suspicion = clamp(p.stats.suspicion + 10);
+        p.gauges.thirst = 40;
+      }
+      if (age > 120 && (p.gauges.sunResist ?? 0) < 40 && rng.chance(0.05)) {
+        // редкое событие: солнце настигло
+      }
+      break;
     }
-    return true;
+    case 'werewolf': {
+      p.gauges.moon = clamp((p.gauges.moon ?? 0) + 8);
+      const ctrl = p.gauges.control ?? 50;
+      if (ctrl < 30 && rng.chance(0.2)) {
+        recordHistory(w, 'Зверь', `${p.name} ${p.surname} не удержал(а) облик`, 'Во время стресса зверь вырвался на свободу.', [p.id]);
+        bioLine(w, p, 'Зверь вырвался на волю.');
+        p.stats.reputation = clamp(p.stats.reputation - 5);
+        p.stats.suspicion = clamp(p.stats.suspicion + 8);
+        p.gauges.control = clamp(ctrl + 20);
+      }
+      break;
+    }
+    case 'wendigo': {
+      const hunger = p.gauges.hunger ?? 0;
+      if (hunger > 80) {
+        p.stats.selfControl = clamp(p.stats.selfControl - rng.range(3, 8));
+        p.stats.humanity = clamp(p.stats.humanity - rng.range(1, 4));
+        p.gauges.humanityG = clamp((p.gauges.humanityG ?? 60) - rng.range(1, 3));
+      }
+      if ((p.gauges.humanityG ?? 60) < 15 && rng.chance(0.15)) {
+        recordHistory(w, 'Проклятие', `${p.name} ${p.surname} почти утратил(а) человечность`, 'Голод почти стёр личность.', [p.id]);
+        bioLine(w, p, 'Боролся(лась) за сохранение личности.');
+        p.stats.humanity = clamp(p.stats.humanity - 5);
+      }
+      break;
+    }
+    case 'lich': {
+      p.gauges.anchor = clamp((p.gauges.anchor ?? 80) - 1);
+      p.gauges.mind = clamp((p.gauges.mind ?? 75) - rng.range(0, 2));
+      if ((p.gauges.mind ?? 75) < 25 && rng.chance(0.12)) {
+        p.memories.push('забыл(а) важное воспоминание');
+        bioLine(w, p, 'Память начала подводить: воспоминания тают.');
+        p.stats.intelligence = clamp(p.stats.intelligence - 3);
+      }
+      if ((p.gauges.anchor ?? 80) <= 5) {
+        killPerson(w, rng, p, 'Якорь жизни разрушен');
+      }
+      break;
+    }
+    case 'kitsune': {
+      if ((p.gauges.spirit ?? 60) < 20) p.stats.stability = clamp(p.stats.stability - 2);
+      break;
+    }
+    case 'fallen': {
+      const bal = p.gauges.balance ?? 55;
+      if (bal < 30) p.stats.stability = clamp(p.stats.stability - 3);
+      if (bal > 70) p.stats.humanity = clamp(p.stats.humanity + 1);
+      break;
+    }
+    case 'ghost': {
+      p.gauges.ether = clamp((p.gauges.ether ?? 60) - 1);
+      if ((p.gauges.ether ?? 60) <= 5) {
+        killPerson(w, rng, p, 'Дух растворился: привязанность иссякла');
+      }
+      break;
+    }
+    default:
+      break;
   }
-  return false;
-}
 
-let evSeq = 1;
-
-export function recordEvent(w: World, type: string, title: string, text: string, importance: number, people: number[] = [], families: number[] = [], orgs: number[] = []): void {
-  const e: HistoryEvent = { id: evSeq++, year: w.year, era: eraOf(w).name, type, title, text, importance, people, families, orgs };
-  w.history.push(e);
-  if (w.history.length > 6000) {
-    // выбрасываем наименее важные старые записи
-    const keep = w.history.filter((h, i) => i < 400 || h.importance >= 5 || i > w.history.length - 3000);
-    w.history = keep;
+  // эволюция рангов
+  const stageCount = def.stages.length;
+  const neededXp = 80 + p.rank * 120;
+  if (p.rank < stageCount - 1 && p.stats.xp >= neededXp && age > 16 + p.rank * 12) {
+    p.rank++;
+    p.stats.xp = 0;
+    p.stats.level++;
+    recordHistory(w, 'Сила', `${p.name} ${p.surname}: новый ранг — ${def.stages[p.rank]}`, 'Сила расы открыла новый уровень.', [p.id]);
+    bioLine(w, p, `Достигнут ранг «${def.stages[p.rank]}».`);
+    if (p.isPlayer) w.flags['rank_up'] = w.year;
+    // открываются способности нового ранга
+    for (const ab of def.abilities) {
+      if (ab.unlockLevel === p.rank && !p.abilities.includes(ab.id)) p.abilities.push(ab.id);
+    }
+  }
+  // стартовые способности
+  for (const ab of def.abilities) {
+    if (ab.unlockLevel === 0 && !p.abilities.includes(ab.id) && (age >= 10 || p.race !== 'hybrid')) p.abilities.push(ab.id);
   }
 }
 
-export function alivePeople(w: World): Person[] {
-  const out: Person[] = [];
-  for (const p of w.people.values()) if (p.alive) out.push(p);
-  return out;
+// ─── Работа, учёба, деньги ──────────────────────────────────────────────────
+/** Годовой доход пенсионера: зависит от карьерного роста. */
+export function pensionOf(p: Person): number {
+  return 1200 + (p.careerLevel ?? 0) * 900;
 }
 
-export function ageOf(w: World, p: Person) {
-  return w.year - p.born;
-}
-
-function lifespanOf(p: Person): number {
-  const sp = speciesOf(p.species);
-  const [a, b] = sp.lifespan;
-  // здоровье и магия продлевают жизнь
-  const bonus = (p.stats.health - 60) * 0.6 + (p.stats.magic - 40) * 0.35;
-  return Math.round(a + (b - a) * 0.45 + bonus);
-}
-
-export function killPerson(w: World, p: Person, cause: string, importance = 3): void {
-  if (!p.alive) return;
-  p.alive = false;
-  p.died = w.year;
-  p.causeOfDeath = cause;
-  w.stats.deaths++;
-  const fam = p.familyId != null ? w.families.get(p.familyId) : null;
-  if (fam) {
-    fam.members = fam.members.filter((id) => id !== p.id || w.people.get(id)?.alive);
+function tickJob(w: W, rng: Rng, p: Person): void {
+  if (p.jailedUntil != null && p.jailedUntil > w.year) return; // в тюрьме
+  const age = ageOf(w, p);
+  // пенсия: кто вышел на пенсию — получает годовой доход без работы
+  if (w.flags[`retired_${p.id}`] === true) {
+    if (age >= 65) {
+      p.money += pensionOf(p);
+      p.stats.xp += 5;
+      return;
+    }
+    w.flags[`retired_${p.id}`] = false; // моложе 65 (новая жизнь) — отмена
   }
-  if (importance >= 5 || p.isPlayer) {
-    recordEvent(w, 'Смерть', `Умер(ла) ${p.name} ${p.surname}`, `${p.name} ${p.surname} (${speciesOf(p.species).name.toLowerCase()}) умер(ла): ${cause}.`, importance, [p.id], fam ? [fam.id] : [], []);
-  }
-  // близкие узнают о смерти
-  if (!p.isPlayer && w.playerId != null) {
-    const pl = w.people.get(w.playerId);
-    if (pl && pl.alive) {
-      const rel = getRel(pl, p.id);
-      if (rel) {
-        const label = rel.type === 'parent' ? 'родитель' : rel.type === 'child' ? 'ребёнок' : rel.type === 'spouse' ? 'супруг(а)' : rel.type === 'sibling' ? 'брат/сестра' : rel.type === 'friend' ? 'друг' : 'близкий человек';
-        w.log.push(`${w.year}|Умер(ла) ${p.name} ${p.surname} — твой ${label}. Причина: ${cause}.`);
-        pl.stats.happiness = clamp(pl.stats.happiness - (rel.type === 'child' || rel.type === 'spouse' ? 15 : 8), 0, 100);
-        pl.stats.sanity = clamp(pl.stats.sanity - 4, 0, 100);
+  if (p.school) {
+    const sch = SCHOOLS.find((s) => s.id === p.school);
+    if (sch) {
+      if (age >= 6 + (sch.id === 'university' ? 12 : 0) && rng.chance(0.9)) {
+        // учится — учится
+        p.stats.intelligence = clamp(p.stats.intelligence + rng.range(1, 4));
+        p.stats.xp += 20;
+        p.money = Math.max(0, p.money - sch.cost / 10);
+      }
+      const yearsIn = w.year - (w.flags[`school_${p.id}`] as number ?? w.year);
+      const startAge = (w.flags[`schoolAge_${p.id}`] as number) ?? 6;
+      if (age >= startAge + sch.years) {
+        p.school = null;
+        p.education = sch.name;
+        bioLine(w, p, `Окончил(а) ${sch.name}.`);
+        if (p.isPlayer) logLine(w, `Ты окончил(а) ${sch.name}!`);
+        void yearsIn;
       }
     }
-  }
-  inherit(w, p);
-  if (p.isPlayer) {
-    w.playerDead = true;
-  }
-}
-
-/** Наследство: деньги, артефакты, титулы, долги. */
-export function inherit(w: World, p: Person): void {
-  const heirs = p.children.map((id) => w.people.get(id)).filter((c): c is Person => !!c && c.alive);
-  if (!heirs.length) {
-    // выморочное имущество уходит роду или государству
-    const fam = p.familyId != null ? w.families.get(p.familyId) : null;
-    if (fam) fam.wealth += Math.max(0, p.money) * 0.5;
-    for (const aid of p.artifacts) {
-      const a = w.artifacts.get(aid);
-      if (a) { a.owner = null; a.history.push({ year: w.year, owner: null, note: 'Утрачен после смерти владельца.' }); }
-    }
-    p.artifacts = [];
     return;
   }
-  const willId = w.wills[String(p.id)];
-  const chosen = willId ? heirs.find((h) => h.id === willId) : null;
-  const share = Math.round(p.money / heirs.length);
-  heirs.forEach((h, i) => {
-    h.money += share;
-    if (i === 0 || (chosen && h.id === chosen.id)) {
-      h.artifacts.push(...p.artifacts);
-      for (const aid of p.artifacts) {
-        const a = w.artifacts.get(aid);
-        if (a) { a.owner = h.id; a.history.push({ year: w.year, owner: h.id, note: `Унаследован ${h.name} ${h.surname}.` }); }
-      }
-      h.titles.push(...p.titles.filter((t) => !h.titles.includes(t)));
-      h.ventures.push(...p.ventures);
-      p.ventures = [];
-      if (chosen && h.id === chosen.id) recordEvent(w, 'Наследство', `Исполнено завещание ${p.name}`, `${h.name} ${h.surname} получил(а) наследство по завещанию.`, 4, [h.id], h.familyId != null ? [h.familyId] : [], []);
+  if (p.job) {
+    // NPC уходят на пенсию в 65+
+    if (!p.isPlayer && age >= 65 && rng.chance(0.3)) {
+      p.job = null;
+      w.flags[`retired_${p.id}`] = true;
+      bioLine(w, p, 'Вышел(ла) на пенсию.');
+      return;
     }
-  });
-  // споры о наследстве
-  if (heirs.length > 1 && p.money > 20000) {
-    const fam = p.familyId != null ? w.families.get(p.familyId) : null;
-    recordEvent(w, 'Наследство', 'Спор о наследстве', `Наследники ${p.surname} делят имущество на сумму ${Math.round(p.money)}.`, 4, heirs.map((h) => h.id), fam ? [fam.id] : [], []);
-    heirs.forEach((h, i) => {
-      if (i > 0 && Math.random() < 0.5) h.rep.family = clamp(h.rep.family - 3, 0, 100);
+    // NPC увольняют: экономика не жалеет (авто-поиск найдёт новое место)
+    if (!p.isPlayer && age < 65 && rng.chance(0.04)) {
+      p.job = null;
+      bioLine(w, p, 'Уволен(а) с работы.');
+      return;
+    }
+    const job = JOBS.find((j) => j.id === p.job);
+    if (job) {
+      const statVal = (p.stats as unknown as Record<string, number>)[job.stat] ?? 30;
+      const era = eraOfYear(w.year);
+      const mult = (1 + p.careerLevel * 0.4 + statVal / 200) * era.tech;
+      p.money += Math.round(job.pay * mult);
+      p.stats.xp += 15;
+      if (p.careerLevel < 5 && rng.chance(0.08 + statVal / 800)) {
+        p.careerLevel++;
+        bioLine(w, p, `Повышение на работе: ${job.name}.`);
+        if (p.isPlayer) logLine(w, `Повышение! Теперь ты ${job.name} (ур.${p.careerLevel}).`);
+      }
+    }
+  } else if (age >= 18 && age < 75 && p.education !== null && w.flags[`retired_${p.id}`] !== true) {
+    // ищет работу сам
+    const avail = JOBS.filter((j) => (!j.races || j.races.includes(p.race)) && j.minLevel <= Math.max(1, Math.floor(p.stats.level + (p.stats as unknown as Record<string, number>)[j.stat] / 40)));
+    if (avail.length && rng.chance(0.5)) {
+      const job = rng.pick(avail);
+      p.job = job.id;
+      bioLine(w, p, `Устроился(лась) на работу: ${job.name}.`);
+      if (p.isPlayer) logLine(w, `Новая работа: ${job.name}.`);
+    }
+  } else if (age >= 18 && age < 75 && p.education === null && w.flags[`retired_${p.id}`] !== true && rng.chance(0.3)) {
+    const avail = JOBS.filter((j) => (!j.races || j.races.includes(p.race)) && j.minLevel <= 1);
+    if (avail.length) {
+      p.job = rng.pick(avail).id;
+      bioLine(w, p, `Нашёл(ла) работу без образования: ${JOBS.find((j) => j.id === p.job)?.name}.`);
+    }
+  }
+}
+
+// ─── Отношения и семьи NPC ──────────────────────────────────────────────────
+const REL_ORDER: Record<string, number> = { crush: 1.5, ex: 0.5,
+  stranger: 0, acquaintance: 1, friend: 2, bestfriend: 3, rival: 2, enemy: 3,
+  lover: 4, partner: 4, spouse: 5, relative: 4, mentor: 3, student: 3, ally: 3, faction: 3,
+};
+
+function upgradeRel(a: Person, b: Person, year: number): void {
+  const { a: ra } = ensureRel(a, b, year);
+  const score = ra.trust * 0.4 + ra.affection * 0.4 + ra.respect * 0.2;
+  const cur = REL_ORDER[ra.type] ?? 0;
+  if (ra.grudge > 70 && cur < 4) {
+    ra.type = 'enemy';
+  } else if (ra.attraction > 65 && ra.affection > 40 && cur < 3 && ra.met && ageOfSafe(a, b)) {
+    ra.type = 'crush';
+  } else if (ra.met && ra.affection >= 65 && ra.trust >= 40 && cur < 3) {
+    // крепкая привязанность и доверие — дружба даже без «скорости» score
+    ra.type = 'friend';
+  } else if (score > 75 && cur < 4 && ra.met && ra.type !== 'crush') {
+    ra.type = 'friend';
+    if (score > 90 && cur < 3) ra.type = 'bestfriend';
+  } else if (score > 85 && cur < 5 && ra.affection > 70 && ra.attraction > 50 && ageOfSafe(a, b) && cur >= 3) {
+    ra.type = ra.type === 'spouse' ? 'spouse' : 'partner';
+  }
+}
+
+function ageOfSafe(a: Person, b: Person): boolean {
+  const ya = a.born;
+  const yb = b.born;
+  return Math.abs(ya - yb) < 120 || Math.max(ya, yb) - Math.min(ya, yb) < 120;
+}
+
+function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void {
+  const age = ageOf(w, p);
+  // знакомства: случайная выборка вместо полного скана мира
+  if (age >= 6 && rng.chance(0.35)) {
+    const candidates: Person[] = [];
+    for (let i = 0; i < 12 && aliveList.length > 0; i++) {
+      const o = aliveList[rng.range(0, aliveList.length - 1)];
+      if (o.id !== p.id && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 90) candidates.push(o);
+    }
+    if (candidates.length) {
+      const other = rng.pick(candidates);
+      const { a, b } = ensureRel(p, other, w.year);
+      if (!a.met && rng.chance(0.7)) {
+        a.met = true;
+        b.met = true;
+        a.knowledge = 'personal';
+        b.knowledge = 'personal';
+        a.affection = clamp(a.affection + rng.range(5, 25));
+        b.affection = clamp(b.affection + rng.range(5, 25));
+        if (p.isPlayer || other.isPlayer) logLine(w, `Знакомство: ${p.name} ${p.surname} ↔ ${other.name} ${other.surname}`);
+      }
+    }
+  }
+  // деградация и рост отношений
+  for (const r of p.rels) {
+    const other = w.people.get(r.with);
+    if (!other) continue;
+    if (r.met && r.affection > 0 && rng.chance(0.4)) r.affection = clamp(r.affection + rng.range(-3, 3));
+    if (r.met && r.affection >= 55 && age >= 16 && rng.chance(0.3)) r.attraction = clamp(r.attraction + rng.range(1, 5));
+    // доверие растёт к тем, кого любишь: без этого дружба не случается никогда
+    if (r.met && r.affection >= 60 && r.trust < 95 && rng.chance(0.25)) r.trust = clamp(r.trust + rng.range(1, 4));
+    if (r.type === 'student' && other.died == null && ageOf(w, other) < 70) {
+      other.stats.xp += 12;
+      other.stats.intelligence = clamp(other.stats.intelligence + 0.4);
+      p.rep.academic = clamp(p.rep.academic + 0.3);
+      if (p.isPlayer && rng.chance(0.25)) logLine(w, `Ученик ${other.name} ${other.surname} подрос в знаниях.`);
+    }
+    if (r.met && r.affection < 25 && rng.chance(0.2)) r.attraction = clamp(r.attraction - 2);
+    if (r.trust > 0 && rng.chance(0.2)) r.trust = clamp(r.trust - 1);
+    if (other.died != null) r.fear = clamp(r.fear - 1);
+    upgradeRel(p, other, w.year);
+  }
+  // брак и дети у NPC (игрок женится только по своему решению)
+  if (!p.isPlayer && age >= 18 && age < 70 && p.spouseIds.length === 0 && p.children.length < 6 && rng.chance(0.12)) {
+    const candidates: Person[] = [];
+    for (let i = 0; i < 15 && aliveList.length > 0; i++) {
+      const o = aliveList[rng.range(0, aliveList.length - 1)];
+      if (o.id !== p.id && !o.isPlayer && o.spouseIds.length === 0 && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 25 &&
+          orientationOk(p, o)) candidates.push(o);
+    }
+    if (candidates.length) {
+      const partner = rng.pick(candidates);
+      marry(w, rng, p, partner);
+    }
+  }
+  const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((s): s is Person => !!s);
+  if (spouse && !p.isPlayer && !spouse.isPlayer && (w.flags['_alive'] as number) < POP_CAP && rng.chance(0.12)) {
+    if (ageOf(w, p) >= 18 && ageOf(w, spouse) >= 18 && p.children.length < 5 && spouse.children.length < 5 && rng.chance(0.4)) {
+      spawnChild(w, rng, p, spouse);
+      bioLine(w, p, `Родился ребёнок в семье ${p.surname}.`);
+      if (p.isPlayer) logLine(w, `Родился ребёнок: ${p.children.length}-й по счёту!`);
+      w.flags['_alive'] = (w.flags['_alive'] as number) + 1;
+    }
+  }
+  // разводы
+  if (spouse && !p.isPlayer && !spouse.isPlayer && rng.chance(0.04)) {
+    divorce(w, rng, p, spouse);
+  }
+  // ограничение числа связей: семья и знакомства важнее случайных
+  if (p.rels.length > 90) {
+    const keep = new Set<number>([...p.parents, ...p.children, ...p.spouseIds, ...p.exIds]);
+    p.rels.sort((a, b) => {
+      const pa = (keep.has(a.with) ? 1000 : 0) + (a.met ? 500 : 0) + a.affection + a.trust;
+      const pb = (keep.has(b.with) ? 1000 : 0) + (b.met ? 500 : 0) + b.affection + b.trust;
+      return pb - pa;
     });
-  }
-  p.artifacts = [];
-  p.money = 0;
-}
-
-// ── отношения ──────────────────────────────────────────────────────────────
-export function getRel(a: Person, bId: number) {
-  return a.rels.find((r) => r.with === bId);
-}
-
-const REL_RANK: Record<string, number> = { enemy: 0, rival: 0, ex: 1, friend: 2, relative: 2, sibling: 2, parent: 3, child: 3, lover: 3, spouse: 4 };
-
-export function addRel(a: Person, b: Person, type: Person['rels'][0]['type'], sym = 0, trust = 30, romance = 0): void {
-  let r = getRel(a, b.id);
-  if (!r) {
-    a.rels.push({ with: b.id, type, sympathy: sym, trust, romance, since: 0 });
-    return;
-  }
-  // не понижаем статус связи (супруг не становится «другом»)
-  if ((REL_RANK[type] || 0) > (REL_RANK[r.type] || 0)) r.type = type;
-  r.sympathy = clamp(r.sympathy + sym, -100, 100);
-  r.trust = clamp(r.trust + trust, 0, 100);
-  r.romance = clamp(r.romance + romance, 0, 100);
-}
-
-export function relScore(a: Person, bId: number): number {
-  const r = getRel(a, bId);
-  if (!r) return 0;
-  return r.sympathy * 0.5 + r.trust * 0.3 + r.romance * 0.2;
-}
-
-// ── основной шаг года ─────────────────────────────────────────────────────
-export function yearTick(w: World, rng: Rng): void {
-  w.year++;
-  updateEra(w, rng);
-  const era = eraOf(w);
-  // технологический прогресс
-  w.tech = clamp(w.tech + rng.range(0, 2) + (w.year % 7 === 0 ? 1 : 0), 0, 400);
-  if (w.tech > era.tech + 120 && w.eraIndex < ERAS.length - 1) {
-    // эпоха может смениться раньше времени при прорыве
-    w.eraIndex++;
-    recordEvent(w, 'Прорыв', `Технологический прорыв`, `Мир перешагнул в ${ERAS[w.eraIndex].name} раньше срока.`, 7, [], [], []);
-  }
-
-  const people = alivePeople(w);
-  const pop = people.length;
-
-  // ── жизненный цикл NPC
-  for (const p of people) {
-    const age = w.year - p.born;
-    // смерть от старости
-    if (age > lifespanOf(p)) {
-      killPerson(w, p, 'старость', p.rep.public > 60 ? 6 : 2);
-      continue;
-    }
-    if (age > 40 && rng.chance(0.004 + Math.max(0, age - 55) * 0.0012)) {
-      killPerson(w, p, 'болезнь', 2);
-      continue;
-    }
-    // дрейф характеристик
-    p.stats.health = clamp(p.stats.health - (age > 45 ? rng.range(0, 1) : 0), 1, 100);
-    p.stats.magic = clamp(p.stats.magic + (p.species === 'witch' || p.species === 'fae' ? rng.range(0, 1) : 0), 1, 100);
-    p.rep.human = clamp(p.rep.human + rng.range(-1, 1), 0, 100);
-    p.rep.supernatural = clamp(p.rep.supernatural + rng.range(-1, 1), 0, 100);
-    if (p.money < 0 && rng.chance(0.2)) p.money += Math.round(-p.money * 0.1);
-
-    if (!p.isPlayer && rng.chance(0.45)) lifeDecision(w, rng, p, age, people);
-  }
-
-  // ── рождаемость (компенсирует смертность)
-  const women = people.filter((p) => p.alive && !p.isPlayer && p.gender === 'f' && w.year - p.born >= 18 && w.year - p.born <= 46);
-  const targetBirths = Math.max(0, Math.min(14, Math.round(pop * 0.022)));
-  let births = 0;
-  for (const m of rng.shuffle(women)) {
-    if (births >= targetBirths || pop + births >= MAX_POP) break;
-    if (rng.chance(0.22)) {
-      const partner = findMate(w, rng, m, people);
-      const child = makeChild(w, rng, m, partner);
-      if (child) births++;
-    }
-  }
-
-  // ── организации
-  for (const org of w.orgs.values()) orgTick(w, rng, org);
-
-  // ── поселения
-  for (const s of w.settlements.values()) settlementTick(w, rng, s);
-
-  // ── новые поселения
-  if (rng.chance(0.006) && w.settlements.size < 14) {
-    const kind = rng.pick(['деревня', 'поселение', 'форт', 'торговый пост', 'убежище', 'святилище']);
-    const sp = rng.pick(['human', 'vampire', 'werewolf', 'witch', 'fae', 'hybrid']);
-    const id = `new_${w.year}_${rng.int(999)}`;
-    const name = rng.pick(['Новый', 'Тихий', 'Старый', 'Лунный', 'Туманный', 'Красный']) + ' ' + rng.pick(['Брод', 'Холм', 'Дол', 'Град', 'Ключ', 'Лес']);
-    w.settlements.set(id, {
-      id, name, kind, population: rng.range(300, 2500), speciesMix: { [sp]: 0.8 },
-      government: (rng.pick(['Совет старейшин', 'Выборное руководство', 'Независимая коммуна', 'Клановое правление']) as Settlement['government']),
-      leader: null, wealth: rng.range(15, 45), danger: rng.range(20, 70), founded: w.year,
-      hidden: rng.chance(0.6), history: [`${w.year}: поселение основано.`],
-    });
-    recordEvent(w, 'Основание', `Основано поселение ${name}`, `В мире появился новый населённый пункт: ${name} (${kind}).`, 4, [], [], []);
-  }
-
-  // ── войны
-  for (const war of w.wars) {
-    if (war.end == null) {
-      war.casualties += rng.range(0, 30);
-      if (rng.chance(0.22) || w.year - war.start > 14) endWar(w, rng, war);
-    }
-  }
-
-  // ── легенды и история
-  if (w.year % 25 === 0) formLegends(w, rng);
-  if (w.year % 12 === 0) majorEvent(w, rng);
-  if (w.eraIndex >= 6) spaceTick(w, rng);
-
-  // ── уборка мира
-  if (w.year % 20 === 0) pruneWorld(w);
-
-  // ── контроль численности
-  const alive = alivePeople(w);
-  if (alive.length > MAX_POP + 60) {
-    const elderly = alive.filter((p) => w.year - p.born > 55).sort((a, b) => (w.year - a.born) - (w.year - b.born));
-    for (const p of elderly.slice(0, alive.length - MAX_POP)) killPerson(w, p, 'старость', 1);
+    p.rels = p.rels.slice(0, 90);
   }
 }
 
-function lifeDecision(w: World, rng: Rng, p: Person, age: number, pool: Person[]): void {
-  const sp = speciesOf(p.species);
-  // образование
-  if (!p.education && age >= 6 && age < 19 && rng.chance(0.25)) {
-    p.education = { institutionId: 'school', stage: 'school', startYear: w.year, endYear: w.year + 6, grades: [], graduated: false };
-  }
-  if (p.education && !p.education.graduated && age <= 25 && rng.chance(0.3)) {
-    const g = rng.range(2, 5);
-    p.education.grades.push(g);
-    if (p.education.grades.length >= 6) {
-      p.education.graduated = true;
-      p.stats.intelligence = clamp(p.stats.intelligence + rng.range(3, 10), 1, 100);
-      if (rng.chance(0.35)) p.education = { ...p.education, stage: 'university', endYear: w.year + 4, degree: rng.pick(MAJORS) };
-    }
-  }
-  // работа
-  if (age >= 18 && !p.job && rng.chance(0.18)) {
-    const list = JOBS[p.species] || JOBS.human;
-    p.job = rng.pick(list);
-    if (rng.chance(0.12) && w.orgs.size) {
-      const org = rng.pick([...w.orgs.values()]);
-      p.employer = org.id;
-      org.members.push({ person: p.id, rank: 0 });
-      p.orgs.push({ orgId: org.id, rank: 0, joined: w.year });
-    }
-  }
-  if (p.job) p.money += rng.range(2, 9) * 100;
-  // романтика
-  if (age >= 18 && age <= 70 && !p.rels.some((r) => r.type === 'spouse' || r.type === 'lover')) {
-    if (rng.chance(0.12)) {
-      const mate = findMate(w, rng, p, pool);
-      if (mate) {
-        const sym = rng.range(20, 70);
-        addRel(p, mate, 'lover', sym, rng.range(20, 60), rng.range(30, 90));
-        addRel(mate, p, 'lover', sym + rng.range(-20, 20), rng.range(20, 60), rng.range(30, 90));
-        if (rng.chance(0.5)) {
-          addRel(p, mate, 'spouse', 10, 30, 40);
-          addRel(mate, p, 'spouse', 10, 30, 40);
-          if (p.gender === 'f' && p.surname !== mate.surname && rng.chance(0.6)) p.surname = mate.surname;
-        }
-      }
-    }
-  }
-  // дети
-  if (p.gender === 'f' && age >= 20 && age <= 44 && p.rels.some((r) => r.type === 'spouse' || r.type === 'lover')) {
-    if (rng.chance(0.16)) {
-      const mate = p.rels.find((r) => r.type === 'spouse' || r.type === 'lover');
-      const father = mate ? w.people.get(mate.with) : null;
-      makeChild(w, rng, p, father || undefined);
-    }
-  }
-  // разводы у NPC
-  const spouseRel = p.rels.find((r) => r.type === 'spouse');
-  if (spouseRel && spouseRel.sympathy < -10 && rng.chance(0.08)) {
-    spouseRel.type = 'ex';
-    spouseRel.married = false;
-    const sp = w.people.get(spouseRel.with);
-    if (sp) {
-      const back = getRel(sp, p.id);
-      if (back) { back.type = 'ex'; back.married = false; }
-      recordEvent(w, 'Семья', `Развод: ${p.name} и ${sp.name}`, `${p.name} ${p.surname} и ${sp.name} ${sp.surname} развелись.`, 3, [p.id, sp.id], p.familyId != null ? [p.familyId] : [], []);
-    }
-  }
-
-  // вступление в организацию
-  if (rng.chance(0.02) && w.orgs.size) {
-    const org = rng.pick([...w.orgs.values()]);
-    if (!org.members.some((m) => m.person === p.id)) {
-      org.members.push({ person: p.id, rank: 0 });
-      p.orgs.push({ orgId: org.id, rank: 0, joined: w.year });
-      p.rep.supernatural = clamp(p.rep.supernatural + 3, 0, 100);
-    }
-  }
-  // повышение
-  for (const o of p.orgs) {
-    const org = w.orgs.get(o.orgId);
-    if (org && rng.chance(0.12) && o.rank < 5) {
-      o.rank = (o.rank + 1) as Person['orgs'][0]['rank'];
-      const m = org.members.find((mm) => mm.person === p.id);
-      if (m) m.rank = o.rank;
-      if (o.rank === 5 && (!org.leader || !w.people.get(org.leader)?.alive)) {
-        org.leader = p.id;
-        recordEvent(w, 'Организация', `Новый лидер: ${org.name}`, `${p.name} ${p.surname} возглавил(а) «${org.name}».`, 5, [p.id], [], [org.id]);
-      }
-    }
-  }
-  // преступления
-  if (rng.chance(0.006 * (1 + sp.aggression))) {
-    p.rep.criminal = clamp(p.rep.criminal + rng.range(2, 8), 0, 100);
-    p.money += rng.range(200, 2000);
-    if (rng.chance(0.15)) recordEvent(w, 'Преступление', 'Тёмное дело', `${p.name} ${p.surname} замешан(а) в тёмном деле в ${p.location}.`, 3, [p.id], [], []);
-  }
-  // конфликты между людьми
-  if (rng.chance(0.03)) {
-    const other = rng.pick(alivePeople(w));
-    if (other.id !== p.id) {
-      const bad = rng.chance(0.5);
-      addRel(p, other, bad ? 'rival' : 'friend', bad ? -rng.range(5, 30) : rng.range(5, 25), rng.range(0, 10), 0);
-      addRel(other, p, bad ? 'rival' : 'friend', bad ? -rng.range(5, 30) : rng.range(5, 25), rng.range(0, 10), 0);
-    }
-  }
-  // память
-  if (rng.chance(0.01)) p.memories.push(`${w.year}: ${rng.pick(['переехал(а)', 'нашёл(ла) друга', 'потерял(а) близкого', 'открыл(а) в себе дар', 'совершил(а) ошибку', 'победил(а) в споре'])}.`);
-}
-
-export function findMate(w: World, rng: Rng, p: Person, pool?: Person[]): Person | null {
-  const base = pool || alivePeople(w);
-  const candidates = base.filter(
-    (o) => o.id !== p.id && o.gender !== p.gender && Math.abs(w.year - o.born - (w.year - p.born)) < 25,
-  );
-  if (!candidates.length) return null;
-  return rng.pick(candidates);
-}
-
-export function makeChild(w: World, rng: Rng, mother: Person, father?: Person | null): Person | null {
-  const fSpecies = father?.species;
-  let { species, hybrid } = fSpecies
-    ? inheritSpecies(rng, mother.species, fSpecies)
-    : { species: mother.species, hybrid: null };
-  // в космическую эпоху рождаются синты
-  if (w.eraIndex >= 6 && rng.chance(0.06)) { species = 'synth'; hybrid = null; }
-  const stats = father ? inheritStats(rng, mother.stats, father.stats, species) : inheritStats(rng, mother.stats, mother.stats, species);
-  const gender = rng.chance(0.5) ? 'm' : 'f';
-  const child = makePerson(w, rng, {
-    gender, born: w.year, species, familyId: mother.familyId, mother: mother.id,
-    father: father?.id ?? null, surname: mother.surname, stats, location: mother.location,
-  });
-  child.hybridOf = hybrid;
-  // редкие генетические дары
-  const parentGifts = [...(w.people.get(mother.id)?.gifts || []), ...(father ? father.gifts : [])];
-  if (parentGifts.length && rng.chance(0.35)) child.gifts.push(rng.pick(parentGifts));
-  mother.children.push(child.id);
-  if (father) father.children.push(child.id);
-  mother.lastBirth = w.year;
-  w.stats.births++;
-  // семейная репутация и запись
-  const fam = mother.familyId != null ? w.families.get(mother.familyId) : null;
-  if (fam) {
-    fam.members.push(child.id);
-    fam.wealth += rng.range(0, 200);
-  }
-  if (mother.rep.public > 55 || (father && father.rep.public > 55)) {
-    recordEvent(w, 'Рождение', `Родился ребёнок`, `У ${mother.name} ${mother.surname} родился ребёнок — ${speciesOf(species).name.toLowerCase()}.`, 4, [child.id, mother.id], fam ? [fam.id] : [], []);
-  }
-  return child;
-}
-
-function orgTick(w: World, rng: Rng, org: Org): void {
-  org.members = org.members.filter((m) => w.people.get(m.person)?.alive);
-  const leaderAlive = org.leader != null && w.people.get(org.leader)?.alive;
-  if (!leaderAlive) {
-    const cand = org.members.slice().sort((a, b) => b.rank - a.rank)[0];
-    org.leader = cand ? cand.person : null;
-    if (org.leader) recordEvent(w, 'Организация', `Смена власти в «${org.name}»`, `Новым главой стал(а) ${w.people.get(org.leader)?.name}.`, 4, [org.leader], [], [org.id]);
-  }
-  org.power = clamp(org.power + rng.range(-2, 2), 5, 100);
-  org.treasury = Math.max(0, org.treasury + rng.range(-2000, 5000));
-  // союзы и вражда
-  if (rng.chance(0.06) && w.orgs.size > 1) {
-    const other = rng.pick([...w.orgs.values()]);
-    if (other.id !== org.id) {
-      if (rng.chance(0.5)) {
-        if (!org.allies.includes(other.id)) { org.allies.push(other.id); other.allies.push(org.id); }
-      } else if (!org.enemies.includes(other.id)) {
-        org.enemies.push(other.id);
-        other.enemies.push(org.id);
-        if (rng.chance(0.25)) startWar(w, rng, org, other);
-      }
-    }
-  }
-  // внутренние конфликты
-  if (rng.chance(0.04)) {
-    org.history.push(`${w.year}: внутренний конфликт — ${rng.pick(['раскол в руководстве', 'переворот', 'утечка секретов', 'бунт младших рангов'])}.`);
-  }
-}
-
-function settlementTick(w: World, rng: Rng, s: Settlement): void {
-  if (s.population <= 0) return;
-  const growth = rng.range(-1, 2) * (s.wealth > 60 ? 1.2 : 0.8);
-  s.population = Math.max(0, Math.round(s.population * (1 + growth / 100)));
-  s.wealth = clamp(s.wealth + rng.range(-2, 2), 5, 100);
-  s.danger = clamp(s.danger + rng.range(-2, 2), 5, 95);
-  // лидер поселения из влиятельного рода
-  if ((!s.leader || !w.people.get(s.leader)?.alive) && rng.chance(0.4)) {
-    const pool = alivePeople(w).filter((p) => p.rep.political > 20 && p.familyId != null);
-    if (pool.length) {
-      const cand = rng.pick(pool);
-      s.leader = cand.id;
-      const fam = w.families.get(cand.familyId!);
-      if (fam) {
-        fam.influence = clamp(fam.influence + 4, 0, 100);
-        fam.titles.push(`Лидер ${s.name}`);
-      }
-      if (rng.chance(0.5)) recordEvent(w, 'Политика', `Новый лидер ${s.name}`, `${cand.name} ${cand.surname} возглавил(а) ${s.name}.`, 4, [cand.id], fam ? [fam.id] : [], []);
-    }
-  }
-  // смена власти
-  if (rng.chance(0.03)) {
-    const gov = ['Монархия', 'Совет старейшин', 'Клановое правление', 'Выборное руководство', 'Теократия', 'Военная власть', 'Независимая коммуна'];
-    const old = s.government;
-    s.government = rng.pick(gov) as Settlement['government'];
-    if (old !== s.government) {
-      s.history.push(`${w.year}: сменился строй — ${old} → ${s.government}.`);
-      recordEvent(w, 'Политика', `Переворот в ${s.name}`, `${s.name}: ${old} уступила место — ${s.government}.`, 4, [], [], []);
-    }
-  }
-  // тайный город может открыться или разрушиться
-  if (s.hidden && rng.chance(0.004)) {
-    s.hidden = false;
-    s.history.push(`${w.year}: тайное поселение раскрыто.`);
-    recordEvent(w, 'Открытие', `${s.name} больше не скрыт`, `Мир узнал о существовании ${s.name}.`, 6, [], [], []);
-  }
-  if (s.hidden && rng.chance(0.0015)) {
-    s.destroyed = w.year;
-    s.population = 0;
-    recordEvent(w, 'Катастрофа', `${s.name} уничтожен`, `Поселение ${s.name} перестало существовать.`, 7, [], [], []);
-  }
-}
-
-function startWar(w: World, rng: Rng, a: Org, b: Org): void {
-  const war: War = {
-    id: w.nextId++,
-    name: `${a.name} против ${b.name}`,
-    start: w.year,
-    end: null,
-    sides: [[a.id], [b.id]],
-    casualties: 0,
-    cause: rng.pick(['спор о территории', 'оскорбление лидера', 'борьба за артефакт', 'идеологический раскол', 'давний долг крови']),
-    winner: null,
+/** Совпадают ли ориентации: нравится ли b персоне a и наоборот. */
+export function orientationOk(a: Person, b: Person): boolean {
+  const likes = (self: Person, other: Person): boolean => {
+    if (self.orientation === 'bi') return true;
+    if (self.orientation === 'homo') return self.gender === other.gender;
+    return self.gender !== other.gender;
   };
-  w.wars.push(war);
-  w.stats.wars++;
-  recordEvent(w, 'Война', `Началась война`, `${war.name}. Причина: ${war.cause}.`, 7, [], [], [a.id, b.id]);
+  return likes(a, b) && likes(b, a);
 }
 
-function endWar(w: World, rng: Rng, war: War): void {
-  war.end = w.year;
-  const winnerSide = rng.chance(0.5) ? 0 : 1;
-  war.winner = war.sides[winnerSide][0];
-  const loser = war.sides[1 - winnerSide][0];
-  const wOrg = w.orgs.get(war.winner);
-  const lOrg = w.orgs.get(loser);
-  if (wOrg) wOrg.power = clamp(wOrg.power + 12, 5, 100);
-  if (lOrg) lOrg.power = clamp(lOrg.power - 12, 5, 100);
-  recordEvent(w, 'Война', `Война завершена`, `${war.name} окончена. Победа: ${wOrg?.name || '—'}. Потери: ${war.casualties}.`, 7, [], [], [war.winner, loser]);
-  // границы меняются — территории переходят
-  if (lOrg && wOrg && rng.chance(0.4)) {
-    wOrg.territory = lOrg.territory;
-    recordEvent(w, 'Политика', 'Границы перерисованы', `${wOrg.name} получила территорию «${lOrg.territory}».`, 5, [], [], [wOrg.id]);
+function canMeetSimple(a: Person, b: Person): boolean {
+  if (a.died != null && b.born > a.died) return false;
+  if (b.died != null && a.born > b.died) return false;
+  return true;
+}
+
+export function marry(w: W, rng: Rng, a: Person, b: Person): void {
+  if (a.spouseIds.includes(b.id) || b.spouseIds.includes(a.id)) return;
+  a.spouseIds.push(b.id);
+  b.spouseIds.push(a.id);
+  w.marriages++;
+  const { a: ra } = ensureRel(a, b, w.year);
+  ra.type = 'spouse';
+  ra.trust = clamp(ra.trust + 30);
+  ra.affection = clamp(ra.affection + 40);
+  ra.loyalty = clamp(ra.loyalty + 40);
+  recordHistory(w, 'Семья', `Брак: ${a.name} ${a.surname} и ${b.name} ${b.surname}`, 'Свадьба объединила две судьбы.', [a.id, b.id]);
+  bioLine(w, a, `Вступил(а) в брак с ${b.name} ${b.surname}.`);
+  bioLine(w, b, `Вступил(а) в брак с ${a.name} ${a.surname}.`);
+}
+
+export function divorce(w: W, rng: Rng, a: Person, b: Person): void {
+  a.spouseIds = a.spouseIds.filter((id) => id !== b.id);
+  b.spouseIds = b.spouseIds.filter((id) => id !== a.id);
+  if (!a.exIds.includes(b.id)) a.exIds.push(b.id);
+  if (!b.exIds.includes(a.id)) b.exIds.push(a.id);
+  const { a: ra, b: rb } = ensureRel(a, b, w.year);
+  ra.type = 'ex';
+  rb.type = 'ex';
+  ra.affection = clamp(ra.affection - 50);
+  rb.affection = clamp(rb.affection - 50);
+  ra.grudge = clamp(ra.grudge + 25);
+  rb.grudge = clamp(rb.grudge + 15);
+  recordHistory(w, 'Семья', `Развод: ${a.name} ${a.surname} и ${b.name} ${b.surname}`, 'Путь разошёлся.', [a.id, b.id]);
+  bioLine(w, a, `Развод с ${b.name} ${b.surname}.`);
+}
+
+// ─── Смерть и наследование ──────────────────────────────────────────────────
+export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
+  if (p.died != null) return;
+  p.died = w.year;
+  p.deathCause = cause;
+  p.isPlayer = false;
+  if (w.playerId === p.id) w.playerDead = true;
+  // утрата супруга игроком — годовая скорбь (событие вне очереди)
+  const alivePl = w.playerId != null ? w.people.get(w.playerId) : null;
+  if (alivePl && alivePl.died == null && alivePl.spouseIds.includes(p.id)) {
+    w.flags[`lost_${alivePl.id}`] = w.year;
+  }
+
+  recordHistory(w, 'Смерть', `${p.name} ${p.surname} умер(ла)`, `${cause}. Возраст: ${ageOf(w, p)}.`, [p.id]);
+  bioLine(w, p, `Смерть: ${cause}.`);
+
+  // фракция: лидерство
+  if (p.factionId != null) {
+    const f = w.factions.get(p.factionId);
+    if (f && f.leaderId === p.id) {
+      const heir = f.members.map((id) => w.people.get(id)).find((m) => m && m.died == null && m.id !== p.id);
+      f.leaderId = heir?.id ?? null;
+      f.history.push(`${w.year}: ${p.name} ${p.surname} покинул(а) фракцию — новым лидером ${heir ? `${heir.name} ${heir.surname}` : 'никто'}.`);
+      recordHistory(w, 'Фракции', `Смена власти: ${f.name}`, heir ? `Новый лидер: ${heir.name} ${heir.surname}.` : 'Фракция осталась без лидера.', [p.id]);
+    }
+    if (f) f.members = f.members.filter((id) => id !== p.id);
+  }
+
+  // наследование
+  const heirs = p.children.map((id) => w.people.get(id)).filter((c): c is Person => !!c && c.died == null);
+  if (heirs.length) {
+    const willId = w.wills[String(p.id)];
+    const chosen = willId ? heirs.find((h) => h.id === willId) : null;
+    if (chosen) {
+      // спор наследников: половина решается в суде
+      const contested = heirs.length > 1 && rng.chance(0.5);
+      const shareMain = contested ? 0.5 : 0.7;
+      if (contested) {
+        recordHistory(w, 'Наследство', `Спор о наследстве ${p.surname}`, `${heirs.length} наследника оспорили волю. Суд поделил имущество поровну.`, heirs.map((h) => h.id));
+        for (const h of heirs) {
+          if (h.id === chosen.id) continue;
+          const rel = h.rels.find((x) => x.with === chosen.id);
+          if (rel) rel.grudge = clamp(rel.grudge + 35);
+          else h.rels.push({ with: chosen.id, type: 'rival', trust: 5, affection: 0, respect: 0, jealousy: 20, grudge: 35, fear: 0, loyalty: 0, attraction: 0, since: w.year, knowledge: 'personal', met: true });
+        }
+      }
+      // завещание: основная доля наследнику
+      const main = Math.round(p.money * shareMain);
+      chosen.money += main;
+      const others = heirs.filter((h) => h.id !== chosen.id);
+      const share = others.length ? Math.round((p.money - main) / others.length) : 0;
+      others.forEach((h) => { h.money += share; });
+    } else {
+      const share = Math.round(p.money / heirs.length);
+      heirs.forEach((h) => { h.money += share; });
+    }
+    const primary = chosen ?? heirs[0];
+    primary.artifacts.push(...p.artifacts);
+    p.artifacts = [];
+    primary.properties.push(...p.properties);
+    p.properties = [];
+    recordHistory(w, 'Наследство', `${p.name} ${p.surname} оставил(а) наследство`, `Наследник: ${primary.name} ${primary.surname}.`, [p.id, primary.id]);
+  }
+  // привязанность призрака: игрок всегда получает шанс существовать дальше
+  const wasPlayer = w.playerId === p.id;
+  if (p.race !== 'ghost' && (wasPlayer || (w.people.size < 800 && rng.chance(0.05)))) {
+    const ghost = spawnChild(w, rng, p, null, { forceRace: 'ghost' });
+    ghost.ghostOf = p.id;
+    ghost.name = p.name;
+    ghost.origin = 'привязанность';
+    bioLine(w, ghost, `${p.name} ${p.surname} не смог(ла) уйти: дух остался.`);
+    recordHistory(w, 'Тьма', `Призрак: ${p.name} ${p.surname}`, 'Дух остался рядом с миром живых.', [ghost.id]);
   }
 }
 
-function majorEvent(w: World, rng: Rng): void {
-  const roll = rng.next();
-  if (roll < 0.2) {
-    // открытие/утрата артефакта
-    const list = [...w.artifacts.values()];
-    if (list.length) {
-      const a = rng.pick(list);
-      const pool = alivePeople(w);
-      if (pool.length) {
-        const p = rng.pick(pool);
-        a.owner = p.id;
-        p.artifacts.push(a.id);
-        a.history.push({ year: w.year, owner: p.id, note: `Найден ${p.name} ${p.surname}.` });
-        recordEvent(w, 'Артефакт', `Найден артефакт`, `${p.name} ${p.surname} обнаружил(а) «${a.name}».`, 5, [p.id], [], []);
+const POP_CAP = 650;
+
+// ─── Годовой цикл ───────────────────────────────────────────────────────────
+export interface YearResult {
+  playerEvent: GameEvent | null;
+  lines: string[];
+}
+
+// ─── Желания: исполнение или фрустрация ────────────────────────────────────
+export function desireMet(w: W, p: Person, desire: string): boolean {
+  const age = ageOf(w, p);
+  switch (desire) {
+    case 'признание рода': return p.stats.reputation >= 70;
+    case 'богатство': return p.money >= 100000;
+    case 'знание': return p.stats.intelligence >= 85;
+    case 'спокойствие': return p.needs.mood >= 75 && p.stats.suspicion <= 25;
+    case 'власть': return p.factionRank >= 3 || p.stats.influence >= 75;
+    case 'любовь': return p.spouseIds.length > 0;
+    case 'бессмертие': return p.rank >= 4 || age >= 120;
+    case 'месть': return p.rels.some((r) => r.grudge >= 70 && (w.people.get(r.with)?.died ?? null) != null);
+    case 'семья': return p.children.length >= 2;
+    case 'приключения': return p.visited.length >= 3;
+    case 'искупление': return p.stats.cruelty <= 20 && p.stats.reputation >= 50;
+    case 'свобода': return p.factionId == null && p.stats.suspicion <= 20;
+    default: return false;
+  }
+}
+
+function tickAspirations(w: W, rng: Rng, p: Person): void {
+  if (ageOf(w, p) < 12 || p.desires.length === 0 || !rng.chance(0.12)) return;
+  const desire = rng.pick(p.desires);
+  if (desireMet(w, p, desire)) {
+    p.needs.mood = clamp(p.needs.mood + 10);
+    p.stats.xp += 20;
+    if (p.isPlayer) logLine(w, `Желание исполнено: ${desire}!`);
+    bioLine(w, p, `Исполнилось желание: ${desire}.`);
+  } else {
+    p.needs.mood = clamp(p.needs.mood - 3);
+    if (p.isPlayer && rng.chance(0.4)) logLine(w, `Мечта пока не сбылась: ${desire}.`);
+  }
+}
+
+// ─── Болезни ────────────────────────────────────────────────────────────────
+export function cureIllness(p: Person, rng: Rng, bonus = 0): { cured: string | null; failed: boolean } {
+  if (!p.illnesses.length) return { cured: null, failed: false };
+  const worst = [...p.illnesses].sort((a, b) => b.sev - a.sev)[0];
+  const def = illnessById(worst.id);
+  const chance = Math.min(0.95, (def?.cure ?? 0.5) + bonus);
+  if (rng.chance(chance)) {
+    p.illnesses = p.illnesses.filter((x) => !(x.id === worst.id && x.sev === worst.sev));
+    p.stats.health = clamp(p.stats.health + 4, 1, 100);
+    return { cured: def?.name ?? worst.id, failed: false };
+  }
+  worst.sev = Math.max(4, worst.sev - 3);
+  return { cured: null, failed: true };
+}
+
+function tickIllnesses(w: W, rng: Rng, p: Person): void {
+  const age = ageOf(w, p);
+  if (age < 5) return;
+  const region = w.regions.find((r) => r.id === p.location);
+  // заражение
+  if (p.illnesses.length < 3 && rng.chance(0.05 + (age > 55 ? 0.02 : 0) + (region?.danger ?? 30) / 1500 + (p.stats.health < 40 ? 0.03 : 0))) {
+    const pool = ILLNESSES.filter((d) => (d.minAge ?? 0) <= age);
+    if (pool.length) {
+      const total = pool.reduce((s, d) => s + d.freq, 0);
+      let roll = rng.range(1, total);
+      let picked = pool[pool.length - 1];
+      for (const d of pool) { roll -= d.freq; if (roll <= 0) { picked = d; break; } }
+      p.illnesses.push({ id: picked.id, sev: picked.sev });
+      bioLine(w, p, `Заболел(а): ${picked.name}.`);
+      if (p.isPlayer) {
+        logLine(w, `Ты заболел: ${picked.name} (тяжесть ${picked.sev}).`);
+        w.flags[`sick_${p.id}`] = w.year;
       }
     }
-  } else if (roll < 0.35) {
-    // эпидемия
-    const pool = alivePeople(w);
-    const victims = rng.shuffle(pool).slice(0, rng.range(2, 12));
-    victims.forEach((v) => { if (rng.chance(0.5)) killPerson(w, v, 'эпидемия', 3); });
-    recordEvent(w, 'Катастрофа', 'Эпидемия', `Болезнь унесла ${victims.length} жизней.`, 6, [], [], []);
-  } else if (roll < 0.5) {
-    // прорыв в магии/науке
-    w.tech = clamp(w.tech + rng.range(5, 20), 0, 400);
-    recordEvent(w, 'Открытие', rng.pick(['Новый ритуал', 'Прорыв в науке', 'Открыт древний архив', 'Создан новый артефакт']), 'Знание мира выросло.', 5, [], [], []);
-  } else if (roll < 0.62) {
-    // конфликт видов
-    const sp = rng.pick(['human', 'vampire', 'werewolf', 'witch', 'fae', 'demon']);
-    recordEvent(w, 'Конфликт', `Напряжение: ${SPECIES_MAP[sp].name.toLowerCase()}`, `В городах растёт недоверие к ${SPECIES_MAP[sp].plural}.`, 4, [], [], []);
-  } else if (roll < 0.72) {
-    // династия усиливается или теряет влияние
-    const fams = [...w.families.values()];
-    if (fams.length) {
-      const f = rng.pick(fams);
-      f.influence = clamp(f.influence + rng.range(-12, 12), 0, 100);
-      f.reputation = clamp(f.reputation + rng.range(-6, 6), 0, 100);
-      if (rng.chance(0.5)) recordEvent(w, 'Династия', `${f.name}: перемены`, `Род ${f.name} ${f.influence > 50 ? 'укрепил' : 'потерял'} влияние.`, 4, [], [f.id], []);
+  }
+  // течение болезни
+  for (const ill of p.illnesses) {
+    const def = illnessById(ill.id);
+    p.stats.health = clamp(p.stats.health - (def?.drain ?? 2) * (ill.sev / (def?.sev ?? 20)), 1, 100);
+    p.needs.mood = clamp(p.needs.mood - ill.sev * 0.04);
+    if (def?.magical && p.race !== 'human') p.stats.suspicion = clamp(p.stats.suspicion + 0.3);
+  }
+  // игрок получает предложение лечения каждый год болезни
+  if (p.isPlayer && p.illnesses.length) w.flags[`sick_${p.id}`] = w.year;
+
+  // лёгкие болезни проходят сами
+  if (p.illnesses.length && rng.chance(0.12)) {
+    const mild = p.illnesses.find((x) => x.sev < 20);
+    if (mild) {
+      p.illnesses = p.illnesses.filter((x) => x !== mild);
+      bioLine(w, p, `Оправился(ась) от болезни ${illnessById(mild.id)?.name ?? ''}.`);
     }
-  } else if (roll < 0.78) {
-    // союзы и вражда династий
-    const fams = [...w.families.values()];
-    if (fams.length > 1) {
-      const a = rng.pick(fams);
-      const b = rng.pick(fams.filter((f) => f.id !== a.id));
-      if (b) {
-        if (rng.chance(0.5)) {
-          if (!a.allies.includes(b.id)) { a.allies.push(b.id); b.allies.push(a.id); }
-          recordEvent(w, 'Династия', `Союз родов ${a.name} и ${b.name}`, `Роды заключили союз.`, 4, [], [a.id, b.id], []);
-        } else {
-          if (!a.enemies.includes(b.id)) { a.enemies.push(b.id); b.enemies.push(a.id); }
-          recordEvent(w, 'Династия', `Вражда родов ${a.name} и ${b.name}`, `Роды начали многолетнюю вражду.`, 4, [], [a.id, b.id], []);
+  }
+}
+
+/** Последствие для NPC: арест, потеря работы, чистка подозрения. */
+export function arrestNpc(w: W, rng: Rng, p: Person): void {
+  p.job = null;
+  p.jailedUntil = w.year + rng.range(1, 3);
+  p.stats.suspicion = clamp(p.stats.suspicion - 45);
+  p.needs.mood = clamp(p.needs.mood - 20);
+  p.bio.push({ year: w.year, text: `Арестован(а) на ${p.jailedUntil - w.year} г.` });
+  recordHistory(w, 'Правосудие', `Арест: ${p.name} ${p.surname}`, `Тюрьма до ${p.jailedUntil} г. — работа потеряна.`, [p.id]);
+}
+
+// ─── Артефакты: пассивный эффект владельца ─────────────────────────────────
+function applyArtifacts(w: W, p: Person): void {
+  if (!p.artifacts.length) return;
+  for (const id of p.artifacts) {
+    const a = w.artifacts.get(id);
+    if (!a) continue;
+    const fx = ARTIFACT_EFFECTS[a.kind];
+    if (!fx) continue;
+    for (const e of fx) {
+      const key = e.stat as keyof typeof p.stats;
+      p.stats[key] = clamp(p.stats[key] + e.per * a.power, 0, 100);
+    }
+  }
+  p.stats.suspicion = clamp(p.stats.suspicion, 0, 100);
+}
+
+// ─── Война и мир фракций ───────────────────────────────────────────────────
+function tickFactionWars(w: W, rng: Rng, lines: string[]): void {
+  const facs = [...w.factions.values()];
+  const aliveIn = (f: Faction): Person[] =>
+    f.members.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null);
+
+  // мир: переговоры
+  for (const f of facs) {
+    if (!f.atWarWith.length) continue;
+    for (const otherId of [...f.atWarWith]) {
+      const other = w.factions.get(otherId);
+      if (!other) { f.atWarWith = f.atWarWith.filter((x) => x !== otherId); continue; }
+      if (rng.chance(0.16)) {
+        f.atWarWith = f.atWarWith.filter((x) => x !== otherId);
+        other.atWarWith = other.atWarWith.filter((x) => x !== f.id);
+        f.history.push(`${w.year}: мир с «${other.name}».`);
+        other.history.push(`${w.year}: мир с «${f.name}».`);
+        recordHistory(w, 'Фракции', `Мир: ${f.name} ↔ ${other.name}`, 'Переговоры завершились мирным договором.', []);
+        lines.push(`«${f.name}» и «${other.name}» заключили мир.`);
+      }
+    }
+  }
+
+  // война: объявление
+  for (let i = 0; i < facs.length; i++) {
+    for (let j = i + 1; j < facs.length; j++) {
+      const a = facs[i]; const b = facs[j];
+      if (a.atWarWith.includes(b.id)) continue;
+      if (rng.chance(0.03) && aliveIn(a).length >= 2 && aliveIn(b).length >= 2) {
+        a.atWarWith.push(b.id);
+        b.atWarWith.push(a.id);
+        a.history.push(`${w.year}: война с «${b.name}».`);
+        b.history.push(`${w.year}: война с «${a.name}».`);
+        recordHistory(w, 'Война', `Война фракций: ${a.name} ↔ ${b.name}`, 'Столкновение интересов перешло в открытую.', []);
+        lines.push(`⚔️ Война: «${a.name}» против «${b.name}»!`);
+      }
+    }
+  }
+
+  // последствия войны: убийства и диверсии
+  for (const f of facs) {
+    for (const otherId of f.atWarWith) {
+      const other = w.factions.get(otherId);
+      if (!other) continue;
+      if (!rng.chance(0.08)) continue;
+      const victims = aliveIn(other).filter((x) => !x.isPlayer && ageOf(w, x) >= 16);
+      if (!victims.length) continue;
+      const victim = rng.pick(victims);
+      if (rng.chance(0.45)) {
+        killPerson(w, rng, victim, 'Убит во время войны фракций');
+        recordHistory(w, 'Война', `Убийство: ${victim.name} ${victim.surname}`, `Жертва конфликта «${f.name}» ↔ «${other.name}».`, [victim.id]);
+        lines.push(`Война фракций унесла жизнь: ${victim.name} ${victim.surname}.`);
+      } else {
+        victim.stats.health = clamp(victim.stats.health - rng.range(10, 25), 1, 100);
+        victim.stats.suspicion = clamp(victim.stats.suspicion + 8);
+        if (victim.isPlayer) w.flags['war_injury'] = w.year;
+        recordHistory(w, 'Война', `Диверсия: ${victim.name} ${victim.surname}`, `Покушение в рамках конфликта «${f.name}» ↔ «${other.name}».`, [victim.id]);
+      }
+      break; // одно событие на фракцию за год
+    }
+  }
+}
+
+export function yearTick(w: W): YearResult {
+  const rng = worldRng(w);
+  w.year++;
+  const lines: string[] = [];
+
+  // смерти старых и слабых
+  for (const p of [...w.people.values()]) {
+    if (p.died != null) continue;
+    const age = ageOf(w, p);
+    const race = RACES[p.race];
+    const isImmortal = p.race !== 'human' && p.race !== 'hybrid';
+    const maxAge = isImmortal ? 400 + p.rank * 80 : lifespanOf(rng, p.race, p.rank * 5);
+
+    if (age > maxAge && rng.chance(0.3 + (age - maxAge) * 0.05)) {
+      killPerson(w, rng, p, 'Старость');
+      continue;
+    }
+    // перенаселение ускоряет уход старших
+    if (w.people.size > 750 && age > 45 && rng.chance(0.03)) {
+      killPerson(w, rng, p, 'Старость');
+      continue;
+    }
+    if (p.stats.health <= 5 && rng.chance(0.5)) {
+      const worstIll = p.illnesses.length ? [...p.illnesses].sort((a, b) => b.sev - a.sev)[0] : null;
+      killPerson(w, rng, p, worstIll ? `Болезнь: ${illnessById(worstIll.id)?.name ?? worstIll.id}` : 'Болезнь и слабость');
+      continue;
+    }
+    if (p.race === 'hybrid' && (p.gauges.stabilityG ?? 45) < 10 && rng.chance(0.2)) {
+      killPerson(w, rng, p, 'Конфликт природ');
+      continue;
+    }
+    void race;
+  }
+
+  // обновление всех
+  const aliveList = [...w.people.values()].filter((p) => p.died != null ? false : true);
+  w.flags['_alive'] = aliveList.length;
+  for (const p of aliveList) {
+    tickNeeds(w, rng, p);
+    tickRace(w, rng, p);
+    tickJob(w, rng, p);
+    tickRelationships(w, rng, p, aliveList);
+    p.lastActiveYear = w.year;
+    // опыт и уровень
+    p.stats.xp += rng.range(2, 8);
+    const need = p.stats.level * 100;
+    if (p.stats.xp >= need && p.stats.level < 50) {
+      p.stats.xp -= need;
+      p.stats.level++;
+      p.stats.health = clamp(p.stats.health + 2);
+    }
+    // отношение эпохи к сверхъестественному
+    const era = eraOfYear(w.year);
+    if (p.race !== 'human' && p.race !== 'hybrid') {
+      const diff = era.suspicionBase - p.stats.suspicion;
+      if (Math.abs(diff) > 1) p.stats.suspicion = clamp(p.stats.suspicion + Math.sign(diff) * 0.6, 0, 100);
+    }
+    // старение статов
+    const age = ageOf(w, p);
+    if (age > 35) p.stats.endurance = clamp(p.stats.endurance - rng.range(0, 2));
+    if (age > 55) p.stats.strength = clamp(p.stats.strength - rng.range(0, 2));
+    if (age > 30 && rng.chance(0.3)) p.stats.beauty = clamp(p.stats.beauty - 1);
+
+    // NPC идут в школу
+    if (age === 6 && !p.school && !p.education && rng.chance(0.85)) {
+      p.school = 'town_school';
+      w.flags[`schoolAge_${p.id}`] = 6;
+    }
+    if (age === 10 && !p.school && !p.education && p.stats.magic >= 50 && rng.chance(0.6)) {
+      p.school = 'evermore';
+      w.flags[`schoolAge_${p.id}`] = 10;
+    }
+
+    // дрейф характера со временем и от выборов
+    if (rng.chance(0.07)) driftTrait(w, rng, p);
+
+    // артефакты под влиянием владельца
+    applyArtifacts(w, p);
+
+    // болезни и мечты
+    tickIllnesses(w, rng, p);
+    tickAspirations(w, rng, p);
+
+    // освобождение
+    if (p.jailedUntil != null && w.year >= p.jailedUntil) {
+      p.jailedUntil = null;
+      p.stats.suspicion = clamp(p.stats.suspicion - 20);
+      p.needs.mood = clamp(p.needs.mood + 10);
+      bioLine(w, p, 'Освобождён(а).');
+      if (p.isPlayer) logLine(w, 'Ты вышел(ла) на свободу.');
+      recordHistory(w, 'Правосудие', `Освобождение: ${p.name} ${p.surname}`, 'Срок окончен.', [p.id]);
+    }
+
+    // богатые NPC покупают имущество
+    if (!p.isPlayer && age >= 25 && p.properties.length < 3 && rng.chance(0.05)) {
+      const region = w.regions.find((r) => r.id === p.location);
+      const offers = (PROPERTY_CATALOG[region?.id ?? ''] ?? []).filter((x) => x.price <= p.money * 0.6);
+      if (offers.length && p.money > 50000) {
+        const buy = rng.pick(offers);
+        p.money -= buy.price;
+        p.properties.push(buy.id);
+        bioLine(w, p, `Купил(а) «${buy.name}».`);
+      }
+    }
+
+    // расходы на жизнь (взрослые)
+    if (age >= 18) {
+      const region = w.regions.find((r) => r.id === p.location);
+      const hasHome = p.properties.some((id) => {
+        const d = PROPERTY_BY_ID.get(id);
+        return !!d && d.region === p.location && d.kind !== 'vehicle' && d.kind !== 'collection';
+      });
+      const luxury = w.flags[`life_${p.id}`] === 'luxury';
+      const lifeCost = Math.round((200 + (region?.wealth ?? 50) * 3) * era.tech * (hasHome ? 0.6 : 1) * (luxury ? 2 : 1));
+      if (luxury && p.isPlayer) {
+        p.needs.mood = clamp(p.needs.mood + 2);
+        p.stats.reputation = clamp(p.stats.reputation + 0.4);
+      }
+      const before = p.money;
+      p.money = Math.max(0, p.money - lifeCost);
+      if (before < lifeCost) {
+        if (p.isPlayer) {
+          p.needs.mood = clamp(p.needs.mood - 8);
+          p.stats.health = clamp(p.stats.health - 3, 1, 100);
+          logLine(w, `Дефицит бюджета: на жизнь не хватило $${lifeCost - before}.`);
+          w.flags['broke'] = w.year;
+        } else if (rng.chance(0.3)) {
+          p.needs.mood = clamp(p.needs.mood - 4);
+        }
+      }
+      // правосудие для NPC с высоким подозрением
+      if (!p.isPlayer && p.stats.suspicion >= 85 && rng.chance(0.08)) arrestNpc(w, rng, p);
+    }
+
+    // банк: проценты по вкладу
+    if (p.bank > 0) {
+      const rate = eraOfYear(w.year).bankRate;
+      p.bank += Math.round(p.bank * rate);
+      if (p.bank >= 1000 && rng.chance(0.012)) {
+        const lost = Math.round(p.bank * 0.35);
+        p.bank -= lost;
+        if (p.isPlayer) {
+          logLine(w, `Банковский кризис: потеряно $${lost}!`);
+          w.flags['bank_crisis'] = w.year;
+        }
+        recordHistory(w, 'Экономика', 'Банковский кризис', `Вклады подешевели: −35% у вкладчиков.`, [p.id]);
+      }
+    }
+
+    // доход и эффекты имущества
+    if (p.properties.length) {
+      const era = eraOfYear(w.year);
+      for (const propId of p.properties) {
+        const def = PROPERTY_BY_ID.get(propId);
+        if (!def) continue;
+        if (def.income > 0) p.money += Math.round(def.income * era.tech);
+        if (def.effect) {
+          const key = def.effect.stat as keyof typeof p.stats;
+          p.stats[key] = clamp(p.stats[key] + def.effect.per, 0, 100);
         }
       }
     }
-  } else if (roll < 0.82) {
-    // убийство/заговор
-    const pool = alivePeople(w);
-    if (pool.length > 5) {
-      const v = rng.pick(pool);
-      killPerson(w, v, 'убийство', 5);
+  }
+
+  // рождаемость в мире — общий потолок населения
+  const aliveNow = w.flags['_alive'] as number;
+  if (aliveNow < POP_CAP) {
+    const density = Math.min(1, 500 / Math.max(1, aliveNow));
+    for (const p of aliveList) {
+      const age = ageOf(w, p);
+      const chance = p.isPlayer ? 0.06 : 0.05 * density;
+      if (age >= 16 && age <= 45 && p.children.length < (p.isPlayer ? 6 : 4) && rng.chance(chance)) {
+        const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((s): s is Person => !!s);
+        if (spouse && ageOf(w, spouse) >= 16 && ageOf(w, spouse) <= 45) {
+          const baby = spawnChild(w, rng, p, spouse);
+          w.flags['_alive'] = (w.flags['_alive'] as number) + 1;
+          if (p.isPlayer) {
+            bioLine(w, p, `Родился(ась) ребёнок: ${baby.name} ${baby.surname}.`);
+            recordHistory(w, 'Семья', `Рождение: ${baby.name} ${baby.surname}`, `${p.name} ${p.surname} и ${spouse.name} стали родителями.`, [baby.id, p.id, spouse.id]);
+          }
+        }
+      }
     }
-  } else if (roll < 0.92) {
-    // новый вид в космическую эпоху
-    if (w.eraIndex >= 6) {
-      recordEvent(w, 'Открытие', 'Новая форма жизни', rng.pick(['Синтетический разум объявил о себе.', 'В колониях родился новый вид.', 'Магия и машины слились в единую технологию.']), 6, [], [], []);
+  } else if (aliveNow > 750) {
+    // перенаселение: естественный отбор среди взрослых
+    for (const p of aliveList) {
+      if (p.isPlayer) continue;
+      const age = ageOf(w, p);
+      if (age > 35 && rng.chance(0.04)) killPerson(w, rng, p, 'Естественный отбор');
+    }
+  }
+
+  // династии и легенды
+  updateDynasties(w);
+  growLegends(w, rng);
+
+  // война и мир фракций
+  tickFactionWars(w, rng, lines);
+
+  // мировые события
+  worldEvent(w, rng, lines);
+
+  // рост населения регионов
+  for (const r of w.regions) {
+    r.population = Math.max(20, r.population + rng.range(-4, 9));
+  }
+
+  const player = w.playerId != null ? w.people.get(w.playerId) : null;
+  if (player && player.died == null) checkSecretForm(w, player);
+  const playerEvent = player && player.died == null ? pickPlayerEvent(w, rng, player) : null;
+
+  return { playerEvent, lines };
+}
+
+function addRelSafe(a: Person, b: Person, patch: Partial<{ trust: number; affection: number; respect: number; jealousy: number; grudge: number; fear: number; loyalty: number; attraction: number }>): void {
+  const cur = a.rels.find((r) => r.with === b.id);
+  if (!cur) {
+    a.rels.push({ with: b.id, type: 'stranger', trust: 15, affection: 0, respect: 0, jealousy: 0, grudge: 0, fear: 0, loyalty: 0, attraction: 0, since: 0, knowledge: 'personal', met: true });
+  }
+  const r = a.rels.find((x) => x.with === b.id)!;
+  r.attraction = clamp(r.attraction + (patch.attraction ?? 0));
+  r.trust = clamp(r.trust + (patch.trust ?? 0));
+  r.affection = clamp(r.affection + (patch.affection ?? 0));
+  r.respect = clamp(r.respect + (patch.respect ?? 0));
+  r.jealousy = clamp(r.jealousy + (patch.jealousy ?? 0));
+  r.grudge = clamp(r.grudge + (patch.grudge ?? 0));
+  r.fear = clamp(r.fear + (patch.fear ?? 0));
+  r.loyalty = clamp(r.loyalty + (patch.loyalty ?? 0));
+  r.met = true;
+}
+
+// ─── Психология: черты меняются со временем ─────────────────────────────────
+const TRAIT_DRIFT: { gain?: string; lose?: string; when: (p: Person, w: W) => boolean }[] = [
+  { gain: 'kind', when: (p) => p.stats.humanity >= 80 && p.stats.cruelty <= 20 },
+  { gain: 'cruel', when: (p) => p.stats.cruelty >= 70 },
+  { gain: 'paranoid', when: (p) => p.stats.suspicion >= 65 },
+  { gain: 'brave', when: (p) => p.stats.selfControl >= 75 && p.stats.strength >= 65 },
+  { gain: 'curious', when: (p) => p.stats.intelligence >= 75 },
+  { gain: 'greedy', when: (p) => p.money >= 80000 },
+  { gain: 'poetic', when: (p) => p.stats.beauty >= 80 && p.stats.intelligence >= 60 },
+  { lose: 'lazy', when: (p) => p.stats.level >= 8 },
+  { lose: 'coward', when: (p) => p.stats.strength >= 70 },
+  { lose: 'cruel', when: (p) => p.stats.humanity >= 85 },
+  { lose: 'greedy', when: (p) => p.stats.humanity >= 85 && p.money < 5000 },
+];
+
+function driftTrait(w: W, rng: Rng, p: Person): void {
+  for (const rule of TRAIT_DRIFT) {
+    try {
+      if (!rule.when(p, w)) continue;
+      if (rule.gain && !p.traits.includes(rule.gain)) {
+        p.traits.push(rule.gain);
+        if (p.isPlayer) w.log.push(`${w.year}|Характер изменился: появилась черта «${TRAITS[rule.gain]?.name ?? rule.gain}».`);
+        return;
+      }
+      if (rule.lose && p.traits.includes(rule.lose)) {
+        p.traits = p.traits.filter((t) => t !== rule.lose);
+        if (p.isPlayer) w.log.push(`${w.year}|Характер изменился: черта «${TRAITS[rule.lose]?.name ?? rule.lose}» отступила.`);
+        return;
+      }
+    } catch { /* ignore */ }
+  }
+}
+
+// ─── Династии ───────────────────────────────────────────────────────────────
+export function ensureDynasty(w: W, surname: string, year: number, rng: Rng): void {
+  if (w.dynasties[surname]) return;
+  w.dynasties[surname] = {
+    name: surname, founded: year,
+    crest: rng.pick(CRESTS), motto: rng.pick(MOTTOES),
+    peakWealth: 0, members: 1, alive: 1, bestRank: 0,
+  };
+}
+
+function updateDynasties(w: W): void {
+  const counts = new Map<string, { total: number; alive: number }>();
+  for (const p of w.people.values()) {
+    const c = counts.get(p.surname) ?? { total: 0, alive: 0 };
+    c.total++;
+    if (p.died == null) c.alive++;
+    counts.set(p.surname, c);
+  }
+  for (const [surname, d] of Object.entries(w.dynasties)) {
+    const c = counts.get(surname);
+    d.members = c?.total ?? 0;
+    d.alive = c?.alive ?? 0;
+    if (d.alive === 0 && d.members > 3) {
+      // род угас — пометка в истории один раз
+      if (!d.motto.startsWith('†')) d.motto = `† ${d.motto}`;
+    }
+  }
+  const player = w.playerId != null ? w.people.get(w.playerId) : null;
+  if (player) {
+    const d = w.dynasties[player.surname];
+    if (d) {
+      d.peakWealth = Math.max(d.peakWealth, Math.round(player.money));
+      d.bestRank = Math.max(d.bestRank, player.rank);
+    }
+  }
+}
+
+// ─── Легенды: мифы из реальных событий, искажаются со временем ───────────────
+function growLegends(w: W, rng: Rng): void {
+  // старение: искажение растёт ~3% за десятилетие
+  for (const lg of w.legends) {
+    if (rng.chance(0.1)) lg.distortion = clamp(lg.distortion + rng.range(1, 4), 0, 96);
+  }
+  // новая легенда из старого события
+  if (w.legends.length < 40 && rng.chance(0.12) && w.history.length > 10) {
+    const candidates = w.history.filter((h) => w.year - h.year > 30 && ['Война', 'Секрет', 'Артефакты', 'Смерть', 'Фракции', 'Тьма'].includes(h.type));
+    if (candidates.length) {
+      const src = rng.pick(candidates);
+      const region = rng.pick(w.regions);
+      const distort = clamp(Math.floor((w.year - src.year) / 10) * 3, 0, 60);
+      w.legends.push({
+        id: w.nextId++, year: src.year, title: `Легенда: ${src.title}`,
+        text: `${src.text} Говорят, отголосок этого событий до сих пор в ${region.name}.`,
+        distortion: distort, region: region.id, used: false,
+      });
+    }
+  }
+}
+
+// ─── Секретная форма ────────────────────────────────────────────────────────
+export function checkSecretForm(w: W, p: Person): boolean {
+  const form = SECRET_FORMS[p.race];
+  if (!form) return false;
+  const key = `secret_${p.race}`;
+  if (w.flags[key]) return false;
+  const ok = form.check({
+    rank: p.rank, money: p.money, age: ageOf(w, p), artifacts: p.artifacts.length,
+    gauges: p.gauges, stats: p.stats as unknown as Record<string, number>,
+    factionRank: p.factionRank, traits: p.traits, children: p.children.length,
+  });
+  if (!ok) return false;
+  w.flags[key] = true;
+  for (const [k, v] of Object.entries(form.effect)) {
+    const stats = p.stats as unknown as Record<string, number>;
+    if (k in stats) stats[k] = clamp((stats[k] ?? 0) + Number(v), 0, 100);
+  }
+  p.stats.level += 3;
+  p.bio.push({ year: w.year, text: `Секретная форма: ${form.name}.` });
+  recordHistory(w, 'Секрет', `Секретная форма: ${form.name}`, `${p.name} ${p.surname} — ${form.desc}`, [p.id]);
+  w.log.push(`${w.year}|СЕКРЕТНАЯ ФОРМА: ${form.name}! ${form.desc}`);
+  w.achievements['secret_form'] = (w.achievements['secret_form'] ?? 0) + 1;
+  return true;
+}
+
+// ─── Мировые события ────────────────────────────────────────────────────────
+function worldEvent(w: W, rng: Rng, lines: string[]): void {
+  const roll = rng.next();
+  const region = rng.pick(w.regions);
+  const faction = rng.pick([...w.factions.values()]);
+
+  if (roll < 0.12) {
+    const names = [...w.people.values()].filter((p) => p.died == null && p.factionId === faction.id && p.id !== faction.leaderId);
+    const challenger = names.length ? rng.pick(names) : null;
+    if (challenger) {
+      recordHistory(w, 'Фракции', `Переворот в «${faction.name}»`, `${challenger.name} ${challenger.surname} бросает вызов лидеру.`, [challenger.id]);
+      if (rng.chance(0.4)) {
+        faction.leaderId = challenger.id;
+        faction.history.push(`${w.year}: ${challenger.name} ${challenger.surname} захватил(а) власть.`);
+        recordHistory(w, 'Фракции', `Новый лидер: ${faction.name}`, `${challenger.name} ${challenger.surname} возглавляет фракцию.`, [challenger.id]);
+        bioLine(w, challenger, `Захватил(а) власть во фракции «${faction.name}».`);
+        if (challenger.isPlayer) w.flags['faction_coup'] = w.year;
+      } else {
+        recordHistory(w, 'Фракции', `Попытка переворота провалилась`, `${challenger.name} ${challenger.surname} проиграл(а).`, [challenger.id]);
+      }
+      lines.push(`Переворот в «${faction.name}»!`);
+    }
+  } else if (roll < 0.22) {
+    region.history.push(`${w.year}: тревога в регионе ${region.name}.`);
+    recordHistory(w, 'Мир', `Тревога: ${region.name}`, 'Охотники усилили нажим; жители насторожились.', []);
+    // охота на существ
+    const targets = [...w.people.values()].filter((p) => p.died == null && p.race !== 'human' && p.location === region.id);
+    if (targets.length && rng.chance(0.5)) {
+      const victim = rng.pick(targets);
+      if (!victim.isPlayer && rng.chance(0.3)) killPerson(w, rng, victim, 'Пойман охотниками');
+      else {
+        victim.stats.suspicion = clamp(victim.stats.suspicion + 12);
+        if (victim.isPlayer) w.flags['hunters_after'] = w.year;
+      }
+      recordHistory(w, 'Охота', `Охота в ${region.name}`, `${victim.name} ${victim.surname} под прицелом Ордена охотников.`, [victim.id]);
+      lines.push(`Охотники вышли на тропу в ${region.name}.`);
+    }
+  } else if (roll < 0.3) {
+    const free = [...w.artifacts.values()].filter((a) => a.ownerId == null);
+    if (free.length) {
+      const art = rng.pick(free);
+      art.region = region.id;
+      recordHistory(w, 'Артефакты', `Артефакт обретён: ${art.name}`, `Он появился в регионе ${region.name}.`, []);
+      lines.push(`Где-то в ${region.name} пробудился артефакт «${art.name}».`);
+    }
+  } else if (roll < 0.34) {
+    // межрасовые войны и союзы
+    const races = ['vampire', 'werewolf', 'witch', 'demon', 'human', 'siren', 'dragon', 'fairy'];
+    const ra = rng.pick(races);
+    let rb = rng.pick(races);
+    if (rb === ra) rb = races[(races.indexOf(ra) + 1) % races.length];
+    const key = [ra, rb].sort().join('|');
+    if (rng.chance(0.55)) {
+      w.raceMatrix[key] = Math.max(-100, (w.raceMatrix[key] ?? 0) - rng.range(8, 20));
+      recordHistory(w, 'Война', `Война рас: ${ra} ↔ ${rb}`, 'Столкновение интересов оставило кровь и обиды.', []);
+      lines.push(`Война между расами: ${ra} и ${rb}!`);
+    } else {
+      w.raceMatrix[key] = Math.min(100, (w.raceMatrix[key] ?? 0) + rng.range(6, 15));
+      recordHistory(w, 'Мир', `Союз рас: ${ra + ' и ' + rb}`, 'Дипломаты заключили мир.', []);
+      lines.push(`Союз: ${ra} и ${rb} потянулись к рукопожатию.`);
+    }
+  } else if (roll < 0.42) {
+    const leader = faction.leaderId != null ? w.people.get(faction.leaderId) : null;
+    recordHistory(w, 'Фракции', `Дипломатия: ${faction.name}`, leader
+      ? `${leader.name} ${leader.surname} заключает союз с соседями.`
+      : 'Фракция ищет союзника.', leader ? [leader.id] : []);
+    faction.power = clamp(faction.power + rng.range(3, 10));
+    faction.rep = clamp(faction.rep + rng.range(-3, 6));
+  } else if (roll < 0.45) {
+    const victim = rng.pick([...w.people.values()].filter((p) => p.died == null && !p.isPlayer));
+    if (victim) {
+      victim.stats.health = clamp(victim.stats.health - rng.range(10, 30));
+      victim.money = Math.max(0, victim.money - rng.range(0, 2000));
+      recordHistory(w, 'Беды', `Беда: ${victim.name} ${victim.surname}`, 'Нападение или болезнь ударила по карману и здоровью.', [victim.id]);
+      if (victim.isPlayer) lines.push('Тебя настигла беда!');
+    }
+  }
+}
+
+/** Прибытие в регион: опасность дороги (транспорт снижает шанс вдвое), достопримечательности, попутчики. */
+export function travelArrival(w: W, rng: Rng, p: Person, dest: { name: string; danger: number }, hasVehicle: boolean): string[] {
+  const lines: string[] = [];
+  const u = rng.next();
+  if (u < dest.danger / (hasVehicle ? 400 : 200)) {
+    const dmg = rng.range(5, 15);
+    p.stats.health = clamp(p.stats.health - dmg, 1, 100);
+    const loss = rng.range(0, 500);
+    p.money = Math.max(0, p.money - loss);
+    lines.push(`Дорога через ${dest.name} опасна: −${dmg} здоровья${loss ? `, потеряно $${loss}` : ''}.`);
+    return lines;
+  }
+  const roll = rng.next();
+  if (roll < 0.3) {
+    p.needs.mood = clamp(p.needs.mood + 6);
+    p.stats.xp += 10;
+    lines.push(`Достопримечательности ${dest.name}: настроение +6, +10 опыта.`);
+  } else if (roll < 0.5) {
+    if (p.money >= 500) {
+      p.money -= 500;
+      p.needs.mood = clamp(p.needs.mood + 10);
+      lines.push(`Местная ярмарка в ${dest.name}: −$500, настроение +10.`);
+    } else {
+      p.needs.mood = clamp(p.needs.mood + 4);
+      lines.push(`Прогулка по ${dest.name}: настроение +4.`);
+    }
+  } else if (roll < 0.65) {
+    const kin = new Set<number>([...p.parents, ...p.children, ...p.spouseIds, ...p.exIds]);
+    for (const par of p.parents) for (const sib of (w.people.get(par)?.children ?? [])) kin.add(sib);
+    const cand = [...w.people.values()].filter((o) =>
+      o.id !== p.id && o.died == null && !kin.has(o.id) && o.spouseIds.length === 0 &&
+      ageOf(w, o) >= 16 && Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
+    if (cand.length) {
+      const other = rng.pick(cand);
+      addRel(p, other, w.year, { affection: 25, attraction: 35, trust: 10 });
+      addRel(other, p, w.year, { affection: 20, attraction: 30, trust: 8 });
+      lines.push(`В дороге встретился ${other.name} ${other.surname} — знакомство с симпатией.`);
+    } else {
+      p.needs.mood = clamp(p.needs.mood + 4);
+      lines.push('Спокойная дорога: настроение +4.');
     }
   } else {
-    recordEvent(w, 'Культура', rng.pick(['Фестиваль искусств', 'Великая ярмарка', 'Паломничество', 'Турнир']), 'Мир помнит не только войны.', 3, [], [], []);
+    p.needs.mood = clamp(p.needs.mood + 3);
+    lines.push(`Без приключений доехал(а) до ${dest.name}: настроение +3.`);
   }
+  return lines;
 }
 
-export function formLegends(w: World, rng: Rng): void {
-  const major = w.history.filter((e) => e.importance >= 6).slice(-40);
-  if (!major.length) return;
-  const e = rng.pick(major);
-  const age = w.year - e.year;
-  const distortion = clamp(Math.round(age / 12), 0, 100);
-  const templates = [
-    `Говорят, ${e.title.toLowerCase()} был(а) не таким, как пишут в архивах.`,
-    `Старики рассказывают, что ${e.text.toLowerCase()} — лишь малая часть правды.`,
-    `Легенда гласит: в ночь, когда ${e.title.toLowerCase()}, небо горело алым.`,
-    `Песня слагают о тех, кто ${e.title.toLowerCase()}. С каждым годом — всё громче.`,
-  ];
-  const legend: Legend = {
-    id: w.nextId++,
-    year: w.year,
-    title: e.title,
-    text: rng.pick(templates),
-    distortion,
-    subject: e.people[0] ?? null,
-    region: e.people[0] ? w.people.get(e.people[0])?.location || 'Карасу-Сити' : 'Карасу-Сити',
-  };
-  w.legends.push(legend);
-  w.stats.legends++;
-  const subj = legend.subject != null ? w.people.get(legend.subject) : null;
-  if (subj && subj.familyId != null) {
-    const fam = w.families.get(subj.familyId);
-    if (fam) fam.reputation = clamp(fam.reputation + 3, 0, 100);
+// ─── Призвание: годы работы → признание → вершина ───────────────────────────
+
+/**
+ * Год работы над призванием. +1 прогресс ( +2 при таланте: стат ≥70 ), −15 энергии, −3 настроения.
+ * Пороги: 10 — начинающий, 25 — признание, 45 — выдающийся (+$20000).
+ */
+export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; milestone: string | null } {
+  const dir = w.flags[`call_${p.id}`] as string | undefined;
+  const c = dir ? CALLINGS[dir] : undefined;
+  if (!dir || !c) return { msg: '', milestone: null };
+  const key = `callp_${p.id}_${dir}`;
+  const prev = (w.flags[key] as number) ?? 0;
+  const stats = p.stats as unknown as Record<string, number>;
+  const talent = (stats[c.stat] ?? 40) >= 70;
+  const gain = talent ? 2 : 1;
+  const prog = prev + gain;
+  w.flags[key] = prog;
+
+  p.needs.energy = clamp(p.needs.energy - 15);
+  p.needs.mood = clamp(p.needs.mood - 3);
+  p.stats.xp += 15;
+  stats[c.stat] = clamp((stats[c.stat] ?? 40) + 1);
+
+  let msg = `${c.icon} ${c.name}: +${gain} прогресс (${prog}/45), −15 энергии`;
+  let milestone: string | null = null;
+
+  if (prev < 10 && prog >= 10) {
+    p.stats.xp += 30;
+    p.needs.mood = clamp(p.needs.mood + 5);
+    bioLine(w, p, `Начинающий мастер: ${c.name}.`);
+    milestone = '🏅 Начинающий мастер: +30 опыта!';
+    msg += ` ${milestone}`;
   }
-  if (w.legends.length > 240) w.legends = w.legends.slice(-200);
+  if (prev < 25 && prog >= 25) {
+    p.stats.reputation = clamp(p.stats.reputation + 10);
+    p.stats.influence = clamp(p.stats.influence + 5);
+    bioLine(w, p, `Признание: ${c.name}.`);
+    recordHistory(w, 'Призвание', `Признание: ${c.name}`, `${p.name} ${p.surname} стал(а) известным(ой) в деле.`, [p.id]);
+    milestone = '🎖️ Признание: репутация +10, влияние +5!';
+    msg += ` ${milestone}`;
+  }
+  if (prev < 45 && prog >= 45) {
+    p.stats.reputation = clamp(p.stats.reputation + 15);
+    p.stats.influence = clamp(p.stats.influence + 10);
+    p.money += 20000;
+    bioLine(w, p, `${c.great.charAt(0).toUpperCase()}${c.great.slice(1)}: вершина пути.`);
+    recordHistory(w, 'Призвание', `Вершина: ${c.great}`, `${p.name} ${p.surname}: гранты и признание, +$20000.`, [p.id]);
+    milestone = `👑 ${c.great.charAt(0).toUpperCase()}${c.great.slice(1)}! +$20000`;
+    msg += ` ${milestone}`;
+  }
+  void rng;
+  return { msg, milestone };
 }
 
-function spaceTick(w: World, rng: Rng): void {
-  if (rng.chance(0.3)) w.colony += rng.range(0, 2);
-  if (rng.chance(0.12)) {
-    recordEvent(w, 'Космос', rng.pick(['Открыта колония', 'Межзвёздный контракт', 'Корабль достиг новой системы', 'Орбитальная станция приняла поселенцев']), `Колоний: ${w.colony}. Торговля растёт.`, 5, [], [], []);
+// ─── Цели жизни: необязательные вызовы с наградами ──────────────────────────
+
+interface GoalKindDef {
+  kind: string;
+  icon: string;
+  base: number;
+  minAge?: number;
+  text: (t: number) => string;
+  prog: (w: W, p: Person) => number;
+}
+
+const GOAL_KINDS: GoalKindDef[] = [
+  { kind: 'money', icon: '💵', base: 10000, text: (t) => `Накопить ${fmtMoney(t)}`, prog: (w, p) => Math.floor(p.money) },
+  { kind: 'rep', icon: '⭐', base: 55, text: (t) => `Поднять репутацию до ${t}`, prog: (w, p) => Math.floor(p.stats.reputation) },
+  { kind: 'influence', icon: '🎭', base: 35, text: (t) => `Набрать влияние ${t}`, prog: (w, p) => Math.floor(p.stats.influence) },
+  { kind: 'level', icon: '📚', base: 8, text: (t) => `Достичь ${t} уровня жизни`, prog: (w, p) => p.stats.level },
+  { kind: 'age', icon: '⏳', base: 45, text: (t) => `Дожить до ${t} лет`, prog: (w, p) => ageOf(w, p) },
+  { kind: 'job', icon: '💼', base: 1, minAge: 14, text: () => `Устроиться на работу`, prog: (w, p) => (p.job != null ? 1 : 0) },
+  { kind: 'spouse', icon: '💍', base: 1, minAge: 18, text: () => `Вступить в брак`, prog: (w, p) => Math.min(1, p.spouseIds.length) },
+  { kind: 'children', icon: '👶', base: 2, minAge: 16, text: (t) => `Завести ${t} детей`, prog: (w, p) => p.children.length },
+  { kind: 'friends', icon: '👥', base: 3, text: (t) => `Обрести ${t} верных друзей`, prog: (w, p) => p.rels.filter((r) => r.met && r.affection >= 60).length },
+  { kind: 'travel', icon: '🧭', base: 4, minAge: 12, text: (t) => `Посетить ${t} регионов`, prog: (w, p) => p.visited.length },
+  { kind: 'artifacts', icon: '🏺', base: 2, minAge: 16, text: (t) => `Собрать ${t} артефакта`, prog: (w, p) => p.artifacts.length },
+  { kind: 'secrets', icon: '🔮', base: 3, minAge: 16, text: (t) => `Открыть ${t} тайны региона`, prog: (w, p) => w.regions.reduce((n, r) => n + r.knownSecrets.length, 0) },
+  { kind: 'vocation', icon: '🌟', base: 25, minAge: 16, text: (t) => `Достичь ${t} прогресса в призвании`, prog: (w, p) => Math.max(0, ...Object.keys(CALLINGS).map((d) => (w.flags[`callp_${p.id}_${d}`] as number) ?? 0)) },
+];
+
+/** Свежий набор из трёх целей (когда старые выполнены или их нет). */
+export function rollGoals(w: W, rng: Rng, p: Person): void {
+  const era = Math.max(0, ERAS.findIndex((e) => e === eraOfYear(w.year)));
+  const age = ageOf(w, p);
+  const pool = GOAL_KINDS.filter((k) => (k.minAge ?? 0) <= age);
+  const picked: GoalKindDef[] = [];
+  while (picked.length < 3 && pool.length) {
+    const i = rng.range(0, pool.length - 1);
+    picked.push(pool[i]);
+    pool.splice(i, 1);
   }
-  if (rng.chance(0.04)) {
-    const fams = [...w.families.values()];
-    if (fams.length) {
-      const f = rng.pick(fams);
-      f.wealth += rng.range(5000, 40000);
-      recordEvent(w, 'Космос', `Род ${f.name} вышел на орбиту`, `${f.name} вложился в космическую торговлю.`, 5, [], [f.id], []);
+  p.goals = picked.map((k, i) => {
+    const target = k.kind === 'money' ? k.base * (era + 1) : k.base;
+    const reward = k.kind === 'money' ? Math.round(target / 4) : 1500 + era * 1500;
+    return { id: `${k.kind}_${w.year}_${i}`, kind: k.kind, icon: k.icon, text: k.text(target), target, prog: 0, done: false, reward };
+  });
+}
+
+/** Обновить прогресс целей; выполненные — отметить и выдать награду. Возвращает сообщения. */
+export function updateGoals(w: W, p: Person, msgs?: string[]): void {
+  if (p.goals.length === 0 || p.goals.every((g) => g.done)) {
+    rollGoals(w, makeRng((w.seed + p.id * 97 + w.year * 31 + p.goals.length * 7) >>> 0), p);
+  }
+  for (const g of p.goals) {
+    if (g.done) continue;
+    const def = GOAL_KINDS.find((k) => k.kind === g.kind);
+    if (!def) continue;
+    g.prog = def.prog(w, p);
+    if (g.prog >= g.target) {
+      g.done = true;
+      p.money += g.reward;
+      p.stats.xp += 50;
+      recordHistory(w, 'Цели', `Цель: ${g.text}`, `Выполнено! Награда ${fmtMoney(g.reward)} и +50 опыта.`, [p.id]);
+      bioLine(w, p, `Цель достигнута: ${g.text}.`);
+      msgs?.push(`🎯 ${g.text}! +${fmtMoney(g.reward)}`);
     }
   }
 }
 
-/** Предыстория мира: быстрый прогон лет до старта игрока. */
-export function prehistory(w: World, years: number, rng: Rng): void {
-  for (let i = 0; i < years; i++) {
-    yearTick(w, rng);
-    if (i % 100 === 0 && w.history.length > 4000) w.history = w.history.filter((e) => e.importance >= 4);
-  }
+// ─── Политика фракции: лидер принимает решения ──────────────────────────────
+
+/** Объявить войну случайному врагу. Возвращает имя врага или null (нет цели/кулдаун). */
+export function factionDeclareWar(w: W, rng: Rng, f: Faction, byId: number): string | null {
+  if (f.atWarWith.length) return null;
+  const cd = (w.flags[`war_${f.id}`] as number) ?? 0;
+  if (w.year < cd) return null;
+  const enemies = [...w.factions.values()].filter((x) => x.id !== f.id && !x.atWarWith.includes(f.id));
+  if (!enemies.length) return null;
+  const enemy = rng.pick(enemies);
+  f.atWarWith.push(enemy.id);
+  enemy.atWarWith.push(f.id);
+  f.power = clamp(f.power - 3);
+  w.flags[`war_${f.id}`] = w.year + 3;
+  f.history.push(`${w.year}: война с «${enemy.name}».`);
+  enemy.history.push(`${w.year}: «${f.name}» объявила войну.`);
+  const leader = w.people.get(byId);
+  recordHistory(w, 'Фракции', `Война: ${f.name} ↔ ${enemy.name}`, `${leader ? `${leader.name} ${leader.surname}: ` : ''}объявление войны.`, [byId]);
+  return enemy.name;
 }
 
-/** Удаляет мёртвых, о которых никто не помнит, и подрезает архив. */
-export function pruneWorld(w: World): void {
-  const referenced = new Set<number>();
-  for (const p of w.people.values()) {
-    if (!p.alive) continue;
-    for (const r of p.rels) referenced.add(r.with);
-    for (const c of p.children) referenced.add(c);
-    if (p.mother != null) referenced.add(p.mother);
-    if (p.father != null) referenced.add(p.father);
+/** Заключить мир по всем текущим войнам. Возвращает число завершённых войн. */
+export function factionMakePeace(w: W, f: Faction, byId: number): number {
+  let ended = 0;
+  for (const id of [...f.atWarWith]) {
+    const other = w.factions.get(id);
+    if (other) {
+      other.atWarWith = other.atWarWith.filter((x) => x !== f.id);
+      other.history.push(`${w.year}: мир с «${f.name}».`);
+      ended++;
+    }
+    f.atWarWith = f.atWarWith.filter((x) => x !== id);
   }
-  for (const f of w.families.values()) {
-    f.members = f.members.filter((id) => {
-      const p = w.people.get(id);
-      return !!p && (p.alive || id === f.founder);
+  if (ended) {
+    f.power = clamp(f.power - 3);
+    f.rep = clamp(f.rep + 5);
+    f.history.push(`${w.year}: заключён мир (${ended} войн).`);
+    const leader = w.people.get(byId);
+    recordHistory(w, 'Фракции', `Мир: ${f.name}`, `${leader ? `${leader.name} ${leader.surname} ` : ''}заключил(а) мир.`, [byId]);
+  }
+  return ended;
+}
+
+/** Дань с членов (кроме лидера): доход лидеру, недовольство фракции. */
+export function factionTax(w: W, f: Faction, byId: number): number {
+  const others = Math.max(0, f.members.length - 1);
+  const take = others * 500;
+  if (!take) return 0;
+  const leader = w.people.get(byId);
+  if (leader) leader.money += take;
+  f.power = clamp(f.power - 2);
+  f.rep = clamp(f.rep - 3);
+  f.history.push(`${w.year}: дань ${take} $ — члены ворчат.`);
+  recordHistory(w, 'Фракции', `Дань: ${f.name}`, `${take} $ в казну.`, [byId]);
+  return take;
+}
+
+/** Вербовка: нанять до 3 новых членов. Возвращает число завербованных. */
+export function factionRecruit(w: W, rng: Rng, f: Faction, byId: number): number {
+  const pool = [...w.people.values()].filter((o) =>
+    o.died == null && o.id !== byId && !f.members.includes(o.id) && ageOf(w, o) >= 16);
+  const take = Math.min(3, pool.length);
+  for (let i = 0; i < take; i++) {
+    const o = rng.pick(pool);
+    f.members.push(o.id);
+    pool.splice(pool.indexOf(o), 1);
+    o.factionId = f.id;
+  }
+  if (take) {
+    f.power = clamp(f.power + take * 3);
+    f.history.push(`${w.year}: вербовано ${take} чел.`);
+  }
+  return take;
+}
+
+// ─── События игрока ─────────────────────────────────────────────────────────
+import { PLAYER_EVENTS } from './events';
+
+export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
+  const age = ageOf(w, p);
+
+  // тяжёлая болезнь: лечение каждый год (вне очереди пула)
+  if (((w.flags[`sick_${p.id}`] as number) ?? -1) === w.year && p.illnesses.some((x) => x.sev >= 15)) {
+    const sickEv = PLAYER_EVENTS.find((e) => e.id === 'sick_event');
+    if (sickEv && (!sickEv.when || sickEv.when(w, p))) return sickEv;
+  }
+
+  // утрата супруга: скорбь не ждёт очереди в пуле
+  if (w.flags[`lost_${p.id}`] === w.year) {
+    const wid = PLAYER_EVENTS.find((e) => e.id === 'widow');
+    if (wid && (!wid.when || wid.when(w, p))) return wid;
+  }
+
+  // свадьба: церемония в год после женитьбы
+  if (w.flags[`wedding_${p.id}`] === w.year) {
+    const wed = PLAYER_EVENTS.find((e) => e.id === 'wedding');
+    if (wed && (!wed.when || wed.when(w, p))) return wed;
+  }
+
+  // тюрьма: каждый год — выбор
+  if (p.jailedUntil != null && p.jailedUntil > w.year) {
+    const remain = p.jailedUntil - w.year;
+    return {
+      id: 'jail_year', title: 'Тюрьма',
+      text: () => `Камера. До конца срока — ${remain} г. Что делать?`,
+      options: [
+        { label: 'Работать на фабрике', apply: (w2, rng2, pl) => {
+            pl.money += 600;
+            pl.needs.mood = clamp(pl.needs.mood - 4);
+            pl.needs.energy = clamp(pl.needs.energy - 10);
+            bioLine(w2, pl, 'Работал(а) в тюрьме.');
+            return ['Тюремная работа: +$600, но настроение ниже.'];
+          } },
+        { label: 'Готовить побег', needs: { stat: 'agility', min: 55 }, apply: (w2, rng2, pl) => {
+            if (rng2.chance(0.5 + pl.stats.agility / 400)) {
+              pl.jailedUntil = null;
+              pl.stats.suspicion = clamp(pl.stats.suspicion + 12);
+              const dest = rng2.pick(w2.regions);
+              pl.location = dest.id;
+              if (!pl.visited.includes(dest.id)) pl.visited.push(dest.id);
+              bioLine(w2, pl, 'Сбежал(а) из тюрьмы.');
+              recordHistory(w2, 'Правосудие', `Побег: ${pl.name} ${pl.surname}`, `Свобода — ценой розыска, новый дом: ${dest.name}.`, [pl.id]);
+              return [`Побег удался! Ты в ${dest.name}, но теперь ты в розыске (+подозрение).`];
+            }
+            pl.jailedUntil = (pl.jailedUntil ?? w2.year) + 1;
+            pl.stats.health = clamp(pl.stats.health - 8, 1, 100);
+            bioLine(w2, pl, 'Побег провалился — срок вырос.');
+            return ['Побег провалился: +1 год срока и побои.'];
+          } },
+        { label: 'Просить помилование', needs: { stat: 'influence', min: 50 }, apply: (w2, rng2, pl) => {
+            if (rng2.chance(0.5 + pl.stats.influence / 400)) {
+              pl.jailedUntil = null;
+              pl.stats.suspicion = clamp(pl.stats.suspicion - 15);
+              pl.needs.mood = clamp(pl.needs.mood + 15);
+              bioLine(w2, pl, 'Помилован(а) благодаря влиянию.');
+              recordHistory(w2, 'Правосудие', `Помилование: ${pl.name} ${pl.surname}`, 'Влияние открыло двери.', [pl.id]);
+              return ['Помилование одобрено — ты на свободе!'];
+            }
+            pl.needs.mood = clamp(pl.needs.mood - 5);
+            return ['Прошение отклонено. Срок продолжается.'];
+          } },
+        { label: 'Тянуть срок', apply: (w2, rng2, pl) => {
+            pl.needs.mood = clamp(pl.needs.mood - 3);
+            return [`Осталось отсидеть ${remain} г. Время идёт медленно.`];
+          } },
+      ],
+    };
+  }
+
+  // месть обиженного NPC
+  if (age >= 16 && rng.chance(0.08)) {
+    const vengeful = [...w.people.values()].find((o) => {
+      if (o.id === p.id || o.died != null || ageOf(w, o) < 16) return false;
+      const r = o.rels.find((x) => x.with === p.id);
+      return !!r && r.met && r.grudge >= 75;
     });
-    for (const id of f.members) referenced.add(id);
+    if (vengeful) {
+      return {
+        id: 'revenge_event', title: 'Месть',
+        text: () => `${vengeful.name} ${vengeful.surname} не забыл(а) обиды. За тобой идут.`,
+        options: [
+          { label: 'Откупиться', apply: (w2, rng2, pl) => {
+              const price = 3000;
+              if (pl.money < price) {
+                pl.stats.health = clamp(pl.stats.health - 10, 1, 100);
+                bioLine(w2, pl, 'Откуп не удался — избили.');
+                return ['Денег нет — тебя избили. Здоровье −10.'];
+              }
+              pl.money -= price;
+              const rel = vengeful.rels.find((x) => x.with === pl.id);
+              if (rel) rel.grudge = clamp(rel.grudge - 45);
+              addRelSafe(vengeful, pl, { grudge: -45, affection: 5 });
+              bioLine(w2, pl, `Откупился(лась) от мести ${vengeful.name}.`);
+              return [`Откуп $${price} смягчил обиду.`];
+            } },
+          { label: 'Дать отпор', needs: { stat: 'strength', min: 60 }, apply: (w2, rng2, pl) => {
+              if (rng2.chance(0.6 + pl.stats.strength / 400)) {
+                vengeful.stats.health = clamp(vengeful.stats.health - 20, 1, 100);
+                const rel = vengeful.rels.find((x) => x.with === pl.id);
+                if (rel) rel.grudge = clamp(rel.grudge - 20);
+                bioLine(w2, pl, `Дал(а) отпор: ${vengeful.name} отступил(ся).`);
+                return [`Ты оказался(лась) сильнее. ${vengeful.name} отступил(ся).`];
+              }
+              pl.stats.health = clamp(pl.stats.health - 15, 1, 100);
+              pl.stats.suspicion = clamp(pl.stats.suspicion + 5);
+              return ['Драка закончилась плохо: ты ранен(а), внимание стражи.'];
+            } },
+          { label: 'Терпеть', apply: (w2, rng2, pl) => {
+              if (rng2.chance(0.35)) {
+                pl.stats.health = clamp(pl.stats.health - 15, 1, 100);
+                bioLine(w2, pl, 'На тебя напали из-за старой обиды.');
+                return ['Нападение: здоровье −15.'];
+              }
+              pl.needs.mood = clamp(pl.needs.mood - 6);
+              return ['Тебя преследовали, но отделался(лась). Настроение ниже.'];
+            } },
+        ],
+      };
+    }
   }
-  for (const a of w.artifacts.values()) if (a.owner != null) referenced.add(a.owner);
-  for (const [id, p] of w.people) {
-    if (p.alive) continue;
-    p.rels = [];
-    p.memories = p.memories.slice(-3);
-    if (p.died != null && w.year - p.died > 120 && !referenced.has(id)) w.people.delete(id);
+
+  // инициатива NPC: кто-то с симпатией ≥85 признаётся первым
+  if (age >= 16 && p.spouseIds.length === 0 && rng.chance(0.3)) {
+    const admirer = [...w.people.values()].find((o) => {
+      if (o.id === p.id || o.died != null || o.spouseIds.length) return false;
+      const r = o.rels.find((x) => x.with === p.id);
+      return !!r && r.met && r.affection >= 85 && r.type !== 'enemy';
+    });
+    if (admirer) {
+      return {
+        id: 'npc_confession', title: 'Признание',
+        text: () => `${admirer.name} ${admirer.surname} признаётся: «Я долго молчал(а), но чувства сильнее».`,
+        options: [
+          { label: 'Ответить взаимностью', apply: (w2, rng2, pl) => {
+              const rel = pl.rels.find((x) => x.with === admirer.id);
+              if (rel) rel.type = 'lover';
+              addRelSafe(pl, admirer, { affection: 25, trust: 15 });
+              addRelSafe(admirer, pl, { affection: 25, trust: 15 });
+              return [`Ты и ${admirer.name} ${admirer.surname} теперь вместе.`];
+            } },
+          { label: 'Отказать бережно', apply: (w2, rng2, pl) => {
+              addRelSafe(pl, admirer, { affection: -20 });
+              addRelSafe(admirer, pl, { affection: -15, grudge: 10 });
+              return ['Отказ принят, но между вами повисла тишина.'];
+            } },
+          { label: 'Сменить тему', apply: (w2, rng2, pl) => {
+              addRelSafe(pl, admirer, { affection: -5 });
+              return ['Разговор ушёл в сторону. Признание повисло.'];
+            } },
+        ],
+      };
+    }
   }
-  if (w.history.length > 1800) {
-    w.history = w.history.filter((e, i) => e.importance >= 6 || i > w.history.length - 900);
+
+  // страх: встреча со своим страхом
+  if (age >= 10 && ((w.flags[`fear_${p.id}`] as number) ?? -1) < w.year && p.fears.length && rng.chance(0.1)) {
+    w.flags[`fear_${p.id}`] = w.year;
+    const fear = p.fears[0];
+    const brave = p.traits.includes('brave');
+    return {
+      id: 'fear_event', title: 'Страх',
+      text: () => `Он вернулся: страх «${fear}». Ночью ты просыпаешься в поту и не можешь уснуть.`,
+      options: [
+        { label: 'Встретиться лицом к лицу', needs: { stat: 'selfControl', min: 45 }, apply: (w2, rng2, pl) => {
+            if (rng2.chance(0.55 + (brave ? 0.15 : 0) + pl.stats.selfControl / 500)) {
+              pl.stats.selfControl = clamp(pl.stats.selfControl + 5);
+              pl.stats.stability = clamp(pl.stats.stability + 5);
+              pl.needs.mood = clamp(pl.needs.mood + 8);
+              pl.stats.xp += 30;
+              bioLine(w2, pl, `Переступил(а) через страх «${fear}».`);
+              return [`Ты встретился(лась) со страхом «${fear}» лицом к лицу — и победил(а).`];
+            }
+            pl.needs.mood = clamp(pl.needs.mood - 12);
+            pl.stats.health = clamp(pl.stats.health - 5, 1, 100);
+            return [`Страх оказался сильнее: бессонные ночи, настроение вниз.`];
+          } },
+        { label: 'Избежать', apply: (w2, rng2, pl) => {
+            pl.needs.mood = clamp(pl.needs.mood - 5);
+            pl.stats.stability = clamp(pl.stats.stability - 3);
+            return [`Ты ушёл(ла) от встречи. Страх «${fear}» ждёт в темноте.`];
+          } },
+      ],
+    };
   }
+
+  // расовые сюжетные цепочки
+  const story = RACE_STORIES.find((st) => st.race === p.race && p.rank >= st.minRank && !w.flags[st.flag]);
+  if (story && rng.chance(0.5)) {
+    w.flags[story.flag] = true;
+    return story.build(w, p);
+  }
+  const pool = PLAYER_EVENTS.filter((e) => {
+    if (e.minAge != null && age < e.minAge) return false;
+    if (e.maxAge != null && age > e.maxAge) return false;
+    if (e.race && e.race !== p.race) return false;
+    if (e.when && !e.when(w, p)) return false;
+    return true;
+  });
+  if (!pool.length) return null;
+  if (rng.chance(0.55)) return null;
+  return rng.pick(pool);
 }
 
-export function populationOf(w: World): number {
-  let n = 0;
-  for (const p of w.people.values()) if (p.alive) n++;
-  return n;
+export function resolveEvent(w: W, rng: Rng, p: Person, ev: GameEvent, optIndex: number): string[] {
+  const opt = ev.options[optIndex];
+  if (!opt) return [];
+  const lines = opt.apply(w, rng, p);
+  lines.forEach((l) => logLine(w, l));
+  return lines;
 }
+
+export { TRAITS };

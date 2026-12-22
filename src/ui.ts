@@ -1,1168 +1,2666 @@
-// ─── Интерфейс ─────────────────────────────────────────────────────────────
-import { clamp, fmtMoney, fmtYear, hashStr, roman } from './core';
-import { ERAS, SPECIES_MAP } from './data';
-import { makeFamily, newWorld as buildWorld, randomSpecies, speciesOf } from './model';
-import { achievements, careerTitle, createPlayer, familyOf, goalOf, goalProgress, heirsOf, player, playerYear, resolveEvent, availableActions, ACTIONS, type GameEvent } from './player';
-import { deleteWorld, listWorlds, loadWorld, saveWorld, worldRng } from './save';
-import { addRel, ageOf, eraOf, getRel, recordEvent, yearTick, prehistory, populationOf } from './sim';
-import { sound } from './audio';
-import type { Gender, Person, SpeciesId, World } from './types';
+// ─── Интерфейс в стиле BitLife-скриншотов: синяя шапка, серые секции, карточки
+import { clamp, fmtMoney, type Rng } from './core';
+import { CALLINGS, DATE_METHODS, ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES, type DateMethod } from './data';
+import { makeRng } from './core';
+import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
+import {
+  addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
+  factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
+  travelArrival, updateGoals, vocationWork, yearTick, type World,
+} from './sim';
+import { PLAYER_EVENTS } from './events';
+import {
+  autosave, deleteSlot, exportJson, importJson, listSlots, loadAutosave, loadSlot, saveSlot,
+} from './save';
+import { ACHIEVEMENTS, checkAchievements, checkUnlocks, isUnlocked, lockHint } from './unlock';
+import {
+  fameOf, lifeScore, makePerson, makeWorld, rebirth, spawnChild, worldRng, WORLD_VERSION,
+} from './model';
+import { ensureDynasty } from './sim';
+import type { GameEvent, Gender, Person, RaceId, World as W } from './types';
 
-type Rng = ReturnType<typeof worldRng>;
+const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+const SEASONS = ['Зима', 'Весна', 'Лето', 'Осень'] as const;
+const SEASON_FLAVOR = [
+  'Метели заметают тропы, а нечеловеки становятся смелее.',
+  'Талые воды открывают дороги — и следы.',
+  'Длинные дни: ярмарки, праздники и лишние свидетели.',
+  'Листопад и туманы — время тихих сделок.',
+] as const;
+const fmtYearSafe = (y: number): string => `${y} г.`;
 
-const SPECIES_TINT: Record<string, string> = {
-  human: '#e8b48c', vampire: '#d9c8c8', werewolf: '#c99a6b', witch: '#c9a8e8', banshee: '#bcd0e8', fae: '#b8e0c0', demon: '#e8a0a0', hybrid: '#d8b8d8',
+const KNOWLEDGE_LABEL: Record<string, string> = {
+  personal: 'лично знаком', stories: 'знает по рассказам', documents: 'знает по документам',
+  legend: 'слышал легенды', none: 'не знает',
 };
 
-export class UI {
+const TABS = [
+  { id: 'life', name: 'Жизнь', icon: '📖' },
+  { id: 'family', name: 'Семья', icon: '👨‍👩‍👧' },
+  { id: 'job', name: 'Работа', icon: '💼' },
+  { id: 'activities', name: 'Активности', icon: '⚡' },
+  { id: 'relations', name: 'Связи', icon: '❤️' },
+  { id: 'assets', name: 'Имущество', icon: '💎' },
+  { id: 'world', name: 'Мир', icon: '🗺️' },
+  { id: 'summary', name: 'Сводка', icon: '🏆' },
+] as const;
+type TabId = (typeof TABS)[number]['id'];
+
+interface Creation {
+  mode: 'random' | 'manual';
+  name: string;
+  gender: Gender;
+  race: RaceId;
+  region: string;
+  origin: string;
+}
+
+export class Game {
   private root: HTMLElement;
-  w: World | null = null;
-  rng: Rng | null = null;
-  private tab = 'life';
-  private pending: GameEvent | null = null;
-  private ap = 2;
-  private eraFilter = '';
-  private famFilter = '';
-  private meFilter = false;
+  private w: W | null = null;
+  private rng: Rng = makeRng(1);
+  private tab: TabId = 'life';
+  private screen: 'menu' | 'create' | 'game' | 'death' = 'menu';
+  private sound = true;
+  private create: Creation = { mode: 'random', name: '', gender: 'f', race: 'human', region: 'northwood', origin: 'family' };
+  private modalOpen = false;
+  private sameWorld = false;
+  private showTree = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
-    document.addEventListener('pointerdown', () => sound.unlock(), { once: true });
-    this.root.addEventListener('click', (e) => {
-      const t = e.target as HTMLElement;
-      if (t && t.closest && t.closest('button')) sound.play('click');
-    });
+    try {
+      this.sound = localStorage.getItem('otherlife_sound') !== 'off';
+    } catch { /* ignore */ }
     this.renderMenu();
   }
 
-  // ── примитивы ────────────────────────────────────────────────────────────
-  private set(html: string) {
-    this.root.innerHTML = html;
+  // ── утилиты ──
+  private player(): Person | null {
+    if (!this.w || this.w.playerId == null) return null;
+    return this.w.people.get(this.w.playerId) ?? null;
   }
 
-  private q<T extends HTMLElement = HTMLElement>(sel: string): T | null {
-    return this.root.querySelector(sel) as T | null;
+  private beep(kind: 'click' | 'year' | 'event' | 'death' = 'click'): void {
+    if (!this.sound) return;
+    try {
+      const AC = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
+        ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const freqs = { click: [520], year: [220, 330], event: [660, 880], death: [180, 140] }[kind];
+      freqs.forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = f;
+        g.gain.value = 0.03;
+        osc.connect(g).connect(ctx.destination);
+        osc.start(ctx.currentTime + i * 0.08);
+        osc.stop(ctx.currentTime + i * 0.08 + 0.15);
+      });
+      setTimeout(() => ctx.close(), 600);
+    } catch { /* звук не критичен */ }
   }
 
-  private on(sel: string, ev: string, fn: (e: Event) => void) {
-    this.root.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, fn));
+  private on(sel: string, ev: string, fn: (e: Event) => void): void {
+    const el = this.root.querySelector(sel);
+    if (el) el.addEventListener(ev, fn);
   }
 
-  // ── главное меню ─────────────────────────────────────────────────────────
-  renderMenu() {
-    const worlds = listWorlds();
-    this.set(`
-      <div class="menu">
-        <div class="menu-bg"></div>
-        <div class="menu-card">
-          <div class="logo"><span class="logo-mark">◈</span> БИТВА ЛЕГЕНД</div>
-          <div class="logo-sub">СИМУЛЯТОР ЖИЗНИ · ДИНАСТИИ · СКРЫТЫЙ МИР</div>
-          <p class="tagline">Одна жизнь. Один род. Тысяча лет истории.</p>
-          <div class="menu-actions">
-            <button class="btn primary big" id="btn-new">Новая жизнь</button>
-            <button class="btn big" id="btn-load" ${worlds.length ? '' : 'disabled'}>Загрузить мир (${worlds.length})</button>
-            <button class="btn big" id="btn-how">Как играть</button>
-            <button class="btn big" id="btn-settings">Настройки</button>
-          </div>
-          <div class="menu-foot">Твой выбор меняет мир. Мир меняет твоих детей.</div>
+  private toast(text: string): void {
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = text;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 2200);
+  }
+
+  // ── главное меню ──
+  private renderMenu(): void {
+    this.screen = 'menu';
+    const slots = listSlots();
+    const hasAuto = !!loadAutosave();
+    this.root.innerHTML = `
+      <div class="menu-screen">
+        <div class="menu-hero">
+          <div class="menu-logo">◈ ИНАЯ ЖИЗНЬ</div>
+          <div class="menu-sub">МИР ЧУДОВИЩ · СИМУЛЯТОР ЖИЗНИ СУПЕРСУЩЕСТВ</div>
+          <div class="menu-tag">Одна жизнь. Один род. Пятнадцать природ.</div>
         </div>
-      </div>`);
-    this.on('#btn-new', 'click', () => this.renderWorldCreate());
-    this.on('#btn-load', 'click', () => this.renderWorldList());
-    this.on('#btn-how', 'click', () => this.renderHow());
-    this.on('#btn-settings', 'click', () => this.renderSettings());
+        <div class="menu-btns">
+          <button class="mbtn primary" id="m-new">Новая жизнь</button>
+          <button class="mbtn" id="m-continue" ${hasAuto ? '' : 'disabled'}>Продолжить (${hasAuto ? 'авто' : 'нет'})</button>
+          <button class="mbtn" id="m-slots">Миры (${slots.length})</button>
+          <button class="mbtn" id="m-settings">Настройки</button>
+        </div>
+        <div class="menu-foot">Твой выбор меняет мир. Мир помнит каждого.</div>
+      </div>`;
+    this.on('#m-new', 'click', () => { this.beep(); this.sameWorld = false; this.renderCreate(); });
+    this.on('#m-continue', 'click', () => {
+      const w = loadAutosave();
+      if (w) { this.startWorld(w); } else { this.toast('Нет автосохранения'); }
+    });
+    this.on('#m-slots', 'click', () => { this.beep(); this.renderSlots(); });
+    this.on('#m-settings', 'click', () => { this.beep(); this.renderSettings(); });
   }
 
-  // ── создание мира ────────────────────────────────────────────────────────
-  private renderWorldCreate() {
-    this.set(`
-      <div class="page">
-        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Новый мир</h1></header>
-        <div class="card">
-          <label class="field">Название мира
-            <input id="wname" maxlength="32" placeholder="Например: Эпоха Тумана" />
-          </label>
-          <label class="field">Зерно мира (число)
-            <input id="wseed" type="number" value="${Math.floor(Math.random() * 99999)}" />
-          </label>
-          <label class="field">Глубина предыстории
-            <select id="whistory">
-              <option value="600">Короткая (600 лет)</option>
-              <option value="1200" selected>Обычная (1200 лет)</option>
-              <option value="1800">Глубокая (1800 лет)</option>
+  private renderSettings(): void {
+    this.root.innerHTML = `
+      <div class="screen-card">
+        <h2>Настройки</h2>
+        <label class="row-toggle"><input type="checkbox" id="s-sound" ${this.sound ? 'checked' : ''}/> Звук</label>
+        <div class="row-actions">
+          <button class="mbtn primary" id="s-export">Экспорт мира (JSON)</button>
+          <button class="mbtn" id="s-import">Импорт мира (JSON)</button>
+          <button class="mbtn" id="s-back">Назад</button>
+        </div>
+        <textarea id="s-json" placeholder="Сюда вставь JSON для импорта"></textarea>
+      </div>`;
+    this.on('#s-sound', 'change', (e) => {
+      this.sound = (e.target as HTMLInputElement).checked;
+      try { localStorage.setItem('otherlife_sound', this.sound ? 'on' : 'off'); } catch { /* ignore */ }
+    });
+    this.on('#s-export', 'click', () => {
+      const w = this.w ?? loadAutosave();
+      if (!w) { this.toast('Нет мира'); return; }
+      const ta = this.root.querySelector('#s-json') as HTMLTextAreaElement;
+      ta.value = exportJson(w);
+      ta.select();
+      try { document.execCommand('copy'); this.toast('JSON скопирован'); } catch { /* ignore */ }
+    });
+    this.on('#s-import', 'click', () => {
+      const ta = this.root.querySelector('#s-json') as HTMLTextAreaElement;
+      try {
+        const w = importJson(ta.value);
+        this.startWorld(w);
+        this.toast('Мир импортирован');
+      } catch (err) {
+        this.toast('Ошибка импорта: ' + (err as Error).message);
+      }
+    });
+    this.on('#s-back', 'click', () => this.renderMenu());
+  }
+
+  private renderSlots(): void {
+    const slots = listSlots();
+    this.root.innerHTML = `
+      <div class="screen-card">
+        <h2>Миры</h2>
+        <div class="slot-list">
+          ${slots.map((s) => `
+            <div class="slot-row">
+              <div><b>${esc(s.playerName)}</b><span>${s.year} г. · ${(s.size / 1024).toFixed(0)} КБ</span></div>
+              <div class="slot-btns">
+                <button class="mbtn small" data-load="${esc(s.key)}">Загрузить</button>
+                <button class="mbtn small danger" data-del="${esc(s.key)}">✕</button>
+              </div>
+            </div>`).join('') || '<div class="empty">Сохранённых миров нет.</div>'}
+        </div>
+        <div class="row-actions"><button class="mbtn" id="sl-back">Назад</button></div>
+      </div>`;
+    this.root.querySelectorAll('[data-load]').forEach((b) => b.addEventListener('click', () => {
+      const w = loadSlot((b as HTMLElement).dataset.load!);
+      if (w) this.startWorld(w);
+    }));
+    this.root.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+      deleteSlot((b as HTMLElement).dataset.del!);
+      this.renderSlots();
+    }));
+    this.on('#sl-back', 'click', () => this.renderMenu());
+  }
+
+  // ── создание персонажа ──
+  private renderCreate(): void {
+    this.screen = 'create';
+    const c = this.create;
+    const races = RACE_LIST;
+    this.root.innerHTML = `
+      <div class="create-screen">
+        <div class="topbar">
+          <button class="iconbtn" id="c-back">←</button>
+          <div class="topbar-title">Новая жизнь</div>
+          <div></div>
+        </div>
+        <div class="create-body">
+          <div class="seg">
+            <button class="segbtn ${c.mode === 'random' ? 'on' : ''}" data-mode="random">🎲 Случайная</button>
+            <button class="segbtn ${c.mode === 'manual' ? 'on' : ''}" data-mode="manual">✏️ Ручная</button>
+          </div>
+          ${c.mode === 'manual' ? `
+            <label class="field"><span>Имя</span><input id="c-name" value="${esc(c.name)}" placeholder="Имя"/></label>
+            <label class="field"><span>Пол</span>
+              <select id="c-gender">
+                <option value="f" ${c.gender === 'f' ? 'selected' : ''}>Женский</option>
+                <option value="m" ${c.gender === 'm' ? 'selected' : ''}>Мужской</option>
+              </select>
+            </label>` : ''}
+          <div class="field-label">Раса</div>
+          <div class="race-grid">
+            ${races.map((r) => {
+              const open = isUnlocked(r);
+              return `
+              <button class="race-card ${c.race === r ? 'on' : ''} ${open ? '' : 'locked'}" data-race="${r}" ${open ? '' : 'disabled'}>
+                <div class="race-icon">${RACES[r].icon}</div>
+                <div><b>${RACES[r].name} ${open ? '' : '🔒'}</b><span>${open ? esc(RACES[r].desc) : esc(lockHint(r))}</span></div>
+              </button>`;
+            }).join('')}
+          </div>
+          <label class="field"><span>Регион</span>
+            <select id="c-region">
+              ${REGIONS.map((r) => `<option value="${r.id}" ${c.region === r.id ? 'selected' : ''}>${r.name}</option>`).join('')}
             </select>
           </label>
-          <p class="hint">Мир проживает века до твоего рождения: рождаются династии, идут войны, складываются легенды. Ты входишь в уже живую историю.</p>
-          <button class="btn primary big" id="create">Создать мир</button>
+          <label class="field"><span>Происхождение</span>
+            <select id="c-origin">
+              <option value="family" ${c.origin === 'family' ? 'selected' : ''}>Полная семья</option>
+              <option value="lone" ${c.origin === 'lone' ? 'selected' : ''}>Сирота</option>
+              <option value="ancient" ${c.origin === 'ancient' ? 'selected' : ''}>Древний род</option>
+              <option value="adopted" ${c.origin === 'adopted' ? 'selected' : ''}>Приёмная семья</option>
+              <option value="unknown" ${c.origin === 'unknown' ? 'selected' : ''}>Неизвестное происхождение</option>
+            </select>
+          </label>
+          <button class="mbtn primary big" id="c-start">Начать жизнь</button>
         </div>
-      </div>`);
-    this.on('#back', 'click', () => this.renderMenu());
-    this.on('#create', 'click', () => {
-      const name = (this.q<HTMLInputElement>('#wname')?.value || '').trim() || 'Безымянный мир';
-      const seed = parseInt(this.q<HTMLInputElement>('#wseed')?.value || '1', 10) || 1;
-      const years = parseInt(this.q<HTMLSelectElement>('#whistory')?.value || '1200', 10);
-      this.set(`<div class="loading"><div class="spinner"></div><h2>Мир рождается…</h2><p class="muted">Династии, войны и легенды складываются прямо сейчас.</p></div>`);
-      setTimeout(() => {
-        const w = this.newWorld(name, seed, years);
-        this.renderCharacterCreate(w);
-      }, 50);
-    });
+      </div>`;
+    this.on('#c-back', 'click', () => this.renderMenu());
+    this.root.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+      this.create.mode = (b as HTMLElement).dataset.mode as Creation['mode'];
+      this.renderCreate();
+    }));
+    this.root.querySelectorAll('[data-race]').forEach((b) => b.addEventListener('click', () => {
+      const race = (b as HTMLElement).dataset.race as RaceId;
+      if (!isUnlocked(race)) { this.toast('Раса ещё не открыта'); return; }
+      this.create.race = race;
+      this.renderCreate();
+      this.beep();
+    }));
+    this.on('#c-name', 'input', (e) => { this.create.name = (e.target as HTMLInputElement).value; });
+    this.on('#c-gender', 'change', (e) => { this.create.gender = (e.target as HTMLSelectElement).value as Gender; });
+    this.on('#c-region', 'change', (e) => { this.create.region = (e.target as HTMLSelectElement).value; });
+    this.on('#c-origin', 'change', (e) => { this.create.origin = (e.target as HTMLSelectElement).value; });
+    this.on('#c-start', 'click', () => this.startNewLife());
   }
 
-  private newWorld(name: string, seed: number, preYears: number): World {
-    const w = buildWorld(seed, name);
+  private startNewLife(): void {
+    this.beep('year');
+    const seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
+    const w = this.sameWorld && this.w ? this.w : makeWorld(seed);
+    if (this.sameWorld && this.w && this.w.playerId != null) {
+      const old = this.w.people.get(this.w.playerId);
+      if (old) old.isPlayer = false;
+    }
     const rng = worldRng(w);
-    prehistory(w, preYears, rng);
-    // ставим текущий год на начало современной эпохи
-    const target = ERAS[4].from + 120;
-    if (w.year < target) {
-      const skip = target - w.year;
-      for (let i = 0; i < skip; i++) yearTick(w, rng);
+    const c = this.create;
+
+    let name = c.name.trim();
+    if (!name) name = c.mode === 'manual' ? 'Искатель' : rng.pick(['Мира', 'Эльза', 'Дарья', 'Аскольд', 'Ратмир', 'Лада', 'Северин', 'Яромир', 'Влада', 'Тарас'][0] ? ['Мира', 'Эльза', 'Дарья', 'Аскольд', 'Ратмир', 'Лада', 'Северин', 'Яромир', 'Влада', 'Тарас'] : ['Мира']);
+
+    const player = makePerson(w, rng, {
+      race: c.race, gender: c.gender, region: c.region, isPlayer: true,
+      name, born: w.year, origin: c.origin,
+    });
+
+    // семья по происхождению
+    if (c.origin === 'family' || c.origin === 'adopted' || c.origin === 'ancient') {
+      const isAdopted = c.origin === 'adopted';
+      const randomRace = (): RaceId => (rng.chance(0.55) ? 'human' : rng.pick(RACE_LIST));
+      // приёмная семья: родители совершенно случайные (человек или любая другая раса)
+      const parentRace: RaceId = isAdopted
+        ? randomRace()
+        : (c.race === 'hybrid' ? rng.pick(['human', 'witch'] as RaceId[]) : c.race);
+      const motherRace: RaceId = isAdopted
+        ? (rng.chance(0.7) ? parentRace : randomRace())
+        : parentRace;
+      // родители минимум на 16 лет старше игрока (у игрока на рождении 0 лет)
+      const father = makePerson(w, rng, { race: parentRace, gender: 'm', region: c.region, born: w.year - rng.range(24, 40) });
+      const mother = makePerson(w, rng, { race: motherRace, gender: 'f', region: c.region, born: w.year - Math.max(22, 16) - rng.range(0, 16) });
+      if (!isAdopted) {
+        // родная семья носит фамилию игрока
+        father.surname = player.surname;
+        mother.surname = player.surname;
+      }
+      w.people.set(father.id, father);
+      w.people.set(mother.id, mother);
+      player.parents = [father.id, mother.id];
+      father.children.push(player.id);
+      mother.children.push(player.id);
+      addRel(player, father, w.year, { affection: 45, trust: 40, loyalty: 35 });
+      addRel(player, mother, w.year, { affection: 45, trust: 40, loyalty: 35 });
+      addRel(father, player, w.year, { affection: 55, loyalty: 45 });
+      addRel(mother, player, w.year, { affection: 55, loyalty: 45 });
+      // братья/сёстры: 1–3 штуки уже на момент рождения игрока (старше на 0–5 лет)
+      const sibs = rng.range(1, 3);
+      for (let i = 0; i < sibs; i++) {
+        spawnChild(w, rng, father, mother, { region: c.region, born: w.year - rng.range(0, 5) });
+      }
+      if (c.origin === 'ancient') {
+        player.secrets.push('род основателя');
+        player.stats.influence = clamp(player.stats.influence + 10);
+        player.money += 20000;
+        recordHistory(w, 'Род', `Древний род: ${player.surname}`, 'Род основателя — в твоей крови.', [player.id]);
+      }
+      if (c.origin === 'adopted') {
+        player.origin = 'приёмная семья';
+        player.secrets.push('настоящие родители неизвестны');
+        player.bio.push({ year: w.year, text: `Усыновлён(а) в семью ${father.name} ${father.surname} (${RACES[father.race].name}) и ${mother.name} (${RACES[mother.race].name}).` });
+        recordHistory(w, 'Род', `Приёмная семья: ${player.name} ${player.surname}`, `Родители — ${father.name} (${RACES[father.race].name}) и ${mother.name} (${RACES[mother.race].name}).`, [player.id, father.id, mother.id]);
+      }
+    } else if (c.origin === 'lone') {
+      player.origin = 'сирота';
+      player.secrets.push('происхождение неизвестно');
+      player.money = Math.max(500, player.money - 2000);
+    } else {
+      player.secrets.push('никто не знает, откуда ты');
     }
-    this.rng = worldRng(w);
-    return w;
-  }
 
-  // ── создание персонажа ───────────────────────────────────────────────────
-  private renderCharacterCreate(w: World) {
-    const sp = (Object.keys(SPECIES_TINT) as SpeciesId[]).filter((s) => s !== 'hybrid');
-    this.set(`
-      <div class="page">
-        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Кто ты?</h1><span class="muted">${esc(w.name)} · ${fmtYear(w.year)} · ${eraOf(w).name}</span></header>
-        <div class="card">
-          <div class="row">
-            <label class="field">Имя<input id="pname" maxlength="16" value="Алекс" /></label>
-            <label class="field">Фамилия<input id="psurname" maxlength="20" value="Мори" /></label>
-            <label class="field">Пол
-              <select id="pgender"><option value="m">Мужской</option><option value="f">Женский</option></select>
-            </label>
-          </div>
-          <div class="field-label">Вид</div>
-          <div class="chips" id="species">
-            ${sp.map((s) => `<button class="chip" data-sp="${s}"><b>${SPECIES_MAP[s].name}</b><span>${SPECIES_MAP[s].desc}</span></button>`).join('')}
-          </div>
-          <div class="field-label">Происхождение</div>
-          <div class="chips" id="origin">
-            <button class="chip" data-or="poor"><b>Бедность</b><span>200 ₽, никаких связей</span></button>
-            <button class="chip" data-or="middle"><b>Средний класс</b><span>2 500 ₽, обычная жизнь</span></button>
-            <button class="chip" data-or="rich"><b>Богатая семья</b><span>22 000 ₽, связи и имя</span></button>
-            <button class="chip" data-or="noble"><b>Древний род</b><span>90 000 ₽, титул и наследие</span></button>
-          </div>
-          <div class="field-label">Где родиться</div>
-          <div class="chips" id="place">
-            ${[...w.settlements.values()].filter((s) => s.population > 0).map((s) => `<button class="chip" data-pl="${s.id}"><b>${esc(s.name)}</b><span>${s.kind} · ${s.government}</span></button>`).join('')}
-          </div>
-          <div class="create-actions">
-            <button class="btn" id="randomize">Случайно</button>
-            <button class="btn primary big" id="start">Начать жизнь</button>
-          </div>
-          <p class="hint">Вид определяет продолжительность жизни, магию и слабости. Смешанные браки дают гибридов — их не примет ни одно общество.</p>
-        </div>
-      </div>`);
-    const state = { species: 'human' as SpeciesId, origin: 'middle' as 'poor' | 'middle' | 'rich' | 'noble', place: 'karasu' };
-    const mark = (sel: string, attr: string, val: string) => {
-      this.root.querySelectorAll(sel).forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset[attr] === val));
-    };
-    mark('#species .chip', 'sp', state.species);
-    mark('#origin .chip', 'or', state.origin);
-    mark('#place .chip', 'pl', state.place);
-    this.on('#species .chip', 'click', (e) => { state.species = (e.currentTarget as HTMLElement).dataset.sp as SpeciesId; mark('#species .chip', 'sp', state.species); });
-    this.on('#origin .chip', 'click', (e) => { state.origin = (e.currentTarget as HTMLElement).dataset.or as typeof state.origin; mark('#origin .chip', 'or', state.origin); });
-    this.on('#place .chip', 'click', (e) => { state.place = (e.currentTarget as HTMLElement).dataset.pl as string; mark('#place .chip', 'pl', state.place); });
-    this.on('#randomize', 'click', () => {
-      state.species = randomSpecies(this.rng!);
-      if (state.species === 'hybrid') state.species = 'human';
-      state.origin = (['poor', 'middle', 'rich', 'noble'] as const)[Math.floor(Math.random() * 4)];
-      state.place = [...w.settlements.values()].filter((s) => s.population > 0)[Math.floor(Math.random() * 4)].id;
-      const nm = ['Алекс', 'Рэн', 'Юки', 'Элен', 'Дамиан', 'Сакура', 'Омар', 'Нора', 'Люк', 'Мия'][Math.floor(Math.random() * 10)];
-      (this.q<HTMLInputElement>('#pname') as HTMLInputElement).value = nm;
-      mark('#species .chip', 'sp', state.species);
-      mark('#origin .chip', 'or', state.origin);
-      mark('#place .chip', 'pl', state.place);
-    });
-    this.on('#back', 'click', () => this.renderMenu());
-    this.on('#start', 'click', () => {
-      const name = (this.q<HTMLInputElement>('#pname')?.value || 'Алекс').trim();
-      const surname = (this.q<HTMLInputElement>('#psurname')?.value || 'Мори').trim();
-      const gender = (this.q<HTMLSelectElement>('#pgender')?.value || 'm') as Gender;
-      const p = createPlayer(w, this.rng!, { name, surname, gender, species: state.species, origin: state.origin, settlement: state.place });
-      const fam = makeFamily(w, this.rng!, p, state.origin === 'noble');
-      fam.wealth = { poor: 200, middle: 2500, rich: 22000, noble: 90000 }[state.origin];
-      fam.reputation = { poor: 5, middle: 15, rich: 35, noble: 55 }[state.origin];
-      if (state.origin === 'noble') {
-        fam.titles.push('Древний род');
-        fam.estates.push('родовое поместье');
-        fam.secrets.push('древний договор с демонами');
-      }
-      this.rng = worldRng(w);
-      this.w = w;
-      this.attach();
-      this.renderGame();
-    });
-  }
-
-  // ── список миров ─────────────────────────────────────────────────────────
-  private renderWorldList() {
-    const worlds = listWorlds();
-    this.set(`
-      <div class="page">
-        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Мои миры</h1></header>
-        <div class="card">
-          ${worlds.length ? worlds.map((x) => `
-            <div class="world-row">
-              <div><b>${esc(x.name)}</b><div class="muted">${esc(x.player)} · ${fmtYear(x.year)}</div></div>
-              <div class="row-actions">
-                <button class="btn" data-load="${x.id}">Играть</button>
-                <button class="btn danger" data-del="${x.id}">Удалить</button>
-              </div>
-            </div>`).join('') : '<p class="hint">Пока нет сохранённых миров. Создай первую жизнь.</p>'}
-          <button class="btn primary big" id="neww">Создать новый мир</button>
-        </div>
-      </div>`);
-    this.on('#back', 'click', () => this.renderMenu());
-    this.on('#neww', 'click', () => this.renderWorldCreate());
-    this.on('[data-load]', 'click', (e) => {
-      const id = (e.currentTarget as HTMLElement).dataset.load!;
-      const w = loadWorld(id);
-      if (!w) return;
-      this.w = w;
-      this.rng = worldRng(w);
-      this.tab = 'life';
-      this.attach();
-      this.renderGame();
-    });
-    this.on('[data-del]', 'click', (e) => {
-      deleteWorld((e.currentTarget as HTMLElement).dataset.del!);
-      this.renderWorldList();
-    });
-  }
-
-  // ── как играть / настройки ───────────────────────────────────────────────
-  private renderHow() {
-    this.set(`
-      <div class="page">
-        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Как играть</h1></header>
-        <div class="card prose">
-          <h3>Одна жизнь — много поколений</h3>
-          <p>Ты проживаешь жизнь одного персонажа. Каждый год — решения: учёба, работа, любовь, семья, организации, тайны. Потом годы идут, мир меняется, и однажды ты умираешь.</p>
-          <p>После смерти можно продолжить как наследника — и прожить уже его жизнь. Династия копит имущество, титулы, артефакты, союзников и врагов.</p>
-          <h3>Мир живёт без тебя</h3>
-          <p>Пока ты решаешь свои дела, NPC рождаются, учатся, женятся, воюют, создают организации и государства. Всё это попадает в архив истории. Через века реальные события превращаются в легенды — иногда искажённые.</p>
-          <h3>Два мира</h3>
-          <p>Есть обычный город и скрытые поселения сверхъестественных. Репутация у людей и у существ считается отдельно: можно быть героем для одних и чудовищем для других.</p>
-          <h3>Советы</h3>
-          <ul>
-            <li>Каждый год у тебя 2 действия. «Завершить год» переводит время.</li>
-            <li>События требуют выбора — последствия необратимы.</li>
-            <li>Дети наследуют вид, способности и имущество. Смешанные виды дают гибридов.</li>
-            <li>Организации дают власть, деньги и врагов. Династия — долгую память.</li>
-            <li>Артефакты передаются по наследству, теряются и находятся. Их можно использовать, покупать и продавать — но у многих есть проклятия.</li>
-            <li>У героя есть цель жизни, связанная с амбицией. Достигни её — и род станет сильнее.</li>
-            <li>Политика: набери влияние, баллотируйся на пост лидера поселения и проводи реформы.</li>
-            <li>Клик по любому персонажу в древе открывает его полную карточку.</li>
-          </ul>
-          <button class="btn primary big" id="back2">Понятно</button>
-        </div>
-      </div>`);
-    this.on('#back', 'click', () => this.renderMenu());
-    this.on('#back2', 'click', () => this.renderMenu());
-  }
-
-  private renderSettings() {
-    this.set(`
-      <div class="page">
-        <header class="page-head"><button class="btn ghost" id="back">← Меню</button><h1>Настройки</h1></header>
-        <div class="card">
-          <label class="field">Размер шрифта
-            <select id="fs"><option>Обычный</option><option>Крупный</option></select>
-          </label>
-          <label class="field">Анимации
-            <select id="anim"><option>Включены</option><option>Выключены</option></select>
-          </label>
-          <button class="btn primary" id="back2">Готово</button>
-        </div>
-      </div>`);
-    this.on('#back', 'click', () => this.renderMenu());
-    this.on('#back2', 'click', () => this.renderMenu());
-    const fs = this.q<HTMLSelectElement>('#fs');
-    const anim = this.q<HTMLSelectElement>('#anim');
-    const savedFs = localStorage.getItem('bl_fs') || 'Обычный';
-    const savedAnim = localStorage.getItem('bl_anim') || 'Включены';
-    if (fs) { fs.value = savedFs; fs.addEventListener('change', () => { localStorage.setItem('bl_fs', fs.value); document.body.style.fontSize = fs.value === 'Крупный' ? '16px' : '14px'; }); }
-    if (anim) { anim.value = savedAnim; anim.addEventListener('change', () => { localStorage.setItem('bl_anim', anim.value); document.body.classList.toggle('noanim', anim.value === 'Выключены'); }); }
-    document.body.style.fontSize = savedFs === 'Крупный' ? '16px' : '14px';
-    document.body.classList.toggle('noanim', savedAnim === 'Выключены');
-  }
-
-  // ── игровой экран ────────────────────────────────────────────────────────
-  private attach() {
-    // очистка старых обработчиков не нужна: innerHTML пересоздаётся
-  }
-
-  private renderGame() {
-    const w = this.w!;
-    const p = player(w)!;
-    const age = ageOf(w, p);
-    const tabs = [
-      ['life', 'Жизнь'], ['family', 'Семья'], ['rel', 'Отношения'], ['dynasty', 'Династия'],
-      ['orgs', 'Организации'], ['artifacts', 'Артефакты'], ['history', 'История'], ['world', 'Мир'],
-    ];
-    this.set(`
-      <div class="game">
-        <header class="topbar">
-          <div class="brand">◈ <b>БИТВА ЛЕГЕНД</b></div>
-          <div class="topinfo">
-            <span class="pill">${esc(w.name)}</span>
-            <span class="pill">${fmtYear(w.year)} · ${eraOf(w).name}</span>
-            <span class="pill">Возраст ${age}</span>
-            <span class="pill money">${fmtMoney(p.money)}</span>
-          </div>
-          <div class="topbtns">
-            <button class="btn ghost" id="mute" title="Звук">${sound.enabled ? '🔊' : '🔇'}</button>
-            <button class="btn ghost" id="save">Сохранить</button>
-            <button class="btn ghost" id="tomenu">Меню</button>
-          </div>
-        </header>
-        <nav class="tabs">
-          ${tabs.map(([id, label]) => `<button class="tab ${this.tab === id ? 'on' : ''}" data-tab="${id}">${label}</button>`).join('')}
-        </nav>
-        <main class="content">
-          <aside class="sidebar">${this.renderSidebar(p)}</aside>
-          <section class="stage">${this.renderTab(p)}</section>
-        </main>
-      </div>
-      <div class="modal-root" id="modal-root"></div>`);
-    this.on('[data-tab]', 'click', (e) => { this.tab = (e.currentTarget as HTMLElement).dataset.tab!; this.renderGame(); });
-    this.on('#save', 'click', () => { saveWorld(w); this.toast('Мир сохранён'); });
-    this.on('#mute', 'click', () => { sound.toggle(); this.renderGame(); });
-    this.on('#tomenu', 'click', () => { saveWorld(w); this.renderMenu(); });
-    this.on('[data-act]', 'click', (e) => this.doAction((e.currentTarget as HTMLElement).dataset.act!));
-    this.on('#endyear', 'click', () => this.endYear());
-    const ef = this.q<HTMLSelectElement>('#erafilter');
-    if (ef) ef.addEventListener('change', () => { this.eraFilter = ef.value; this.renderGame(); });
-    const mf = this.q<HTMLInputElement>('#mefilter');
-    if (mf) mf.addEventListener('change', () => { this.meFilter = mf.checked; this.renderGame(); });
-    const ff = this.q<HTMLSelectElement>('#famfilter');
-    if (ff) ff.addEventListener('change', () => { this.famFilter = ff.value; this.renderGame(); });
-    this.on('#open-event', 'click', () => this.openPending());
-    this.on('[data-heir]', 'click', () => this.continueHeir());
-    this.on('[data-talk]', 'click', (e) => {
-      e.stopPropagation();
-      this.talkTo(parseInt((e.currentTarget as HTMLElement).dataset.talk!, 10));
-    });
-    this.on('[data-person]', 'click', (e) => {
-      const id = parseInt((e.currentTarget as HTMLElement).dataset.person!, 10);
-      this.showPerson(id);
-    });
-    this.on('#newlife', 'click', () => this.renderWorldCreate());
-    this.bindKeys();
-    if (this.tab === 'world') this.drawMap(player(w)!);
-    const logEl = this.q('.log');
-    if (logEl) logEl.scrollTop = logEl.scrollHeight;
-    if (this.pending) this.openPending();
-  }
-
-  private renderSidebar(p: Person) {
-    const w = this.w!;
-    const sp = speciesOf(p.species);
-    const bars: [string, number, string][] = [
-      ['Здоровье', p.stats.health, 'hp'],
-      ['Счастье', p.stats.happiness, 'mood'],
-      ['Рассудок', p.stats.sanity, 'sanity'],
-      ['Интеллект', p.stats.intelligence, 'int'],
-      ['Харизма', p.stats.charisma, 'chr'],
-      ['Внешность', p.stats.looks, 'look'],
-      ['Магия', p.stats.magic, 'mag'],
-    ];
-    const fam = familyOf(w, p);
-    return `
-      <div class="charcard">
-        ${this.avatarHtml(p, 96)}
-        <div class="charname">${esc(p.name)}<br/>${esc(p.surname)}</div>
-        <div class="charkind">${sp.name}${p.hybridOf ? ` (${SPECIES_MAP[p.hybridOf[0]].name} × ${SPECIES_MAP[p.hybridOf[1]].name})` : ''}</div>
-        <div class="chartemper">${p.temperament} · ${p.gender === 'm' ? 'муж.' : 'жен.'}</div>
-        <div class="chardesc">${sp.desc}</div>
-        ${fam ? `<div class="charfam">Род: <b>${esc(fam.name)}</b> · влияние ${Math.round(fam.influence)}</div>` : ''}
-      </div>
-      <div class="bars">
-        ${bars.map(([label, v, cls]) => `<div class="bar-row"><span>${label}</span><div class="bar"><i class="${cls}" style="width:${clamp(v, 0, 100)}%"></i></div><b>${Math.round(v)}</b></div>`).join('')}
-      </div>
-      ${this.goalHtml(p)}
-      <div class="repbox">
-        <div class="boxtitle">Репутация</div>
-        ${this.repRow('Известность', p.rep.public)}
-        ${this.repRow('Среди людей', p.rep.human)}
-        ${this.repRow('Среди существ', p.rep.supernatural)}
-        ${this.repRow('Политика', p.rep.political)}
-        ${this.repRow('Семья', p.rep.family)}
-        ${this.repRow('Криминал', p.rep.criminal)}
-        ${this.repRow('Наука', p.rep.academic)}
-      </div>
-      <div class="traits">
-        <div class="boxtitle">Характер</div>
-        <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}${p.gifts.map((g) => `<span class="tag gift">✦ ${esc(g)}</span>`).join('')}</div>
-        ${p.gifts.length ? `<div class="tags">${p.gifts.map((g) => `<span class="tag gift">✦ ${esc(g)}</span>`).join('')}</div>` : ''}
-        <div class="tags">${p.values.map((t) => `<span class="tag alt">${esc(t)}</span>`).join('')}</div>
-        <div class="mini">Боится: ${p.fears.map(esc).join(', ')}</div>
-        <div class="mini">Хочет: ${p.desires.map(esc).join(', ')}</div>
-        <div class="mini">Амбиция: ${esc(p.ambition)}</div>
-      </div>`;
-  }
-
-  private goalHtml(p: Person) {
-    const w = this.w!;
-    const g = goalOf(p);
-    const pr = Math.round(goalProgress(w, p) * 100);
-    const done = !!w.flags[`goal_${p.id}`];
-    return `<div class="goalbox ${done ? 'done' : ''}">
-      <div class="boxtitle">Цель жизни</div>
-      <b>${esc(g.title)}</b>
-      <span>${esc(g.desc)}</span>
-      <div class="mini-bar big"><i style="width:${pr}%"></i></div>
-      <div class="mini">${done ? 'Достигнута' : `Прогресс: ${pr}%`}</div>
-    </div>`;
-  }
-
-  private repRow(label: string, v: number) {
-    return `<div class="rep-row"><span>${label}</span><div class="mini-bar"><i style="width:${clamp(v, 0, 100)}%"></i></div><b>${Math.round(v)}</b></div>`;
-  }
-
-  private renderTab(p: Person) {
-    switch (this.tab) {
-      case 'family': return this.tabFamily(p);
-      case 'rel': return this.tabRelations(p);
-      case 'dynasty': return this.tabDynasty(p);
-      case 'orgs': return this.tabOrgs(p);
-      case 'artifacts': return this.tabArtifacts(p);
-      case 'history': return this.tabHistory();
-      case 'world': return this.tabWorld(p);
-      default: return this.tabLife(p);
-    }
-  }
-
-  // ── жизнь ────────────────────────────────────────────────────────────────
-  private tabLife(p: Person) {
-    const w = this.w!;
-    const acts = availableActions(w, p);
-    const log = w.log.slice(-120).map((l) => {
-      const i = l.indexOf('|');
-      return `<div class="logline"><span class="logyear">${esc(l.slice(0, i))}</span>${esc(l.slice(i + 1))}</div>`;
-    }).join('');
-    return `
-      <div class="life">
-        <div class="logbox">${this.caseHtml()}
-          <div class="boxtitle">Летопись жизни</div><div class="log">${log || '<div class="muted">История только начинается…</div>'}</div>
-          <div class="boxtitle" style="margin-top:12px">В мире</div>
-          <div class="worldnews">${w.history.slice(-3).reverse().map((e) => `<div class="newsrow"><span>${fmtYear(e.year)}</span>${esc(e.title)}</div>`).join('') || '<div class="mini">Мир пока тих.</div>'}</div>
-        </div>
-        <div class="actions">
-          <div class="boxtitle">Действия <span class="ap">Очки: ${this.ap}</span></div>
-          ${w.year - p.born <= 8 && !w.flags['tutorial_done'] ? `<div class="tutorial">Выбери действия (2 очка в год) и нажми «Завершить год». Каждый год — новые события.</div>` : ''}
-          <div class="yearrow">
-            <button class="btn primary big" id="endyear">Завершить год →</button>
-            ${this.pending ? '<button class="btn warn" id="open-event">⚠ Событие!</button>' : ''}
-          </div>
-          ${this.actionGroups(acts)}
-        </div>
-      </div>`;
-  }
-
-  private caseHtml() {
-    const w = this.w!;
-    const c = w.cases.find((x) => !x.solved);
-    if (!c) return '';
-    const solvedCount = w.cases.filter((x) => x.solved).length;
-    return `<div class="casebox">
-      <div class="boxtitle">Открытое дело <span class="muted">раскрыто: ${solvedCount}</span></div>
-      <b>${esc(c.title)}</b>
-      <span>${esc(c.desc)}</span>
-      <div class="clues">${c.clues.map((cl, i) => `<div class="clue ${i < c.found ? 'found' : ''}">${i < c.found ? '✓' : '•'} ${i < c.found ? esc(cl) : 'улика не найдена'}</div>`).join('')}</div>
-      <div class="mini">Награда: ${c.reward} ₽ · заведено в ${fmtYear(c.year)}</div>
-    </div>`;
-  }
-
-  private actionGroups(acts: typeof ACTIONS) {
-    const groups: [string, string[]][] = [
-      ['Учёба и работа', ['study', 'read', 'work', 'enrollAcademy', 'invest', 'business']],
-      ['Люди и семья', ['social', 'play', 'date', 'confess', 'marry', 'child', 'adopt', 'divorce', 'reconcile', 'arrangeMarriage', 'parent', 'educateChild', 'giveArtifact', 'help']],
-      ['Власть и тайны', ['joinOrg', 'rankUp', 'foundOrg', 'investigate', 'crime', 'moveHidden', 'runForLeader', 'reform']],
-      ['Имущество и торговля', ['buyEstate', 'useArtifact', 'sellArtifact', 'buyArtifact', 'donateArtifact', 'followLegend', 'foundColony', 'readSpellbook', 'tradeRoute', 'startCase', 'investigateCase', 'bankDeposit', 'bankWithdraw', 'writeWill', 'familyArchive']],
-      ['Тело и дух', ['sport', 'rest', 'magic', 'travel']],
-    ];
-    return groups
-      .map(([name, ids]) => {
-        const list = acts.filter((a) => ids.includes(a.id));
-        if (!list.length) return '';
-        return `<details class="agroup" open><summary class="agroup-title">${name} <span class="muted">${list.length}</span></summary><div class="actiongrid">
-          ${list.map((a) => `<button class="action" data-act="${a.id}" ${this.ap < a.cost ? 'disabled' : ''}><b>${a.label}</b><span>${a.hint}</span><em>${a.cost} очк.</em></button>`).join('')}
-        </div></details>`;
-      })
-      .join('');
-  }
-
-  // ── семья ────────────────────────────────────────────────────────────────
-  private tabFamily(p: Person) {
-    const w = this.w!;
-    const fam = familyOf(w, p);
-    const members = fam ? fam.members.map((id) => w.people.get(id)).filter((x): x is Person => !!x) : [];
-    const tree = this.treeHtml(p, 0, new Set());
-    return `
-      <div class="twocol">
-        <div class="card">
-          <div class="boxtitle">Генеалогическое древо</div>
-          <div class="tree">${tree}</div>
-        </div>
-        <div class="card">
-          <div class="boxtitle">Род ${fam ? esc(fam.name) : '—'}</div>
-          ${fam ? `
-            <div class="crest" style="--crest:${fam.crest.split('|')[0]}">${this.crestIcon(fam.crest.split('|')[1])}</div>
-            <div class="motto">«${esc(fam.motto)}»</div>
-            <div class="kv"><span>Основан</span><b>${fmtYear(fam.founded)}</b></div>
-            <div class="kv"><span>Влияние</span><b>${Math.round(fam.influence)}</b></div>
-            <div class="kv"><span>Репутация</span><b>${Math.round(fam.reputation)}</b></div>
-            <div class="kv"><span>Богатство</span><b>${fmtMoney(fam.wealth)}</b></div>
-            <div class="kv"><span>Титулы</span><b>${fam.titles.map(esc).join(', ') || '—'}</b></div>
-            <div class="kv"><span>Поместья</span><b>${fam.estates.map(esc).join(', ') || '—'}</b></div>
-            <div class="kv"><span>Союзники</span><b>${fam.allies.map((id) => esc(w.families.get(id)?.name || '—')).join(', ') || '—'}</b></div>
-            <div class="kv"><span>Враги</span><b>${fam.enemies.map((id) => esc(w.families.get(id)?.name || '—')).join(', ') || '—'}</b></div>
-            <div class="mini">Секреты: ${fam.secrets.map(esc).join('; ') || '—'}</div>
-            ${fam.allies.length || fam.enemies.length ? `<div class="mini">Союзники и враги рода влияют на его судьбу.</div>` : ''}
-            <div class="boxtitle" style="margin-top:12px">Члены рода (${members.filter((m) => m.alive).length} живых)</div>
-            <div class="memberlist">${members.map((m) => this.personRow(m)).join('')}</div>
-            <div class="boxtitle" style="margin-top:12px">Хроника рода</div>
-            ${w.history.filter((e) => e.families.includes(fam.id)).slice(-10).reverse().map((e) => `<div class="mini">${fmtYear(e.year)} · ${esc(e.title)}</div>`).join('') || '<div class="mini">Пока пусто.</div>'}
-          ` : '<p class="hint">Твой род ещё не основан. Он появится, когда у тебя будут дети или титул.</p>'}
-        </div>
-      </div>`;
-  }
-
-  private treeHtml(p: Person, depth: number, seen: Set<number>): string {
-    if (depth > 3 || seen.has(p.id)) return '';
-    seen.add(p.id);
-    const w = this.w!;
-    const anc = [p.mother, p.father].filter((x): x is number => x != null).map((id) => w.people.get(id)).filter((x): x is Person => !!x);
-    const kids = p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x);
-    const spouse = p.rels.find((r) => r.type === 'spouse');
-    const sp = spouse ? w.people.get(spouse.with) : null;
-    const self = `<div class="treenode ${p.alive ? '' : 'dead'}" data-person="${p.id}">${this.avatarHtml(p, 34)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`}</span>${sp ? `<span class="spouse">⚭ ${esc(sp.name)} ${esc(sp.surname)}</span>` : ''}</div></div>`;
-    return `<div class="treebranch">
-      ${anc.length ? `<div class="treeanc">${anc.map((a) => this.treeHtml(a, depth + 1, seen)).join('')}</div>` : ''}
-      ${self}
-      ${kids.length ? `<div class="treedes">${kids.map((k) => this.treeHtml(k, depth + 1, seen)).join('')}</div>` : ''}
-    </div>`;
-  }
-
-  private personRow(p: Person) {
-    const w = this.w!;
-    return `<div class="personrow" data-person="${p.id}">${this.avatarHtml(p, 30)}<div><b>${esc(p.name)} ${esc(p.surname)}</b><span>${speciesOf(p.species).name} · ${p.alive ? `${ageOf(w, p)} лет` : `умер в ${p.died}`} · ${p.job || 'без Profession'}</span></div></div>`;
-  }
-
-  // ── отношения ────────────────────────────────────────────────────────────
-  private tabRelations(p: Person) {
-    const w = this.w!;
-    const rows = p.rels
-      .map((r) => ({ r, o: w.people.get(r.with) }))
-      .filter((x) => !!x.o)
-      .sort((a, b) => b.r.sympathy + b.r.romance - (a.r.sympathy + a.r.romance));
-    return `<div class="card"><div class="boxtitle">Отношения</div>
-      ${rows.length ? rows.map(({ r, o }) => `
-        <div class="relrow">
-          ${this.avatarHtml(o!, 34)}
-          <div class="relmain" data-person="${o!.id}"><b>${esc(o!.name)} ${esc(o!.surname)}</b><span>${this.relLabel(r.type)} · ${o!.alive ? `${ageOf(w, o!)} лет` : 'мёртв'}</span></div>
-          <div class="relbars">
-            <div class="mini-bar"><i class="symp" style="width:${clamp((r.sympathy + 100) / 2, 0, 100)}%"></i></div>
-            <div class="mini-bar"><i class="trust" style="width:${r.trust}%"></i></div>
-            <div class="mini-bar"><i class="rom" style="width:${r.romance}%"></i></div>
-          </div>
-          <div class="mini">симп. ${Math.round(r.sympathy)} · дов. ${Math.round(r.trust)} · ром. ${Math.round(r.romance)}</div>
-          <button class="btn small" data-talk="${o!.id}">Поговорить</button>
-        </div>`).join('') : '<p class="hint">Пока никого. Общайся и ходи на свидания.</p>'}
-    </div>`;
-  }
-
-  private relLabel(t: string) {
-    return ({ friend: 'Друг', rival: 'Соперник', enemy: 'Враг', lover: 'Возлюбленный', spouse: 'Супруг', ex: 'Бывший', parent: 'Родитель', child: 'Ребёнок', sibling: 'Брат/сестра', relative: 'Родственник' } as Record<string, string>)[t] || t;
-  }
-
-  // ── династия ─────────────────────────────────────────────────────────────
-  private tabDynasty(p: Person) {
-    const w = this.w!;
-    const mine = familyOf(w, p);
-    const fams = [...w.families.values()]
-      .sort((a, b) => b.influence - a.influence)
-      .filter((f, i) => i < 18 || f.id === mine?.id);
-    return `<div class="card"><div class="boxtitle">Династии мира <span class="muted">топ-18 · всего ${w.families.size}</span></div>
-      ${fams.map((f) => `
-        <div class="dynrow">
-          <div class="crest small" style="--crest:${f.crest.split('|')[0]}">${this.crestIcon(f.crest.split('|')[1])}</div>
-          <div class="dynmain"><b>${esc(f.name)}</b><span>«${esc(f.motto)}» · основан ${fmtYear(f.founded)}</span></div>
-          <div class="dynstats">
-            <span>Влияние ${Math.round(f.influence)}</span>
-            <span>Реп. ${Math.round(f.reputation)}</span>
-            <span>${fmtMoney(f.wealth)}</span>
-            <span>${f.titles.map(esc).join(', ') || 'без титула'}</span>
-          </div>
-        </div>`).join('')}
-    </div>`;
-  }
-
-  // ── организации ──────────────────────────────────────────────────────────
-  private tabOrgs(p: Person) {
-    const w = this.w!;
-    const orgs = [...w.orgs.values()].sort((a, b) => b.power - a.power);
-    return `<div class="card"><div class="boxtitle">Организации</div>
-      ${orgs.map((o) => {
-        const my = o.members.find((m) => m.person === p.id);
-        const leader = o.leader != null ? w.people.get(o.leader) : null;
-        return `<div class="orgrow">
-          <div class="orgmain"><b>${esc(o.name)}</b><span>${esc(o.type)} · ${esc(o.territory)}</span>
-          <em>${esc(o.ideology)}</em></div>
-          <div class="orgstats">
-            <span>Сила ${Math.round(o.power)}</span>
-            <span>Казна ${fmtMoney(o.treasury)}</span>
-            <span>Членов ${o.members.length}</span>
-            <span>Лидер: ${leader ? esc(leader.name) : '—'}</span>
-            ${o.allies.length ? `<span>Союзники: ${o.allies.map((id) => esc(w.orgs.get(id)?.name || '—')).join(', ')}</span>` : ''}
-            ${o.enemies.length ? `<span>Враги: ${o.enemies.map((id) => esc(w.orgs.get(id)?.name || '—')).join(', ')}</span>` : ''}
-            ${my ? `<span class="you">Ты: ранг ${my.rank + 1}/6</span>` : ''}
-          </div>
-        </div>`;
-      }).join('')}
-      <p class="hint">Вступить в организацию можно в разделе «Жизнь» → «Вступить в организацию». Повышение даёт власть и деньги, но и врагов.</p>
-    </div>`;
-  }
-
-  // ── артефакты ────────────────────────────────────────────────────────────
-  private tabArtifacts(p: Person) {
-    const w = this.w!;
-    const mine = p.artifacts.map((id) => w.artifacts.get(id)).filter((x): x is NonNullable<typeof x> => !!x);
-    const all = [...w.artifacts.values()].sort((a, b) => b.year - a.year).slice(0, 40);
-    return `<div class="twocol">
-      <div class="card"><div class="boxtitle">Твоя коллекция</div>
-        ${mine.length ? mine.map((a) => this.artifactHtml(a, p)).join('') : '<p class="hint">Артефактов нет. Ищи их в расследованиях или получай по наследству.</p>'}
-      </div>
-      <div class="card"><div class="boxtitle">Известные артефакты мира</div>
-        <div class="artlist">${all.map((a) => this.artifactHtml(a, p, true)).join('')}</div>
-      </div>
-    </div>`;
-  }
-
-  private artifactHtml(a: any, p: Person, short = false) {
-    const w = this.w!;
-    const owner = a.owner != null ? w.people.get(a.owner) : null;
-    return `<div class="artrow">
-      <div class="artrarity ${a.rarity}">${a.rarity}</div>
-      <div class="artmain"><b>${esc(a.name)}</b><span>${a.kind} · ${esc(a.origin)} · ${fmtYear(a.year)}</span>
-      <em>${esc(a.effect)}</em>${a.curse ? `<div class="curse">⚠ ${esc(a.curse)}</div>` : ''}
-      ${short ? '' : `<div class="mini">${owner ? `Владелец: ${esc(owner.name)} ${esc(owner.surname)}` : 'Владелец: неизвестен'}</div>`}
-      </div>
-    </div>`;
-  }
-
-  // ── история ──────────────────────────────────────────────────────────────
-  private tabHistory() {
-    const w = this.w!;
-    let filtered = this.eraFilter ? w.history.filter((e) => e.era === this.eraFilter) : w.history;
-    if (this.famFilter) filtered = filtered.filter((e) => e.families.includes(parseInt(this.famFilter, 10)));
-    if (this.meFilter) filtered = filtered.filter((e) => e.people.includes(w.playerId!));
-    const events = filtered.slice().reverse().slice(0, 160);
-    return `<div class="twocol">
-      <div class="card"><div class="boxtitle">Летопись мира <span class="muted">(${w.history.length} записей)</span></div>
-        <div class="row" style="margin-bottom:10px"><select id="erafilter" class="field" style="margin:0">
-          <option value="">Все эпохи</option>
-          ${ERAS.map((e) => `<option ${this.eraFilter === e.name ? 'selected' : ''}>${e.name}</option>`).join('')}
-        </select>
-        <label class="field" style="margin:0;flex-direction:row;align-items:center;gap:6px">
-          <input type="checkbox" id="mefilter" ${this.meFilter ? 'checked' : ''} /> только обо мне
-        </label>
-        <select id="famfilter" class="field" style="margin:0">
-          <option value="">Все рода</option>
-          ${[...w.families.values()].sort((a, b) => b.influence - a.influence).slice(0, 20).map((f) => `<option value="${f.id}" ${this.famFilter === String(f.id) ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
-        </select></div>
-        <div class="histlist">${events.map((e) => `
-          <div class="histrow imp-${Math.min(9, e.importance)}">
-            <span class="histyear">${fmtYear(e.year)}</span>
-            <div><b>${esc(e.title)}</b><span>${esc(e.text)}</span></div>
-            <em>${esc(e.era)}</em>
-          </div>`).join('')}</div>
-      </div>
-      <div class="card"><div class="boxtitle">Легенды</div>
-        ${w.legends.slice().reverse().slice(0, 40).map((l) => `
-          <div class="legendrow"><b>${esc(l.title)}</b><span>${esc(l.text)}</span>
-          <div class="mini">${fmtYear(l.year)} · искажение ${l.distortion}% · ${esc(l.region)}${l.distortion > 50 ? ' · в пересказах уже не узнать правду' : l.distortion > 25 ? ' · детали постепенно меняются' : ''}</div></div>`).join('') || '<p class="hint">Легенды ещё не сложились.</p>'}
-        <div class="boxtitle" style="margin-top:14px">Легендарные личности</div>
-        <div class="legends-people">
-          ${[...w.people.values()]
-            .filter((x) => x.rep.public >= 50 || (x.died == null && w.year - x.born > 150))
-            .sort((a, b) => b.rep.public - a.rep.public)
-            .slice(0, 12)
-            .map((x) => `<div class="mini" data-person="${x.id}" style="cursor:pointer">${esc(x.name)} ${esc(x.surname)} — ${speciesOf(x.species).name}, ${x.alive ? `${ageOf(w, x)} лет` : `умер в ${x.died}`}, известность ${Math.round(x.rep.public)}</div>`)
-            .join('') || '<div class="mini">Пока никого.</div>'}
-        </div>
-        <div class="boxtitle" style="margin-top:14px">Статистика</div>
-        <div class="kv"><span>Население</span><b>${populationOf(w)}</b></div>
-        <div class="kv"><span>Рождений</span><b>${w.stats.births}</b></div>
-        <div class="kv"><span>Смертей</span><b>${w.stats.deaths}</b></div>
-        <div class="kv"><span>Войн</span><b>${w.stats.wars}</b></div>
-        <div class="kv"><span>Легенд</span><b>${w.stats.legends}</b></div>
-        <div class="kv"><span>Колоний</span><b>${w.colony}</b></div>
-      </div>
-    </div>`;
-  }
-
-  // ── мир ──────────────────────────────────────────────────────────────────
-  private tabWorld(p: Person) {
-    const w = this.w!;
-    const towns = [...w.settlements.values()].sort((a, b) => b.population - a.population);
-    return `<div class="card"><div class="boxtitle">Карта мира <span class="muted">клик по городу — подробности</span></div>
-      <canvas id="worldmap" width="920" height="420" class="worldmap"></canvas>
-      <div id="mapdetail" class="mapdetail">${this.mapDetail(p.location)}</div>
-      <div class="boxtitle" style="margin-top:14px">Города и поселения</div>
-      <div class="towns">${towns.map((s) => `
-        <div class="townrow">
-          <div><b>${esc(s.name)}</b> ${s.hidden ? '<span class="tag alt">скрытый</span>' : ''}
-          <span>${s.kind} · ${s.government}</span></div>
-          <div class="orgstats">
-            <span>Нас. ${s.population.toLocaleString('ru-RU')}</span>
-            <span>Лидер: ${s.leader != null ? esc(w.people.get(s.leader)?.name || '—') : '—'}</span>
-            <span>Богатство ${s.wealth}</span>
-            <span>Опасность ${s.danger}</span>
-          </div>
-        </div>`).join('')}</div>
-      <div class="boxtitle" style="margin-top:14px">Войны</div>
-      ${w.wars.slice(-12).map((x) => `<div class="kv"><span>${esc(x.name)}</span><b>${fmtYear(x.start)} — ${x.end ? fmtYear(x.end) : 'идёт'}</b></div>`).join('') || '<p class="hint">Мир пока живёт без больших войн.</p>'}
-      ${w.eraIndex >= 6 ? `<div class="boxtitle" style="margin-top:14px">Космическая эпоха</div>
-        <div class="kv"><span>Колоний</span><b>${w.colony}</b></div>
-        <div class="kv"><span>Технологии</span><b>${Math.round(w.tech)}</b></div>
-        <div class="kv"><span>Эпоха</span><b>${eraOf(w).name}</b></div>
-        <p class="hint">Межзвёздная торговля, магические технологии и новые формы жизни — часть этого мира.</p>` : ''}
-      <div class="boxtitle" style="margin-top:14px">Ты</div>
-      <div class="kv"><span>Локация</span><b>${esc(w.settlements.get(p.location)?.name || p.location)}</b></div>
-      <div class="kv"><span>Работа</span><b>${p.job ? `${careerTitle(p)}` : '—'}</b></div>
-      <div class="kv"><span>Вклад в банке</span><b>${fmtMoney(p.bank)}</b></div>
-      <div class="kv"><span>Образование</span><b>${p.education ? (p.education.graduated ? `${p.education.stage} (окончено)` : p.education.stage) : '—'}</b></div>
-    </div>`;
-  }
-
-  private mapDetail(id: string) {
-    const w = this.w!;
-    const s = w.settlements.get(id);
-    if (!s) return '';
-    const leader = s.leader != null ? w.people.get(s.leader) : null;
-    return `<div class="mapcard">
-      <div><b>${esc(s.name)}</b> ${s.hidden ? '<span class="tag alt">скрытый</span>' : ''}
-      <div class="muted">${s.kind} · ${s.government}</div></div>
-      <div class="orgstats">
-        <span>Население ${s.population.toLocaleString('ru-RU')}</span>
-        <span>Богатство ${s.wealth} · Опасность ${s.danger}</span>
-        <span>Лидер: ${leader ? esc(leader.name) : '—'}</span>
-        <span>Основан ${fmtYear(s.founded)}</span>
-      </div>
-      <div class="mini">${s.history.slice(-3).map(esc).join(' · ') || 'История пока не написана.'}</div>
-    </div>`;
-  }
-
-  private drawMap(p: Person) {
-    const cv = this.q<HTMLCanvasElement>('#worldmap');
-    if (!cv) return;
-    let c: CanvasRenderingContext2D | null = null;
-    try { c = cv.getContext('2d'); } catch { c = null; }
-    if (!c) return;
-    const w = this.w!;
-    const pos: Record<string, [number, number]> = {
-      karasu: [50, 58], londrium: [18, 28], wolfpit: [30, 76], bloodcourt: [72, 22],
-      mistcoven: [82, 56], agraat: [58, 82], crown: [86, 16], ashen: [24, 44], ruins: [66, 78],
-    };
-    const W = cv.width, H = cv.height;
-    c.clearRect(0, 0, W, H);
-    c.fillStyle = '#0a0c12';
-    c.fillRect(0, 0, W, H);
-    // сетка
-    c.strokeStyle = 'rgba(255,255,255,0.04)';
-    c.lineWidth = 1;
-    for (let x = 0; x < W; x += 40) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
-    for (let y = 0; y < H; y += 40) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
-    const towns = [...w.settlements.values()].filter((s) => s.population > 0);
-    const pt = (id: string) => {
-      const p0 = pos[id] || [20 + (hashStr(id) % 60), 20 + (hashStr(id + 'y') % 60)];
-      return [(p0[0] / 100) * W, (p0[1] / 100) * H] as [number, number];
-    };
-    // связи
-    c.strokeStyle = 'rgba(120,140,180,0.18)';
-    c.setLineDash([4, 4]);
-    for (const s of towns) {
-      const a = pt(s.id);
-      for (const o of towns) {
-        if (o.id <= s.id) continue;
-        const b = pt(o.id);
-        const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (d < 320) { c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
-      }
-    }
-    c.setLineDash([]);
-    // города
-    for (const s of towns) {
-      const [x, y] = pt(s.id);
-      const r = 5 + Math.min(9, Math.log10(Math.max(10, s.population)) * 2.2);
-      c.beginPath();
-      c.arc(x, y, r, 0, Math.PI * 2);
-      c.fillStyle = s.hidden ? '#5a3a7a' : '#2a4a6a';
-      c.fill();
-      c.strokeStyle = s.hidden ? '#9a6ad8' : '#4a9ad0';
-      c.lineWidth = s.leader === p.id ? 3 : 1.5;
-      c.stroke();
-      if (s.id === p.location) {
-        c.beginPath();
-        c.arc(x, y, r + 5, 0, Math.PI * 2);
-        c.strokeStyle = '#e0243c';
-        c.lineWidth = 2;
-        c.stroke();
-      }
-      c.fillStyle = '#c9c7d0';
-      c.font = '11px system-ui, sans-serif';
-      c.textAlign = 'center';
-      c.fillText(s.name, x, y - r - 6);
-    }
-    c.fillStyle = '#6a6f80';
-    c.font = '10px system-ui, sans-serif';
-    c.textAlign = 'left';
-    c.fillText('● — ты здесь · пунктир — скрытые поселения', 12, H - 12);
-    cv.onclick = (e) => {
-      const rect = cv.getBoundingClientRect();
-      const mx = ((e.clientX - rect.left) / rect.width) * W;
-      const my = ((e.clientY - rect.top) / rect.height) * H;
-      let best: { id: string; d: number } | null = null;
-      for (const s of towns) {
-        const [x, y] = pt(s.id);
-        const d = Math.hypot(x - mx, y - my);
-        if (!best || d < best.d) best = { id: s.id, d };
-      }
-      if (best && best.d < 40) {
-        const el = this.q('#mapdetail');
-        if (el) el.innerHTML = this.mapDetail(best.id);
-      }
-    };
-  }
-
-  // ── действия ─────────────────────────────────────────────────────────────
-  private doAction(id: string) {
-    const w = this.w!;
-    const p = player(w);
-    if (!p) return;
-    const act = ACTIONS.find((a) => a.id === id);
-    if (!act || this.ap < act.cost) return;
-    this.ap -= act.cost;
-    const res = act.run(w, this.rng!, p);
-    res.lines.forEach((l) => w.log.push(`${w.year}|${l}`));
-    if (res.event) this.pending = res.event;
-    if (this.ap <= 0) this.ap = 0;
-    this.renderGame();
-  }
-
-  private endYear() {
-    const w = this.w!;
-    const p = player(w);
-    if (!p) return;
-    sound.play('year');
-    this.w!.flags['tutorial_done'] = true;
-    // мир живёт
-    yearTick(w, this.rng!);
-    // игрок
-    const res = playerYear(w, this.rng!);
-    res.lines.forEach((l) => w.log.push(`${w.year}|${l}`));
-    this.ap = 2;
-    if (res.event) this.pending = res.event;
-    if (w.year % 5 === 0) saveWorld(w);
-    this.renderGame();
-    if (res.died) this.showDeath();
-  }
-
-  private openPending() {
-    if (!this.pending) return;
-    const ev = this.pending;
-    const root = this.q('#modal-root');
-    if (!root) return;
-    sound.play('event');
-    root.innerHTML = `<div class="modal"><div class="modalcard">
-      <div class="modal-kicker">Событие · ${fmtYear(this.w!.year)}</div>
-      <h2>${esc(ev.title)}</h2>
-      <p>${esc(ev.text)}</p>
-      <div class="modal-opts">${ev.options.map((o, i) => `<button class="btn" data-opt="${i}">${esc(o.label)}</button>`).join('')}</div>
-    </div></div>`;
-    root.querySelectorAll('[data-opt]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const i = parseInt((b as HTMLElement).dataset.opt!, 10);
-        const p = player(this.w!);
-        let resultText = '';
-        if (p) {
-          const lines = resolveEvent(this.w!, this.rng!, p, ev, i);
-          lines.forEach((l) => this.w!.log.push(`${this.w!.year}|${l}`));
-          resultText = lines.join(' ');
-        }
-        const dead = this.w!.playerDead;
-        root.innerHTML = `<div class="modal"><div class="modalcard">
-          <div class="modal-kicker">Последствие · ${fmtYear(this.w!.year)}</div>
-          <h2>${esc(ev.title)}</h2>
-          <p>${esc(resultText)}</p>
-          <div class="modal-opts"><button class="btn primary big" id="close-result">Продолжить</button></div>
-        </div></div>`;
-        this.on('#close-result', 'click', () => {
-          root.innerHTML = '';
-          this.pending = null;
-          this.renderGame();
-          if (dead) this.showDeath();
-        });
-      }),
-    );
-  }
-
-  private showDeath() {
-    const w = this.w!;
-    const p = player(w);
-    if (!p) return;
-    const ending = this.endingFor(p);
-    w.ending = ending.title;
-    const heirs = heirsOf(w, p);
-    const root = this.q('#modal-root');
-    if (!root) return;
-    const age = w.year - p.born;
-    const fam = familyOf(w, p);
-    const legendsAbout = w.legends.filter((l) => l.subject === p.id).length;
-    const goal = goalOf(p);
-    const goalDone = !!w.flags[`goal_${p.id}`];
-    recordEvent(w, 'Смерть', `Смерть игрока: ${p.name}`, `${p.name} ${p.surname} умер(ла) в ${age} лет. ${ending.title}.`, 8, [p.id], p.familyId != null ? [p.familyId] : [], []);
-    saveWorld(w);
-    sound.play('death');
-    root.innerHTML = `<div class="modal"><div class="modalcard death">
-      <div class="modal-kicker">Конец жизни · ${fmtYear(w.year)}</div>
-      <h2>${esc(p.name)} ${esc(p.surname)}</h2>
-      <div class="ending">${esc(ending.title)}</div>
-      <p class="endingdesc">${esc(ending.desc)}</p>
-      <div class="kv"><span>Возраст</span><b>${age}</b></div>
-      <div class="kv"><span>Вид</span><b>${speciesOf(p.species).name}</b></div>
-      <div class="kv"><span>Деньги</span><b>${fmtMoney(p.money)}</b></div>
-      <div class="kv"><span>Дети</span><b>${p.children.length}</b></div>
-      <div class="kv"><span>Артефакты</span><b>${p.artifacts.length}</b></div>
-      <div class="kv"><span>Титулы</span><b>${p.titles.map(esc).join(', ') || '—'}</b></div>
-      ${fam ? `<div class="kv"><span>Род</span><b>${esc(fam.name)} · влияние ${Math.round(fam.influence)}</b></div>` : ''}
-      <div class="kv"><span>Цель жизни</span><b>${goalDone ? 'достигнута' : 'не достигнута'}</b></div>
-      <div class="kv"><span>Легенд о тебе</span><b>${legendsAbout}</b></div>
-      ${legendsAbout ? '<p class="hint">О тебе будут рассказывать. Каждое десятилетие — чуть иначе, чем было.</p>' : ''}
-      <div class="boxtitle" style="margin-top:14px">Достижения</div>
-      <div class="achgrid">${achievements(w, p).filter((a) => a.done).map((a) => `<div class="ach done"><b>${esc(a.title)}</b><span>${esc(a.desc)}</span></div>`).join('') || '<div class="mini">Пока ни одного.</div>'}</div>
-      <div class="modal-opts">
-        ${heirs.length ? '<button class="btn primary big" data-heir>Продолжить как наследника</button>' : ''}
-        <button class="btn" id="newlife-same">Новая жизнь в этом мире</button>
-        <button class="btn ghost" id="newlife">Совсем новый мир</button>
-      </div>
-    </div></div>`;
-    this.on('#newlife', 'click', () => { root.innerHTML = ''; this.renderMenu(); });
-    this.on('#newlife-same', 'click', () => {
-      root.innerHTML = '';
-      this.rng = worldRng(w);
-      this.renderCharacterCreate(w);
-    });
-    this.on('[data-heir]', 'click', () => {
-      const heir = this.continueHeir();
-      root.innerHTML = '';
-      if (heir) { this.renderGame(); this.toast(`Теперь ты — ${heir.name} ${heir.surname}`); }
-    });
-  }
-
-  private endingFor(p: Person) {
-    const w = this.w!;
-    const fam = familyOf(w, p);
-    if (p.stats.magic >= 90 && w.eraIndex >= 6) return { title: 'Вознесшийся', desc: 'Ты перестал быть просто существом. Оставшиеся смотрят в небо.' };
-    if (p.rep.public >= 85 && w.legends.some((l) => l.subject === p.id)) return { title: 'Легенда', desc: 'О тебе рассказывают истории. Ими пугают детей и утешают стариков.' };
-    if (fam && fam.influence >= 70) return { title: 'Основатель династии', desc: 'Твой род переживёт века. Его имя вырубят на камне.' };
-    if (p.rep.criminal >= 80 || p.rep.political >= 80) return { title: 'Тёмный владыка', desc: 'Ты держал город в тени. Страх — тоже память.' };
-    if (p.rep.academic >= 80) return { title: 'Хранитель знаний', desc: 'Твои записки изучают в академиях. Ты стал частью истории.' };
-    if (p.causeOfDeath === 'война') return { title: 'Павший на войне', desc: 'Ты умер так, как жил — в гуще событий.' };
-    return { title: 'Забытый', desc: 'Мир не заметил твоего ухода. Но ты жил — и это было.' };
-  }
-
-  private continueHeir(): Person | null {
-    const w = this.w!;
-    const p = player(w);
-    if (!p) return null;
-    const heirs = heirsOf(w, p);
-    if (!heirs.length) return null;
-    const heir = heirs.sort((a, b) => a.born - b.born)[0];
-    p.isPlayer = false;
-    heir.isPlayer = true;
-    w.playerId = heir.id;
+    w.playerId = player.id;
     w.playerDead = false;
-    w.ending = null;
-    recordEvent(w, 'Наследие', `Наследник: ${heir.name}`, `${heir.name} ${heir.surname} продолжает род после смерти ${p.name}.`, 6, [heir.id], heir.familyId != null ? [heir.familyId] : [], []);
-    this.ap = 2;
-    return heir;
+    ensureDynasty(w, player.surname, w.year, rng);
+    recordHistory(w, 'Рождение', `${player.name} ${player.surname} родился(ась)`, `${RACES[player.race].name}, регион ${c.region}.`, [player.id]);
+    this.startWorld(w);
   }
 
-  private showPerson(id: number) {
+  private startWorld(w: W): void {
+    this.w = w;
+    this.rng = worldRng(w);
+    this.screen = 'game';
+    this.tab = 'life';
+    autosave(w);
+    this.renderGame();
+  }
+
+  // ── основной экран ──
+  private renderGame(): void {
     const w = this.w!;
-    const p = w.people.get(id);
-    if (!p) return;
-    const root = this.q('#modal-root');
-    if (!root) return;
-    const fam = familyOf(w, p);
-    const sp = speciesOf(p.species);
-    const rels = p.rels.map((r) => ({ r, o: w.people.get(r.with) })).filter((x) => !!x.o).slice(0, 8);
-    root.innerHTML = `<div class="modal"><div class="modalcard person-modal">
-      <div class="modal-kicker">${p.alive ? 'Персонаж' : 'Память'} · ${fmtYear(w.year)}</div>
-      <div class="personhead">${this.avatarHtml(p, 72)}
-        <div><h2>${esc(p.name)} ${esc(p.surname)}</h2>
-        <div class="muted">${sp.name} · ${p.gender === 'm' ? 'муж.' : 'жен.'} · ${p.alive ? `${ageOf(w, p)} лет` : `умер(ла) в ${p.died}`}</div>
-        ${p.hybridOf ? `<div class="muted">Гибрид: ${SPECIES_MAP[p.hybridOf[0]].name} × ${SPECIES_MAP[p.hybridOf[1]].name}</div>` : ''}</div>
-      </div>
-      <div class="tags">${p.traits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}${p.gifts.map((g) => `<span class="tag gift">✦ ${esc(g)}</span>`).join('')}</div>
-      <div class="mini">${p.temperament} · ценности: ${p.values.map(esc).join(', ')}</div>
-      <div class="mini">Боится: ${p.fears.map(esc).join(', ')} · хочет: ${p.desires.map(esc).join(', ')}</div>
-      <div class="mini">Амбиция: ${esc(p.ambition)}</div>
-      <div class="personstats">
-        <div>Здоровье <b>${Math.round(p.stats.health)}</b></div>
-        <div>Интеллект <b>${Math.round(p.stats.intelligence)}</b></div>
-        <div>Харизма <b>${Math.round(p.stats.charisma)}</b></div>
-        <div>Магия <b>${Math.round(p.stats.magic)}</b></div>
-        <div>Рассудок <b>${Math.round(p.stats.sanity)}</b></div>
-        <div>Деньги <b>${fmtMoney(p.money)}</b></div>
-      </div>
-      <div class="kv"><span>Работа</span><b>${esc(p.job || '—')}</b></div>
-      <div class="kv"><span>Образование</span><b>${p.education ? (p.education.graduated ? `${p.education.stage} (окончено)` : p.education.stage) : '—'}</b></div>
-      <div class="kv"><span>Род</span><b>${fam ? `${esc(fam.name)} · влияние ${Math.round(fam.influence)}` : '—'}</b></div>
-      <div class="kv"><span>Организации</span><b>${p.orgs.map((o) => esc(w.orgs.get(o.orgId)?.name || '—')).join(', ') || '—'}</b></div>
-      <div class="kv"><span>Артефакты</span><b>${p.artifacts.map((a) => esc(w.artifacts.get(a)?.name || '—')).join(', ') || '—'}</b></div>
-      <div class="kv"><span>Дети</span><b>${p.children.length}</b></div>
-      ${rels.length ? `<div class="boxtitle" style="margin-top:12px">Ближайшие связи</div>
-        ${rels.map(({ r, o }) => `<div class="mini">${esc(o!.name)} ${esc(o!.surname)} — ${this.relLabel(r.type)}, симп. ${Math.round(r.sympathy)}</div>`).join('')}` : ''}
-      ${p.memories.length ? `<div class="boxtitle" style="margin-top:12px">Помнит</div>${p.memories.slice(-4).map((m) => `<div class="mini">${esc(m)}</div>`).join('')}` : ''}
-      <div class="modal-opts"><button class="btn" id="close-person">Закрыть</button></div>
-    </div></div>`;
-    this.on('#close-person', 'click', () => { root.innerHTML = ''; });
+    const p = this.player();
+    if (!p || p.died != null) { this.renderDeath(); return; }
+    const age = ageOf(w, p);
+    const def = RACES[p.race];
+    updateGoals(w, p); // выдать/обновить цели жизни
+    // запоминаем позицию скролла, чтобы интерфейс не прыгал вверх
+    const prevContent = this.root.querySelector('#g-content') as HTMLElement | null;
+    const keepScroll = prevContent ? prevContent.scrollTop : 0;
+    // горизонтальный скролл нижней навигации — тоже ДО пересоздания (иначе всегда 0)
+    const prevNav = this.root.querySelector('.bottomnav') as HTMLElement | null;
+    const keepNavLeft = prevNav ? prevNav.scrollLeft : 0;
+
+    this.root.innerHTML = `
+      <div class="game">
+        <div class="topbar">
+          <button class="avatar" id="g-avatar">${def.icon}</button>
+          <div class="who">
+            <div class="who-name">${esc(p.name)} ${esc(p.surname)}</div>
+            <div class="who-sub">${def.name} · ${age} лет · ${def.stages[p.rank] ?? ''} · ${eraOfYear(w.year).name}</div>
+          </div>
+          <div class="money">
+            <div class="money-val">${fmtMoney(p.money)}</div>
+            <div class="money-sub">Банк: ${fmtMoney(p.bank)}</div>
+          </div>
+        </div>
+        <div class="sectionbar" id="g-section">${TABS.find((t) => t.id === this.tab)?.name ?? ''}</div>
+        <div class="content" id="g-content">${this.tabHtml(this.tab)}</div>
+        <div class="yearbar">
+          <button class="yearbtn" id="g-year">Прожить год · ${w.year + 1}</button>
+        </div>
+        <nav class="bottomnav">
+          ${TABS.map((t) => `<button class="navbtn ${this.tab === t.id ? 'on' : ''}" data-tab="${t.id}"><span>${t.icon}</span>${t.name}</button>`).join('')}
+        </nav>
+      </div>`;
+
+    // восстановление позиции скролла (сразу и после кадра — против авто-скролла браузера):
+    // вертикально — контент, горизонтально — нижняя навигация (перерисовка её пересоздаёт)
+    const docTop = document.scrollingElement?.scrollTop ?? 0;
+    const restoreScroll = () => {
+      const c = this.root.querySelector('#g-content') as HTMLElement | null;
+      if (c) c.scrollTop = keepScroll;
+      const n = this.root.querySelector('.bottomnav') as HTMLElement | null;
+      if (n) n.scrollLeft = keepNavLeft;
+      if (document.scrollingElement) document.scrollingElement.scrollTop = docTop;
+    };
+    restoreScroll();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restoreScroll);
+
+    this.root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+      this.beep();
+      this.tab = (b as HTMLElement).dataset.tab as TabId;
+      this.renderGame();
+      const c2 = this.root.querySelector('#g-content') as HTMLElement | null;
+      if (c2) c2.scrollTop = 0; // смена вкладки — к началу
+    }));
+    this.on('#g-avatar', 'click', () => { this.beep(); this.renderProfile(); });
+    this.on('#g-year', 'click', () => this.endYear());
+    this.bindTabEvents();
+    this.checkPending();
   }
 
-  private bindKeys() {
-    if ((this as any)._keysBound) return;
-    (this as any)._keysBound = true;
-    document.addEventListener('keydown', (e) => {
-      if (!this.w) return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-      if (e.key === 'Enter') {
-        const btn = this.q<HTMLElement>('#endyear');
-        if (btn && !this.q('.modal')) { e.preventDefault(); this.endYear(); }
-      }
-      if (e.key === 'Escape') {
-        const root = this.q('#modal-root');
-        if (root && root.querySelector('#close-person')) root.innerHTML = '';
-      }
-    });
-  }
-
-  private talkTo(id: number) {
+  private tabHtml(tab: TabId): string {
     const w = this.w!;
-    const me = player(w);
-    const t = w.people.get(id);
-    if (!me || !t || !t.alive) return;
-    const root = this.q('#modal-root');
-    if (!root) return;
-    const r = getRel(me, id);
-    const lines = {
-      'Сангвиник': 'Рад(а) тебя видеть! Расскажи, что нового?',
-      'Холерик': 'Наконец-то! У меня столько дел, что голова кругом.',
-      'Меланхолик': 'Я как раз думал(а) о тебе. Присядь.',
-      'Флегматик': 'Спокойно. Слушаю тебя.',
-    } as Record<string, string>;
-    const greeting = lines[t.temperament] || 'Привет.';
-    const isRomance = me.gender !== t.gender && (me.orientation !== 'homo' || t.gender !== me.gender);
-    root.innerHTML = `<div class="modal"><div class="modalcard">
-      <div class="modal-kicker">Разговор · ${fmtYear(w.year)}</div>
-      <div class="personhead">${this.avatarHtml(t, 56)}<div><h2>${esc(t.name)} ${esc(t.surname)}</h2>
-        <div class="muted">${this.relLabel(r?.type || 'friend')} · симпатия ${Math.round(r?.sympathy ?? 0)}</div></div></div>
-      <p class="speech">«${esc(greeting)}»</p>
-      <div class="modal-opts">
-        <button class="btn" data-talk-opt="support">Поддержать и выслушать</button>
-        <button class="btn" data-talk-opt="ask">Расспросить о прошлом</button>
-        <button class="btn" data-talk-opt="help">Попросить о помощи</button>
-        ${isRomance && (r?.type === 'friend' || r?.type === 'lover') ? '<button class="btn" data-talk-opt="date">Позвать на свидание</button>' : ''}
-        <button class="btn ghost" data-talk-opt="close">Закончить разговор</button>
+    const p = this.player()!;
+    switch (tab) {
+      case 'life': return this.lifeHtml(w, p);
+      case 'family': return this.familyHtml(w, p);
+      case 'job': return this.jobHtml(w, p);
+      case 'activities': return this.activitiesHtml(w, p);
+      case 'relations': return this.relationsHtml(w, p);
+      case 'assets': return this.assetsHtml(w, p);
+      case 'world': return this.worldHtml(w, p);
+      case 'summary': return this.summaryHtml(w, p);
+    }
+  }
+
+  private statsBars(p: Person): string {
+    const bar = (label: string, v: number, color: string) => `
+      <div class="statrow"><span>${label}</span>
+        <div class="statbar"><div class="statfill" style="width:${clamp(v)}%;background:${color}"></div></div>
+        <b>${Math.round(v)}</b></div>`;
+    return `
+      <div class="stats">
+        ${bar('Здоровье', p.stats.health, '#22a55b')}
+        ${bar('Интеллект', p.stats.intelligence, '#2b7de9')}
+        ${bar('Сила', p.stats.strength, '#d9822b')}
+        ${bar('Ловкость', p.stats.agility, '#7a5ad9')}
+        ${bar('Магия', p.stats.magic, '#a13bd9')}
+        ${bar('Привлекательность', p.stats.beauty, '#e05a8a')}
+        ${bar('Самоконтроль', p.stats.selfControl, '#1fa3a3')}
+        ${bar('Репутация', p.stats.reputation, '#c9a227')}
+      </div>`;
+  }
+
+  private gaugesHtml(p: Person): string {
+    const def = RACES[p.race];
+    if (!def.gauges.length) return '';
+    return `
+      <div class="box">
+        <div class="boxtitle">${def.icon} Потребности и сила</div>
+        ${def.gauges.map((g) => {
+          const v = p.gauges[g.id] ?? 0;
+          const color = v > 75 ? '#d94f4f' : v > 45 ? '#d9a441' : '#2b7de9';
+          return `<div class="statrow"><span title="${esc(g.desc)}">${esc(g.name)}</span>
+            <div class="statbar"><div class="statfill" style="width:${clamp(v)}%;background:${color}"></div></div>
+            <b>${Math.round(v)}</b></div>`;
+        }).join('')}
+        <div class="statrow"><span>Сытость</span><div class="statbar"><div class="statfill" style="width:${clamp(100 - p.needs.hunger)}%;background:#22a55b"></div></div><b>${Math.round(100 - p.needs.hunger)}</b></div>
+        <div class="statrow"><span>Настроение</span><div class="statbar"><div class="statfill" style="width:${clamp(p.needs.mood)}%;background:#e0a83a"></div></div><b>${Math.round(p.needs.mood)}</b></div>
+        <div class="statrow"><span>Энергия</span><div class="statbar"><div class="statfill" style="width:${clamp(p.needs.energy)}%;background:#3aa0d9"></div></div><b>${Math.round(p.needs.energy)}</b></div>
+      </div>`;
+  }
+
+  private lifeHtml(w: W, p: Person): string {
+    const def = RACES[p.race];
+    const jailed = p.jailedUntil != null && p.jailedUntil > w.year;
+    const jailBanner = jailed ? `
+      <div class="box dynasty" style="background:linear-gradient(135deg,#3a1414,#5a1f1f);border-color:#7a2e2e">
+        <div class="boxtitle" style="color:#ff8a80">🔒 Тюрьма</div>
+        <div class="mini" style="color:#f5c6c6">Под стражей до ${p.jailedUntil} г. Активности и переезды закрыты — каждый год тюрьмы даёт свой выбор.</div>
+      </div>` : '';
+    const log = w.log.slice(-40).reverse().map((l) => {
+      const [y, t] = l.split('|');
+      return `<div class="logline"><span>${y}</span>${esc(t)}</div>`;
+    }).join('');
+    const chronicle = w.playerChronicle.slice(-10).reverse().map((c) => `<div class="logline">${esc(c)}</div>`).join('');
+    return `
+      ${jailBanner}
+      ${this.secretFormHtml(w, p)}
+      ${this.dynastyHtml(w, p)}
+      <div class="box">
+        <div class="boxtitle">${def.icon} ${esc(p.name)} ${esc(p.surname)} · ${def.stages[p.rank]}</div>
+        <div class="mini">Место: ${esc(p.location)} · Деньги: ${fmtMoney(p.money)} · Опыт: ${p.stats.level} ур.</div>
+        <div class="traits">${p.traits.map((t) => `<span class="tag">${esc(TRAITS[t]?.name ?? t)}</span>`).join('')}</div>
       </div>
-    </div></div>`;
-    root.querySelectorAll('[data-talk-opt]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const opt = (b as HTMLElement).dataset.talkOpt!;
-        const out: string[] = [];
-        if (opt === 'support') {
-          addRel(me, t, 'friend', 8, 6, 2);
-          addRel(t, me, 'friend', 8, 6, 2);
-          me.stats.happiness = clamp(me.stats.happiness + 4, 0, 100);
-          out.push(`${t.name} благодарен(на) за поддержку.`);
-        } else if (opt === 'ask') {
-          me.stats.intelligence = clamp(me.stats.intelligence + 2, 1, 100);
-          if (r) r.trust = clamp(r.trust + 8, 0, 100);
-          out.push(`Ты узнал(а) о прошлом ${t.name}: ${t.memories.slice(-1)[0] || 'история пока не рассказана'}.`);
-        } else if (opt === 'help') {
-          const ok = !!r && r.trust > 40;
-          if (ok) { me.money += 3000; out.push(`${t.name} помог(ла) деньгами.`); }
-          else { if (r) r.sympathy = clamp(r.sympathy - 6, -100, 100); out.push(`${t.name} отказал(а): доверия пока мало.`); }
-        } else if (opt === 'date') {
-          addRel(me, t, 'lover', 12, 8, 25);
-          addRel(t, me, 'lover', 12, 8, 25);
-          me.stats.happiness = clamp(me.stats.happiness + 6, 0, 100);
-          out.push(`Свидание с ${t.name} прошло отлично.`);
+      ${this.statsBars(p)}
+      ${this.gaugesHtml(p)}
+      <div class="box">
+        <div class="boxtitle">Сезон · ${SEASONS[w.year % 4]}</div>
+        <div class="mini">${SEASON_FLAVOR[w.year % 4]}</div>
+      </div>
+      <div class="box">
+        <div class="boxtitle">Хроника</div>
+        ${chronicle || '<div class="mini">Твоя история ещё коротка…</div>'}
+      </div>
+      <div class="box">
+        <div class="boxtitle">Летопись мира</div>
+        ${log || '<div class="mini">Мир молчит…</div>'}
+      </div>`;
+  }
+
+  private relRow(w: W, p: Person, other: Person): string {
+    const rel = getRel(p, other.id);
+    const r = RACES[other.race];
+    const label = other.died != null ? `† ${other.died - other.born} лет` : `${ageOf(w, other)} лет`;
+    const type = rel?.type && rel.type !== 'stranger' ? rel.type : '';
+    const aff = rel?.affection ?? 0;
+    const typeNames: Record<string, string> = {
+      friend: 'друг', bestfriend: 'лучший друг', lover: 'возлюбленный', partner: 'партнёр',
+      spouse: 'супруг(а)', relative: 'родственник', mentor: 'наставник', student: 'ученик',
+      ally: 'союзник', enemy: 'враг', rival: 'соперник', acquaintance: 'знакомый', faction: 'член фракции',
+      crush: 'симпатия', ex: 'бывшие',
+    };
+    return `
+      <div class="cardrow" data-person="${other.id}">
+        <div class="cicon">${r.icon}</div>
+        <div class="cbody">
+          <div class="ctitle">${esc(other.name)} ${esc(other.surname)} ${type ? `<span class="reltag">${typeNames[type] ?? type}</span>` : ''}</div>
+          <div class="csub">${r.name} · ${label}</div>
+          ${rel && rel.met ? `<div class="relbar"><div style="width:${clamp(aff)}%"></div></div>` : ''}
+        </div>
+        <div class="chev">›</div>
+      </div>`;
+  }
+
+  private familyHtml(w: W, p: Person): string {
+    const kin = (ids: number[]) => ids.map((id) => w.people.get(id)).filter((x): x is Person => !!x);
+    const parents = kin(p.parents);
+    const children = kin(p.children);
+    const spouses = p.spouseIds.map((id) => personAlive(w, id)).filter((x): x is Person => !!x);
+    const exes = p.exIds.map((id) => w.people.get(id)).filter((x): x is Person => !!x);
+    const siblings = parents.flatMap((par) => kin(par.children)).filter((s) => s.id !== p.id);
+    const friends = p.rels.filter((r) => r.met && (r.type === 'friend' || r.type === 'bestfriend')).map((r) => w.people.get(r.with)).filter((x): x is Person => !!x && x.died == null);
+    const dead = [...parents, ...children, ...spouses, ...siblings].filter((x) => x.died != null);
+    const section = (title: string, list: Person[]) => list.length ? `
+      <div class="sectionbar sub">${title}</div>
+      ${list.map((x) => this.relRow(w, p, x)).join('')}` : '';
+
+    if (this.showTree) {
+      return `
+        <div class="viewbtns"><button class="mbtn small" id="f-list">Список</button>
+          <button class="mbtn small primary" id="f-tree">Древо</button></div>
+        ${this.treeHtml(w, p)}
+        ${this.willHtml(w, p)}`;
+    }
+    return `
+      <div class="viewbtns"><button class="mbtn small primary" id="f-list">Список</button>
+        <button class="mbtn small" id="f-tree">Древо</button></div>
+      ${section('Родители', parents)}
+      ${section('Супруг(а)', spouses)}
+      ${spouses.length && ageOf(w, p) >= 16 && ageOf(w, p) <= 45 ? `<div class="row-actions"><button class="mbtn small" data-act="trybaby">👶 Попытаться зачать ребёнка (с 16 лет, шанс в год)</button></div>` : ''}
+      ${section('Дети', children)}
+      ${section('Братья и сёстры', siblings)}
+      ${section('Друзья', friends)}
+      ${section('Бывшие', exes)}
+      ${section('Покинувшие мир', dead)}
+      ${this.willHtml(w, p)}
+      ${!parents.length && !children.length && !spouses.length ? '<div class="empty">Семья ещё не создана.</div>' : ''}`;
+  }
+
+  private jobHtml(w: W, p: Person): string {
+    const age = ageOf(w, p);
+    const sch = SCHOOLS.find((s) => s.id === p.school);
+    const job = JOBS.find((j) => j.id === p.job);
+    const eduBlock = sch ? `
+      <div class="box"><div class="boxtitle">Учёба</div>
+        <div class="mini">${esc(sch.name)} · год ${age - 6 + 1}/${sch.years}</div></div>`
+      : p.education ? `<div class="box"><div class="boxtitle">Образование</div><div class="mini">${esc(p.education)}</div></div>` : '';
+
+    const schoolRows = SCHOOLS.filter((s) => !p.school && age >= 6 && age < 26 && !p.education).map((s) => `
+      <div class="cardrow" data-school="${s.id}">
+        <div class="cicon">🎓</div>
+        <div class="cbody"><div class="ctitle">${esc(s.name)}</div>
+          <div class="csub">${s.years} лет · ${s.cost ? fmtMoney(s.cost) : 'бесплатно'}</div></div>
+        <div class="chev">›</div>
+      </div>`).join('');
+
+    const availJobs = JOBS.filter((j) => (!j.races || j.races.includes(p.race)) && j.minLevel <= Math.max(1, p.stats.level) && j.id !== p.job);
+    const jobRows = age >= 16 ? availJobs.map((j) => {
+      const gate = j.repReq && (p.rep[j.repReq.axis] ?? 0) < j.repReq.min ? j.repReq.label : null;
+      return `
+      <div class="cardrow ${gate ? 'off' : ''}" data-job="${j.id}">
+        <div class="cicon">💼</div>
+        <div class="cbody"><div class="ctitle">${esc(j.name)}</div>
+          <div class="csub">${gate ? '🔒 ' + esc(gate) : `${esc(j.desc)} · ${fmtMoney(j.pay)}/год`}</div></div>
+        <div class="chev">${gate ? '🔒' : '›'}</div>
+      </div>`;
+    }).join('') : '';
+
+    return `
+      <div class="box">
+        <div class="boxtitle">Карьера</div>
+        <div class="kv"><span>Должность</span><b>${job ? esc(job.name) + (p.careerLevel ? ` · ур.${p.careerLevel}` : '') : 'безработный'}</b></div>
+        <div class="kv"><span>Доход</span><b>${job ? fmtMoney(Math.round(job.pay * (1 + p.careerLevel * 0.4))) : '—'}</b></div>
+        <div class="kv"><span>Уровень</span><b>${p.stats.level}</b></div>
+      </div>
+      ${eduBlock}
+      ${age >= 65 && p.job ? `<div class="sectionbar sub">Пенсия</div>
+        <div class="cardrow" data-act="retire"><div class="cicon">🪑</div>
+          <div class="cbody"><div class="ctitle">Выйти на пенсию</div>
+          <div class="csub">Годовой доход $${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)} без работы</div></div>
+          <div class="chev">›</div></div>` : ''}
+      ${w.flags[`retired_${p.id}`] === true ? `<div class="sectionbar sub">Пенсия</div>
+        <div class="box"><div class="boxtitle">🪑 Заслуженный отдых</div>
+        <div class="kv"><span>Годовой доход</span><b>$${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)}</b></div>
+        <div class="mini muted">Можно вернуться к работе — найм отменяет пенсию.</div></div>` : ''}
+      ${schoolRows ? `<div class="sectionbar sub">Обучение</div>${schoolRows}` : ''}
+      ${jobRows ? `<div class="sectionbar sub">Вакансии</div>${jobRows}` : ''}
+      ${!schoolRows && !jobRows && !(age >= 65 && p.job) && w.flags[`retired_${p.id}`] !== true ? '<div class="empty">Свободных вакансий нет — прокачивай характеристики.</div>' : ''}`;
+  }
+
+  private activitiesHtml(w: W, p: Person): string {
+    const def = RACES[p.race];
+    const age = ageOf(w, p);
+    const abilityRows = def.abilities.map((ab) => {
+      const known = p.abilities.includes(ab.id);
+      const locked = ab.unlockLevel > p.rank;
+      const cd = (w.flags[`cd_${p.id}_${ab.id}`] as number) ?? 0;
+      const onCd = w.year < cd;
+      const costGauge = ab.cost.gauge ? def.gauges.find((g) => g.id === ab.cost.gauge) : null;
+      const gval = ab.cost.gauge ? (p.gauges[ab.cost.gauge] ?? 0) : 0;
+      const disabled = !known || locked || onCd || (costGauge && gval < ab.cost.amount);
+      return `
+        <div class="cardrow ${disabled ? 'off' : ''}" data-ability="${ab.id}">
+          <div class="cicon">✨</div>
+          <div class="cbody">
+            <div class="ctitle">${esc(ab.name)}</div>
+            <div class="csub">${esc(ab.desc)}${locked ? ` · ранг ${ab.unlockLevel}` : onCd ? ` · кулдаун ${cd - w.year} г.` : costGauge ? ` · −${ab.cost.amount} ${esc(costGauge.name)}` : ''}</div>
+          </div>
+          <div class="chev">${known && !locked ? '›' : '🔒'}</div>
+        </div>`;
+    }).join('');
+
+    const selfImprove = `
+      <div class="cardrow" data-act="train"><div class="cicon">🏃</div>
+        <div class="cbody"><div class="ctitle">Тренировка</div><div class="csub">Сила, ловкость, выносливость</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="study"><div class="cicon">📚</div>
+        <div class="cbody"><div class="ctitle">Самообразование</div><div class="csub">Интеллект и знания</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="meditate"><div class="cicon">🧘</div>
+        <div class="cbody"><div class="ctitle">Медитация</div><div class="csub">Самоконтроль и стабильность</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="trade"><div class="cicon">📦</div>
+        <div class="cbody"><div class="ctitle">Торговля</div><div class="csub">−$500 · прибыль зависит от богатства региона</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="duel"><div class="cicon">⚔️</div>
+        <div class="cbody"><div class="ctitle">Поединки</div><div class="csub">Сила решает · деньги и репутация</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="hunt"><div class="cicon">🏹</div>
+        <div class="cbody"><div class="ctitle">Охота</div><div class="csub">Лесные регионы · трофеи или раны</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="volunteer"><div class="cicon">🤝</div>
+        <div class="cbody"><div class="ctitle">Волонтёрство</div><div class="csub">−$500 · репутация среди людей</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="nightlife"><div class="cicon">🌙</div>
+        <div class="cbody"><div class="ctitle">Ночная жизнь</div><div class="csub">Настроение, знакомства, подозрение</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="steal"><div class="cicon">🕵️</div>
+        <div class="cbody"><div class="ctitle">Кража</div><div class="csub">Ловкость против закона</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="gamble"><div class="cicon">🎲</div>
+        <div class="cbody"><div class="ctitle">Казино</div><div class="csub">Риск и удача</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="heal"><div class="cicon">🩺</div>
+        <div class="cbody"><div class="ctitle">Лечебница</div><div class="csub">Восстановить здоровье (−$1000)</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="travel"><div class="cicon">🧭</div>
+        <div class="cbody"><div class="ctitle">Путешествие</div><div class="csub">Сменить регион (−$500, с транспортом −$100)</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="legend"><div class="cicon">🗺️</div>
+        <div class="cbody"><div class="ctitle">Искать по легенде</div><div class="csub">−$1000 · шанс артефакта (риск искажений)</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="found"><div class="cicon">⚑</div>
+        <div class="cbody"><div class="ctitle">Основать организацию</div><div class="csub">${p.factionId != null ? 'Ты уже в фракции' : '$20 000 · влияние 30+'}</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="pets"><div class="cicon">🐾</div>
+        <div class="cbody"><div class="ctitle">Зоомагазин</div><div class="csub">${p.pets.length ? `Питомцы: ${p.pets.length}` : 'Возьми друга'}</div></div><div class="chev">›</div></div>
+      ${age >= 16 ? `<div class="cardrow" data-act="walk"><div class="cicon">🚶</div>
+        <div class="cbody"><div class="ctitle">Прогулка по городу</div><div class="csub">Бесплатно · знакомства, находки, риски</div></div><div class="chev">›</div></div>` : ''}`;
+
+    const kidActs = `
+      ${age >= 1 ? '<div class="cardrow" data-act="cling"><div class="cicon">👶</div><div class="cbody"><div class="ctitle">Обнимать родителей</div><div class="csub">Настроение, семья, стабильность</div></div><div class="chev">›</div></div>' : ''}
+      ${age >= 2 ? '<div class="cardrow" data-act="sandbox"><div class="cicon">🏖️</div><div class="cbody"><div class="ctitle">Играть в песочнице</div><div class="csub">Настроение и немного красоты</div></div><div class="chev">›</div></div>' : ''}
+      ${age >= 2 ? '<div class="cardrow" data-act="stories"><div class="cicon">📖</div><div class="cbody"><div class="ctitle">Слушать сказки</div><div class="csub">Интеллект и настроение</div></div><div class="chev">›</div></div>' : ''}
+      ${age < 1 ? '<div class="empty">Ты совсем маленький — пока только расти и слушать сердцебиение мамы.</div>' : ''}`;
+
+    const callingDir = w.flags[`call_${p.id}`] as string | undefined;
+    const calling = callingDir ? CALLINGS[callingDir] : undefined;
+    const vocation = age >= 16 ? `
+      <div class="sectionbar sub">🌟 Призвание</div>
+      ${!calling ? Object.entries(CALLINGS).map(([k, c]) => `
+        <div class="cardrow" data-act="call_${k}"><div class="cicon">${c.icon}</div>
+          <div class="cbody"><div class="ctitle">Стать: ${c.name}</div>
+          <div class="csub">Долгий путь — 45 лет работы до вершины</div></div><div class="chev">›</div></div>`).join('')
+      : (() => {
+          const prog = (w.flags[`callp_${p.id}_${callingDir}`] as number) ?? 0;
+          const statVal = ((p.stats as unknown as Record<string, number>)[calling.stat] ?? 40);
+          return `
+        <div class="cardrow" data-act="call_work"><div class="cicon">${calling.icon}</div>
+          <div class="cbody"><div class="ctitle">Год работы: ${calling.name}</div>
+          <div class="csub">Прогресс ${prog}/45 · талант ${statVal} ${statVal >= 70 ? '(+2/год)' : '(+1/год)'} · −15 энергии · раз в год</div></div><div class="chev">›</div></div>`;
+        })()}` : '';
+
+    return `
+      <div class="sectionbar sub">${def.icon} Способности (${def.name})</div>
+      ${abilityRows || '<div class="empty">У твоей природы пока нет открытых способностей.</div>'}
+      ${vocation}
+      <div class="sectionbar sub">Занятия</div>
+      ${age < 6 ? kidActs : selfImprove}`;
+  }
+
+  /** Шанс успеха способа знакомства для персонажа. */
+  private dateChance(p: Person, m: DateMethod): number {
+    const statVal = m.stat ? (((p.stats as unknown as Record<string, number>)[m.stat] ?? 40)) : 40;
+    const friends = p.rels.filter((r) => r.met && (r.type === 'friend' || r.type === 'bestfriend')).length;
+    const friendBonus = m.id === 'friends' ? Math.min(0.3, friends * 0.05) : 0;
+    return Math.min(0.9, m.base + statVal / 400 + friendBonus);
+  }
+
+  /** Начать отношения выбранным способом: познакомить с совпадающим по ориентации кандидатом. */
+  private startDating(methodId: string): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const m = DATE_METHODS.find((x) => x.id === methodId);
+    if (!m) return;
+    if (p.jailedUntil != null && p.jailedUntil > w.year) { this.toast('Ты в тюрьме'); return; }
+    if (ageOf(w, p) < 16) { this.toast('Отношения — с 16 лет'); return; }
+    const eraIdx = ERAS.indexOf(eraOfYear(w.year));
+    if (eraIdx < m.eraFrom || (m.eraTo != null && eraIdx > m.eraTo)) { this.toast('Способ недоступен в этой эпохе'); return; }
+    if (p.spouseIds.length) { this.toast('Ты уже в браке — сначала развод'); return; }
+    const cdKey = `act_${p.id}_date_${m.id}`;
+    if (w.year < ((w.flags[cdKey] as number) ?? 0)) { this.toast('Уже пробовали в этом году'); return; }
+    if (p.money < m.cost) { this.toast(`Нужно ${fmtMoney(m.cost)}`); return; }
+    p.money -= m.cost;
+    w.flags[cdKey] = w.year + 1;
+
+    const chance = this.dateChance(p, m);
+    if (this.rng.chance(chance)) {
+      // родня исключена; кандидаты — незнакомые или слабо знакомые, ориентация совпадает
+      const kin = new Set<number>([...p.parents, ...p.children, ...p.spouseIds, ...p.exIds]);
+      for (const par of p.parents) for (const sib of (w.people.get(par)?.children ?? [])) kin.add(sib);
+      const cand = [...w.people.values()].filter((o) =>
+        o.id !== p.id && o.died == null && !kin.has(o.id) && o.spouseIds.length === 0 &&
+        ageOf(w, o) >= 16 && Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
+      const fresh = cand.filter((o) => { const r = getRel(p, o.id); return !r?.met || (r.affection < 55 && r.type !== 'lover' && r.type !== 'spouse'); });
+      let other: Person | null = fresh.length ? this.rng.pick(fresh) : null;
+      if (!other) {
+        const gender: Gender = p.orientation === 'hetero' ? (p.gender === 'm' ? 'f' : 'm')
+          : p.orientation === 'homo' ? p.gender
+          : (this.rng.chance(0.5) ? 'm' : 'f');
+        const o = makePerson(w, this.rng, {
+          race: p.race === 'hybrid' ? 'human' : p.race,
+          gender,
+          born: Math.min(p.born + this.rng.range(-8, 8), w.year - 16),
+          region: p.location,
+        });
+        o.orientation = p.orientation;
+        w.people.set(o.id, o);
+        other = o;
+      }
+      addRel(p, other, w.year, { affection: 35, attraction: 50, trust: 15 });
+      addRel(other, p, w.year, { affection: 30, attraction: 45, trust: 10 });
+      const ra = p.rels.find((r) => r.with === other!.id);
+      const rb = other.rels.find((r) => r.with === p.id);
+      if (ra && (ra.type === 'stranger' || ra.type === 'acquaintance')) ra.type = 'crush';
+      if (rb && (rb.type === 'stranger' || rb.type === 'acquaintance')) rb.type = 'crush';
+      bioLine(w, p, `Познакомился(ась): ${other.name} ${other.surname} (${m.name}).`);
+      this.toast(`${m.icon} ${m.name}: ты познакомился(ась) с ${other.name} ${other.surname}! Открой карточку → «Признаться».`);
+      this.beep('event');
+    } else {
+      p.needs.mood = clamp(p.needs.mood - 3);
+      this.toast(`${m.icon} ${m.name}: не сложилось. Попробуй в следующем году.`);
+      this.beep();
+    }
+    this.renderGame();
+  }
+
+  private relationsHtml(w: W, p: Person): string {
+    const factions = [...w.factions.values()].sort((a, b) => b.power - a.power);
+    const myF = p.factionId != null ? w.factions.get(p.factionId) : null;
+    const known = p.rels.filter((r) => r.met).map((r) => w.people.get(r.with)).filter((x): x is Person => !!x && x.died == null)
+      .sort((a, b) => (getRel(p, b.id)?.affection ?? 0) - (getRel(p, a.id)?.affection ?? 0)).slice(0, 20);
+
+    // ── знакомства: способы зависят от эпохи ──
+    const eraIdx = ERAS.indexOf(eraOfYear(w.year));
+    const eraName = ERAS[eraIdx]?.name ?? '';
+    const methods = DATE_METHODS.filter((m) => eraIdx >= m.eraFrom && (m.eraTo == null || eraIdx <= m.eraTo));
+    const orLabel = p.orientation === 'hetero' ? 'Гетеро (противоположный пол)' : p.orientation === 'homo' ? 'Гомо (тот же пол)' : 'Би (оба пола)';
+    const dateRows = methods.map((m) => {
+      const chance = this.dateChance(p, m);
+      const afford = p.money >= m.cost;
+      return `
+      <div class="cardrow ${afford ? '' : 'off'}" data-act="date_${m.id}">
+        <div class="cicon">${m.icon}</div>
+        <div class="cbody"><div class="ctitle">${esc(m.name)}</div>
+          <div class="csub">${m.cost ? fmtMoney(m.cost) : 'бесплатно'} · шанс ~${Math.round(chance * 100)}%</div></div>
+        <div class="chev">${afford ? '›' : '🔒'}</div></div>`;
+    }).join('');
+
+    return `
+      <div class="sectionbar sub">💗 Начать отношения</div>
+      <div class="box">
+        <div class="kv"><span>Ориентация</span><b>${orLabel}</b></div>
+        <div class="kv"><span>Эпоха</span><b>${esc(eraName)}</b></div>
+        <div class="mini muted">Способы зависят от эпохи: в Средневековье — сватовство и песни, в новые времена — балы и объявления, в XX — клубы и сети. Есть и бесплатные.</div>
+        <div class="row-actions"><button class="mbtn small" data-act="orient">Сменить ориентацию</button></div>
+      </div>
+      ${ageOf(w, p) >= 16 ? (dateRows || '<div class="empty">В этой эпохе способов пока нет.</div>') : '<div class="empty">Отношения начинаются с 16 лет.</div>'}
+      ${myF ? `
+      <div class="box"><div class="boxtitle">${myF.name}</div>
+        <div class="mini">${esc(myF.ideology)}</div>
+        <div class="kv"><span>Ранг</span><b>${esc(myF.ranks[p.factionRank] ?? '—')}</b></div>
+        <div class="kv"><span>Мощь</span><b>${myF.power}</b></div>
+        <div class="row-actions">
+          <button class="mbtn small" data-fact="mission">Задание</button>
+          <button class="mbtn small danger" data-fact="leave">Покинуть</button>
+        </div>
+        ${myF.leaderId === p.id ? `
+        <div class="sectionbar sub">Политика лидера</div>
+        <div class="row-actions">
+          <button class="mbtn small" data-fact="war">⚔️ Война</button>
+          <button class="mbtn small" data-fact="peace">🕊️ Мир</button>
+          <button class="mbtn small" data-fact="tax">💰 Дань</button>
+          <button class="mbtn small" data-fact="recruit">🤝 Вербовка</button>
+        </div>` : ''}
+      </div>` : ''}
+      <div class="sectionbar sub">Фракции мира</div>
+      ${factions.map((f) => `
+        <div class="cardrow" data-faction="${f.id}">
+          <div class="cicon">⚑</div>
+          <div class="cbody"><div class="ctitle">${esc(f.name)}${f.id === p.factionId ? ' <span class="reltag">ты здесь</span>' : ''}</div>
+            <div class="csub">${esc(f.type)} · ${f.members.length} чел. · мощь ${f.power}${f.atWarWith.length ? ' · ⚔️ война с ' + f.atWarWith.map((id) => w.factions.get(id)?.name).filter(Boolean).map(esc).join(', ') : ' · мир'}</div></div>
+          <div class="chev">›</div>
+        </div>`).join('')}
+      <div class="sectionbar sub">Знакомые</div>
+      ${known.map((x) => this.relRow(w, p, x)).join('') || '<div class="empty">Ты ещё никого не встретил(а).</div>'}`;
+  }
+
+  private assetsHtml(w: W, p: Person): string {
+    const props = p.properties.map((id) => {
+      for (const list of Object.values(PROPERTY_CATALOG)) {
+        const found = list.find((x) => x.id === id);
+        if (found) return found;
+      }
+      return null;
+    }).filter((x): x is NonNullable<typeof x> => !!x);
+    const arts = p.artifacts.map((id) => w.artifacts.get(id)).filter((a) => a != null);
+    const income = props.reduce((s, x) => s + x.income, 0);
+    const eraIdx = ERAS.indexOf(eraOfYear(w.year));
+    const eraOk = (x: { eraFrom?: number; eraTo?: number }) =>
+      eraIdx >= (x.eraFrom ?? 0) && (x.eraTo == null || eraIdx <= x.eraTo);
+    const homeRegion = w.regions.find((r) => r.id === p.location);
+    const hasHome = props.some((pr) => pr.region === p.location && pr.kind !== 'vehicle' && pr.kind !== 'collection');
+    const lifeCost = Math.round((200 + (homeRegion?.wealth ?? 50) * 3) * eraOfYear(w.year).tech * (hasHome ? 0.6 : 1));
+
+    return `
+      <div class="box">
+        <div class="boxtitle">💰 Финансы</div>
+        <div class="kv"><span>Наличные</span><b>${fmtMoney(p.money)}</b></div>
+        <div class="kv"><span>Вклад</span><b>${fmtMoney(p.bank)}</b></div>
+        <div class="kv"><span>Ставка банка</span><b>${(eraOfYear(w.year).bankRate * 100).toFixed(1)}% в год</b></div>
+        <div class="kv"><span>Доход с имущества</span><b>${fmtMoney(income)}/год</b></div>
+        <div class="kv"><span>Расходы на жизнь</span><b>${fmtMoney(lifeCost)}/год${hasHome ? ' (свой кров)' : ''}</b></div>
+        <div class="row-actions">
+          <button class="mbtn small" data-act="deposit">Положить в банк</button>
+          <button class="mbtn small" data-act="withdraw">Снять</button>
+        </div>
+        <div class="kv"><span>Образ жизни</span><b>${w.flags[`life_${p.id}`] === 'luxury' ? 'Роскошь (расходы ×2, +настроение/репутация)' : 'Скромный (базовые расходы)'}</b></div>
+        <div class="row-actions">
+          <button class="mbtn small" data-act="lifestyle">Переключить стиль жизни</button>
+        </div>
+      </div>
+      <div class="sectionbar sub">Имущество</div>
+      ${props.map((pr) => `
+        <div class="cardrow"><div class="cicon">${pr.icon ?? (pr.kind === 'vehicle' ? '🚗' : pr.kind === 'collection' ? '🖼️' : '🏠')}</div>
+          <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
+            <div class="csub">${pr.region === '__global__' ? 'коллекция/транспорт' : esc(w.regions.find((r) => r.id === pr.region)?.name ?? pr.region)}${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
+          <div class="chev"></div>
+        </div>`).join('') || '<div class="empty">Нет имущества.</div>'}
+      <div class="sectionbar sub">Купить · ${esc(w.regions.find((r) => r.id === p.location)?.name ?? '')}</div>
+      ${(PROPERTY_CATALOG[p.location] ?? []).filter((pr) => !p.properties.includes(pr.id) && eraOk(pr)).map((pr) => `
+        <div class="cardrow" data-buy="${pr.id}">
+          <div class="cicon">🏗️</div>
+          <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
+            <div class="csub">${fmtMoney(pr.price)}${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
+          <div class="chev">›</div>
+        </div>`).join('') || '<div class="empty">В этом регионе нет предложений.</div>'}
+      <div class="sectionbar sub">Всегда в продаже</div>
+      ${(PROPERTY_CATALOG.__global__ ?? []).filter((pr) => !p.properties.includes(pr.id) && eraOk(pr)).map((pr) => `
+        <div class="cardrow" data-buy="${pr.id}">
+          <div class="cicon">${pr.icon ?? (pr.kind === 'vehicle' ? '🚗' : '🖼️')}</div>
+          <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
+            <div class="csub">${fmtMoney(pr.price)} · ${esc(propertyEffectText(pr))}</div></div>
+          <div class="chev">›</div>
+        </div>`).join('') || '<div class="empty">Всё куплено.</div>'}
+      <div class="sectionbar sub">Питомцы</div>
+      ${p.pets.length ? p.pets.map((id) => {
+        const pet = PETS.find((x) => x.id === id);
+        return `<div class="cardrow"><div class="cicon">🐾</div><div class="cbody"><div class="ctitle">${esc(pet?.name ?? id)}</div><div class="csub">${esc(pet?.desc ?? '')}</div></div><div class="chev"></div></div>`;
+      }).join('') : '<div class="empty">Питомцев нет — загляни в зоомагазин.</div>'}
+      <div class="sectionbar sub">Артефакты</div>
+      ${arts.map((a) => `
+        <div class="cardrow" data-artifact="${a.id}"><div class="cicon">🏺</div>
+          <div class="cbody"><div class="ctitle">${esc(a.name)}</div>
+            <div class="csub">${esc(artifactEffectText(a.kind, a.power))}</div></div>
+          <div class="chev">›</div>
+        </div>`).join('') || '<div class="empty">Артефактов нет.</div>'}`;
+  }
+
+  private worldHtml(w: W, p: Person): string {
+    const hist = w.history.slice(-30).reverse();
+    const era = eraOfYear(w.year);
+    const eraIdx = ERAS.indexOf(era);
+    const nextEra = ERAS[eraIdx + 1];
+    const matrix = Object.entries(w.raceMatrix)
+      .filter(([, v]) => Math.abs(v) >= 15)
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      .slice(0, 8);
+    const raceName = (id: string) => RACES[id as keyof typeof RACES]?.name ?? id;
+    return `
+      <div class="box"><div class="boxtitle">⏳ ${esc(era.name)}${nextEra ? ` · до ${nextEra.start}` : ''}</div>
+        <div class="mini">${esc(era.desc)}</div>
+        <div class="mini muted">${esc(era.flavor)}</div>
+        <div class="mini">Экономика ×${era.tech} · подозрение к нечеловекам ${era.suspicionBase}/100</div>
+      </div>
+      <div class="sectionbar sub">Межрасовые отношения</div>
+      ${matrix.length ? matrix.map(([k, v]) => {
+        const [a, b] = k.split('|');
+        const label = v > 40 ? 'союз' : v > 0 ? 'дружба' : v < -40 ? 'вражда' : 'напряжение';
+        const color = v > 0 ? '#1e9e4a' : '#d93025';
+        return `<div class="histrow"><div style="flex:1"><b>${esc(raceName(a))} ↔ ${esc(raceName(b))}</b>
+          <div class="mini" style="color:${color}">${label} (${v > 0 ? '+' : ''}${v})</div></div></div>`;
+      }).join('') : '<div class="empty">Пока все расы равнодушны друг к другу.</div>'}
+      <div class="sectionbar sub">Регионы</div>
+      ${w.regions.map((r) => `
+        <div class="cardrow" data-region="${r.id}">
+          <div class="cicon">📍</div>
+          <div class="cbody">
+            <div class="ctitle">${esc(r.name)}${p.location === r.id ? ' <span class="reltag">ты здесь</span>' : ''}</div>
+            <div class="csub">${esc(r.desc)}</div>
+            <div class="mini">Население ${r.population} · опасность ${r.danger} · богатство ${r.wealth}</div>
+          </div>
+          <div class="chev">›</div>
+        </div>`).join('')}
+      <div class="sectionbar sub">Легенды (${w.legends.length})</div>
+      ${w.legends.slice(-6).reverse().map((lg) => `
+        <div class="histrow"><div style="flex:1">
+          <b>${esc(lg.title)}</b>
+          <div class="mini">${esc(lg.text)}</div>
+          <div class="legendbar"><div style="width:${clamp(100 - lg.distortion)}%"></div></div>
+          <div class="mini muted">${fmtYearSafe(lg.year)} · искажение ${lg.distortion}% · ${lg.distortion > 55 ? 'правду уже не узнать' : lg.distortion > 25 ? 'детали плывут' : 'близко к истине'}</div>
+        </div></div>`).join('') || '<div class="empty">Легенды ещё не сложились.</div>'}
+      <div class="sectionbar sub">История мира</div>
+      ${hist.map((e) => `
+        <div class="histrow"><span class="histyear">${e.year}</span>
+          <div><b>${esc(e.title)}</b><div class="mini">${esc(e.text)}</div></div></div>`).join('') || '<div class="empty">История только начинается.</div>'}`;
+  }
+
+  private summaryHtml(w: W, p: Person): string {
+    const def = RACES[p.race];
+    const ach = Object.entries(w.achievements);
+    const secrets = p.secrets.length ? p.secrets : ['нет открытых тайн'];
+    const score = lifeScore(w, p);
+    const alive = [...w.people.values()].filter((x) => x.died == null);
+    const fame = alive.map((x) => ({ x, f: fameOf(x) })).sort((a, b) => b.f - a.f);
+    const myPlace = fame.findIndex((e) => e.x.id === p.id) + 1;
+    return `
+      <div class="box">
+        <div class="boxtitle">⭐ Оценка жизни</div>
+        <div class="kv"><span>Текущая оценка</span><b>${score.score}/100 — ${esc(score.label)}</b></div>
+        <div class="statrow"><span>Оценка</span><div class="statbar"><div class="statfill" style="width:${score.score}%;background:linear-gradient(90deg,#ffd54a,#ff8a65)"></div></div><b>${score.score}</b></div>
+        <div class="kv"><span>Знаменитость в мире</span><b>${myPlace > 0 ? `#${myPlace} из ${alive.length}` : '—'}</b></div>
+      </div>
+      <div class="box">
+        <div class="boxtitle">🌟 Знаменитости мира</div>
+        ${fame.slice(0, 5).map((e, i) => `<div class="mini ${e.x.id === p.id ? 'achgot' : ''}">${i + 1}. ${e.x.isPlayer ? '⭐ ' : ''}${esc(e.x.name)} ${esc(e.x.surname)} — ${RACES[e.x.race].icon} известность ${e.f}</div>`).join('') || '<div class="mini">Пока никого.</div>'}
+        ${myPlace > 5 ? `<div class="mini achgot">…</div><div class="mini achgot">${myPlace}. ⭐ ты — известность ${fameOf(p)}</div>` : ''}
+      </div>
+      <div class="box">
+        <div class="boxtitle">🏆 Достижения (${ach.length}/${ACHIEVEMENTS.length})</div>
+        ${ACHIEVEMENTS.map((a) => {
+          const got = w.achievements[a.id];
+          if ((a as { secret?: boolean }).secret && !got) {
+            return `<div class="mini achlock">🔒 ??? — скрытое достижение</div>`;
+          }
+          return `<div class="mini ${got ? 'achgot' : 'achlock'}">${got ? '✓' : '🔒'} ${esc(a.name)} — ${esc(a.desc)}</div>`;
+        }).join('')}
+      </div>
+      <div class="box">
+        <div class="boxtitle">🎯 Цели жизни</div>
+        ${p.goals.map((g) => `
+          <div class="cardrow goalrow ${g.done ? 'done' : ''}"><div class="cicon">${g.icon}</div>
+            <div class="cbody"><div class="ctitle">${esc(g.text)}</div>
+            <div class="csub">${g.done ? '✔ Выполнено · награда получена' : `${Math.min(Math.floor(g.prog), g.target)}/${g.target} · награда ${fmtMoney(g.reward)}`}</div></div>
+            ${g.done ? '<div class="chev">✔</div>' : ''}</div>`).join('') || '<div class="mini">Появятся после первого года.</div>'}
+      </div>
+      <div class="box">
+        <div class="boxtitle">🧬 Открытые расы</div>
+        <div class="mini">${RACE_LIST.map((r) => isUnlocked(r) ? RACES[r].icon : '🔒').join(' ')}</div>
+      </div>
+      <div class="box">
+        <div class="boxtitle">🔐 Тайны</div>
+        ${secrets.map((s) => `<div class="mini">◆ ${esc(s)}</div>`).join('')}
+      </div>
+      <div class="box">
+        <div class="boxtitle">📜 Хроника жизни</div>
+        ${w.playerChronicle.slice(-20).reverse().map((c) => `<div class="mini">${esc(c)}</div>`).join('') || '<div class="mini">Пусто.</div>'}
+      </div>
+      <div class="box">
+        <div class="boxtitle">🩸 Наследники</div>
+        ${p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x)
+          .map((h) => `<div class="mini">${h.died != null ? '†' : '✓'} ${esc(h.name)} ${esc(h.surname)} — ${RACES[h.race].icon} ${RACES[h.race].name}, ${h.died != null ? `умер в ${h.died}` : `${ageOf(w, h)} лет`}${w.wills[String(p.id)] === h.id ? ' · наследник по завещанию' : ''}</div>`)
+          .join('') || '<div class="mini">Пока нет детей.</div>'}
+      </div>
+      <div class="box">
+        <div class="boxtitle">Мир</div>
+        <div class="kv"><span>Год</span><b>${w.year}</b></div>
+        <div class="kv"><span>Живых персонажей</span><b>${[...w.people.values()].filter((x) => x.died == null).length}</b></div>
+        <div class="kv"><span>Всего персонажей</span><b>${w.people.size}</b></div>
+        <div class="kv"><span>Браков</span><b>${w.marriages}</b></div>
+        <div class="kv"><span>Событий истории</span><b>${w.history.length}</b></div>
+        <div class="kv"><span>Фракций</span><b>${w.factions.size}</b></div>
+        <div class="row-actions">
+          <button class="mbtn small" id="sum-save">Сохранить мир</button>
+          <button class="mbtn small" id="sum-export">Экспорт JSON</button>
+          <button class="mbtn small" id="sum-download">Скачать файл</button>
+        </div>
+      </div>
+      <div class="mini muted">${def.name} · ${def.stages[p.rank]} · версия мира v${w.version}</div>`;
+  }
+
+  private dynastyHtml(w: W, p: Person): string {
+    const d = w.dynasties[p.surname];
+    if (!d) return '';
+    const status = d.alive === 0 ? 'род угас' : `${d.alive} живых из ${d.members}`;
+    return `<div class="box dynasty">
+      <div class="boxtitle">${d.crest} Род ${esc(d.name)}</div>
+      <div class="motto">«${esc(d.motto)}»</div>
+      <div class="mini">Основан ${d.founded} · ${status} · пик богатства ${fmtMoney(d.peakWealth)} · лучший ранг ${d.bestRank}</div>
+    </div>`;
+  }
+
+  private secretFormHtml(w: W, p: Person): string {
+    const form = SECRET_FORMS[p.race];
+    if (!form) return '';
+    const got = w.flags[`secret_${p.race}`];
+    if (got) {
+      return `<div class="box secret"><div class="boxtitle">🌑 Секретная форма: ${esc(form.name)}</div>
+        <div class="mini">${esc(form.desc)}</div></div>`;
+    }
+    return `<div class="box secret lockedform"><div class="boxtitle">🔒 Секретная форма</div>
+      <div class="mini">${esc(form.name)}: ${form.conditions.join(' · ')}</div></div>`;
+  }
+
+  /** Родословное древо: 3 поколения вверх и вниз. */
+  private treeHtml(w: W, p: Person): string {
+    const per = (id: number) => w.people.get(id) ?? null;
+    const node = (x: Person | null, rel: string): string => {
+      if (!x) return '';
+      const def = RACES[x.race];
+      return `<div class="treenode ${x.died != null ? 'dead' : ''}" data-person="${x.id}">
+        <span class="tn-icon">${def.icon}</span>
+        <div><b>${esc(x.name)} ${esc(x.surname)}</b><span>${rel} · ${x.died != null ? `† ${x.died}` : `${ageOf(w, x)} лет`}</span></div>
+      </div>`;
+    };
+    const parents = p.parents.map(per).filter((x): x is Person => !!x);
+    const grandparents = parents.flatMap((par) => par.parents.map(per)).filter((x): x is Person => !!x);
+    const siblings = parents.flatMap((par) => par.children.map(per)).filter((x): x is Person => !!x && x.id !== p.id);
+    const spouses = p.spouseIds.map((id) => per(id)).filter((x): x is Person => !!x);
+    const children = p.children.map(per).filter((x): x is Person => !!x);
+    const grandchildren = children.flatMap((c) => c.children.map(per)).filter((x): x is Person => !!x);
+    const row = (title: string, list: Person[], rel: string) => list.length
+      ? `<div class="treerow"><div class="treelabel">${title}</div><div class="treenodes">${list.map((x) => node(x, rel)).join('')}</div></div>` : '';
+    return `
+      <div class="tree">
+        ${row('Прадеды/прабабки', grandparents, 'предок')}
+        ${row('Родители', parents, 'родитель')}
+        ${row('Братья и сёстры', siblings, 'сиблинг')}
+        <div class="treerow self"><div class="treelabel">Ты</div><div class="treenodes">${node(p, 'центр рода')}${spouses.map((x) => node(x, 'супруг(а)')).join('')}</div></div>
+        ${row('Дети', children, 'потомок')}
+        ${row('Внуки', grandchildren, 'потомок')}
+        ${!parents.length && !children.length ? '<div class="mini">Древо пока пусто — заведи семью.</div>' : ''}
+      </div>`;
+  }
+
+  private willHtml(w: W, p: Person): string {
+    const heirs = p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null);
+    const chosenId = w.wills[String(p.id)];
+    const chosen = chosenId != null ? w.people.get(chosenId) : null;
+    if (!heirs.length) return '';
+    return `<div class="box"><div class="boxtitle">📜 Завещание</div>
+      <div class="mini">Наследник: ${chosen ? `<b>${esc(chosen.name)} ${esc(chosen.surname)}</b>` : 'не назначен (по умолчанию — первый ребёнок)'}</div>
+      <div class="row-actions"><button class="mbtn small" data-act="will">Выбрать наследника</button></div>
+    </div>`;
+  }
+
+  // ── привязка событий вкладок ──
+  private bindTabEvents(): void {
+    const w = this.w!;
+    const p = this.player()!;
+
+    this.root.querySelectorAll('[data-person]').forEach((el) => el.addEventListener('click', () => {
+      const id = parseInt((el as HTMLElement).dataset.person!, 10);
+      this.renderPersonCard(id);
+    }));
+
+    this.on('#f-tree', 'click', () => { this.showTree = true; this.beep(); this.renderGame(); });
+    this.on('#f-list', 'click', () => { this.showTree = false; this.beep(); this.renderGame(); });
+
+    // работа / учёба
+    this.root.querySelectorAll('[data-school]').forEach((el) => el.addEventListener('click', () => {
+      const id = (el as HTMLElement).dataset.school!;
+      const s = SCHOOLS.find((x) => x.id === id);
+      if (!s) return;
+      if (p.money < s.cost) { this.toast('Не хватает денег'); return; }
+      p.money -= s.cost;
+      p.school = id;
+      w.flags[`schoolAge_${p.id}`] = ageOf(w, p);
+      w.flags[`retired_${p.id}`] = false; // учёба — не пенсия
+      p.bio.push({ year: w.year, text: `Поступил(а) в ${s.name}.` });
+      this.toast(`Поступление: ${s.name}`);
+      this.beep();
+      this.renderGame();
+    }));
+    this.root.querySelectorAll('[data-job]').forEach((el) => el.addEventListener('click', () => {
+      const id = (el as HTMLElement).dataset.job!;
+      const jobDef = JOBS.find((x) => x.id === id);
+      if (jobDef?.repReq && (p.rep[jobDef.repReq.axis] ?? 0) < jobDef.repReq.min) {
+        this.toast(`Требование: ${jobDef.repReq.label}`);
+        return;
+      }
+      p.job = id;
+      p.careerLevel = 0;
+      p.bio.push({ year: w.year, text: `Устроился(лась): ${JOBS.find((j) => j.id === id)?.name}.` });
+      this.toast('Ты принят(а) на работу!');
+      this.beep();
+      this.renderGame();
+    }));
+
+    // способности
+    this.root.querySelectorAll('[data-ability]').forEach((el) => el.addEventListener('click', () => {
+      this.useAbility((el as HTMLElement).dataset.ability!);
+    }));
+
+    // активности
+    this.root.querySelectorAll('[data-act]').forEach((el) => el.addEventListener('click', () => {
+      this.doActivity((el as HTMLElement).dataset.act!);
+    }));
+
+    // фракции
+    this.root.querySelectorAll('[data-faction]').forEach((el) => el.addEventListener('click', () => {
+      this.renderFactionCard(parseInt((el as HTMLElement).dataset.faction!, 10));
+    }));
+    this.root.querySelectorAll('[data-fact]').forEach((el) => el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const act = (el as HTMLElement).dataset.fact!;
+      if (act === 'mission') { this.tab = 'activities'; this.doActivity('mission'); }
+      if (act === 'war' || act === 'peace' || act === 'tax' || act === 'recruit') {
+        const f = p.factionId != null ? w.factions.get(p.factionId) : null;
+        if (!f || f.leaderId !== p.id) { this.toast('Решения принимает лидер'); return; }
+        if (act === 'war') {
+          const cd = (w.flags[`war_${f.id}`] as number) ?? 0;
+          if (f.atWarWith.length) { this.toast('Сначала закончи текущие войны'); return; }
+          if (w.year < cd) { this.toast(`Объявление войны — раз в 3 года (ещё ${cd - w.year} г.)`); return; }
+          const enemy = factionDeclareWar(w, this.rng, f, p.id);
+          if (!enemy) { this.toast('Нет кого объявить врагом'); return; }
+          this.toast(`⚔️ Война объявлена: «${enemy}»!`);
+          this.beep('event');
+          this.renderGame();
+          return;
         }
-        out.forEach((l) => w.log.push(`${w.year}|${l}`));
-        root.innerHTML = '';
-        this.renderGame();
-      }),
-    );
-  }
+        if (act === 'peace') {
+          const ended = factionMakePeace(w, f, p.id);
+          this.toast(ended ? `🕊️ Мир заключён: ${ended} войн окончено.` : 'Войн сейчас нет.');
+          if (ended) this.beep('event');
+          this.renderGame();
+          return;
+        }
+        if (act === 'tax') {
+          const take = factionTax(w, f, p.id);
+          this.toast(take ? `💰 Дань собрана: +$${take} (члены недовольны).` : 'Некого облагать — ты один в фракции.');
+          this.renderGame();
+          return;
+        }
+        if (act === 'recruit') {
+          if (p.money < 1000) { this.toast('Нужно $1000 на вербовку'); return; }
+          p.money -= 1000;
+          const n = factionRecruit(w, this.rng, f, p.id);
+          this.toast(n ? `🤝 Вербовано ${n} чел. (−$1000), мощь +${n * 3}.` : 'Некого вербовать.');
+          this.renderGame();
+          return;
+        }
+      }
+      if (act === 'leave') {
+        if (p.factionId != null) {
+          const f = w.factions.get(p.factionId);
+          if (f) f.members = f.members.filter((id) => id !== p.id);
+          p.factionId = null;
+          p.factionRank = 0;
+          this.toast('Ты покинул(а) фракцию');
+          this.renderGame();
+        }
+      }
+    }));
 
-  // ── аватар ───────────────────────────────────────────────────────────────
-  private avatarHtml(p: Person, size: number) {
-    const w = this.w!;
-    const tint = SPECIES_TINT[p.species] || '#e8b48c';
-    const hair = p.species === 'vampire' ? '#1a1420' : p.species === 'fae' ? '#7ad0a0' : p.species === 'demon' ? '#8a1f2b' : p.species === 'witch' ? '#5a2b6e' : '#3a2a22';
-    const eyes = p.species === 'vampire' ? '#e0243c' : p.species === 'demon' ? '#ffb020' : p.species === 'fae' ? '#40e0a0' : '#2f4b8a';
-    const id = `av${p.id}_${size}_${Math.floor(Math.random() * 9999)}`;
-    queueMicrotask(() => {
-      const cv = document.getElementById(id) as HTMLCanvasElement | null;
-      if (!cv) return;
-      let c: CanvasRenderingContext2D | null = null;
-      try { c = cv.getContext('2d'); } catch { c = null; }
-      if (!c) return;
-      const S = 16;
-      const px = (x: number, y: number, w2: number, h2: number, col: string) => { c.fillStyle = col; c.fillRect(x, y, w2, h2); };
-      px(0, 0, S, S, '#141824');
-      px(2, 3, 12, 10, tint);
-      px(3, 2, 10, 2, hair);
-      px(2, 4, 1, 6, hair);
-      px(13, 4, 1, 6, hair);
-      px(4, 6, 2, 2, '#fff');
-      px(10, 6, 2, 2, '#fff');
-      px(4, 6, 1, 2, eyes);
-      px(11, 6, 1, 2, eyes);
-      px(7, 9, 2, 1, '#c88');
-      px(6, 11, 4, 1, p.species === 'vampire' ? '#7a1420' : '#b06a6a');
-      px(5, 13, 6, 3, p.species === 'vampire' ? '#3a1420' : '#2a3a5a');
-      if (p.species === 'demon') { px(3, 1, 1, 2, '#8a1f2b'); px(12, 1, 1, 2, '#8a1f2b'); }
-      if (p.species === 'fae') { px(1, 7, 1, 1, '#7ad0a0'); px(14, 7, 1, 1, '#7ad0a0'); }
+    // имущество
+    this.root.querySelectorAll('[data-buy]').forEach((el) => el.addEventListener('click', () => {
+      const id = (el as HTMLElement).dataset.buy!;
+      const pr = PROPERTY_BY_ID.get(id);
+      if (!pr) return;
+      const eIdx = ERAS.indexOf(eraOfYear(w.year));
+      if (eIdx < (pr.eraFrom ?? 0) || (pr.eraTo != null && eIdx > pr.eraTo)) { this.toast('Недоступно в эту эпоху'); return; }
+      if (p.money < pr.price) { this.toast('Не хватает денег'); return; }
+      p.money -= pr.price;
+      p.properties.push(pr.id);
+      p.bio.push({ year: w.year, text: `Купил(а) «${pr.name}».` });
+      this.toast(`Куплено: ${pr.name}`);
+      this.beep();
+      this.renderGame();
+    }));
+    this.root.querySelectorAll('[data-artifact]').forEach((el) => el.addEventListener('click', () => {
+      const a = w.artifacts.get(parseInt((el as HTMLElement).dataset.artifact!, 10));
+      if (a) this.renderArtifactCard(a.id);
+    }));
+    this.root.querySelectorAll('[data-region]').forEach((el) => el.addEventListener('click', () => {
+      this.renderRegionCard((el as HTMLElement).dataset.region!);
+    }));
+
+    this.on('#sum-save', 'click', () => {
+      const okSave = saveSlot(`slot_${Date.now()}`, w);
+      this.toast(okSave ? 'Мир сохранён в слот' : 'Нет места в хранилище — удали старый слот');
     });
-    return `<canvas class="avatar" id="${id}" width="16" height="16" style="width:${size}px;height:${size}px"></canvas>`;
+    this.on('#sum-download', 'click', () => {
+      try {
+        const json = exportJson(w);
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `otherlife_${w.year}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        this.toast('Файл сохранён');
+      } catch {
+        this.toast('Скачивание недоступно — используй экспорт в буфер');
+      }
+    });
+    this.on('#sum-export', 'click', () => {
+      const json = exportJson(w);
+      try {
+        navigator.clipboard.writeText(json);
+        this.toast('JSON скопирован в буфер');
+      } catch {
+        this.toast('Скопируйте через настройки');
+      }
+    });
   }
 
-  private crestIcon(kind: string) {
-    const map: Record<string, string> = { wolf: '🐺', raven: '🐦', moon: '☾', rose: '✿', blade: '⚔', eye: '◉' };
-    return map[kind] || '◈';
+  private willModal(): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const heirs = p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null);
+    if (!heirs.length) { this.toast('Наследников нет'); return; }
+    const root = this.modal();
+    root.innerHTML = `
+      <div class="modalcard">
+        <div class="phead"><div class="picon">📜</div><div><b>Завещание</b><span>Кто получит наследство?</span></div></div>
+        <div class="modal-opts">
+          ${heirs.map((h) => `<button class="btn ${w.wills[String(p.id)] === h.id ? 'primary' : ''}" data-heir="${h.id}">${RACES[h.race].icon} ${esc(h.name)} ${esc(h.surname)} · ${ageOf(w, h)} лет</button>`).join('')}
+          <button class="btn ghost" data-close>Отмена</button>
+        </div>
+      </div>`;
+    root.querySelectorAll('[data-heir]').forEach((b) => b.addEventListener('click', () => {
+      const id = parseInt((b as HTMLElement).dataset.heir!, 10);
+      w.wills[String(p.id)] = id;
+      const heir = w.people.get(id)!;
+      p.bio.push({ year: w.year, text: `Завещание: наследник ${heir.name} ${heir.surname}.` });
+      this.toast(`Наследник назначен: ${heir.name} ${heir.surname}`);
+      this.closeModal();
+      this.renderGame();
+    }));
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
   }
 
-  private toast(text: string) {
-    const el = document.createElement('div');
-    el.className = 'toast';
-    el.textContent = text;
-    document.body.appendChild(el);
-    setTimeout(() => el.classList.add('out'), 2600);
-    setTimeout(() => el.remove(), 3100);
+  private foundModal(): void {
+    const w = this.w!;
+    const p = this.player()!;
+    if (p.factionId != null) { this.toast('Ты уже состоишь в фракции'); return; }
+    if (p.money < 20000) { this.toast('Нужно $20 000'); return; }
+    if (p.stats.influence < 30) { this.toast('Нужно влияние 30+'); return; }
+    const root = this.modal();
+    const suggestions = [
+      { key: 'order', name: 'Новый орден', type: 'орден', ideol: 'Идея, ради которой стоит жить.' },
+      { key: 'syndicate', name: 'Синдикат', type: 'синдикат', ideol: 'Сила в единстве и прибыли.' },
+      { key: 'circle', name: 'Тайный круг', type: 'тайное общество', ideol: 'Знание — настоящая власть.' },
+    ];
+    root.innerHTML = `
+      <div class="modalcard">
+        <div class="phead"><div class="picon">⚑</div><div><b>Основать организацию</b><span>Кто ты будешь для мира?</span></div></div>
+        <div class="modal-opts">
+          ${suggestions.map((x) => `<button class="btn" data-found="${x.key}" data-name="${esc(x.name)}" data-type="${esc(x.type)}" data-ideol="${esc(x.ideol)}">${esc(x.name)}<span class="hint">${esc(x.ideol)}</span></button>`).join('')}
+          <button class="btn ghost" data-close>Отмена</button>
+        </div>
+      </div>`;
+    root.querySelectorAll('[data-found]').forEach((b) => b.addEventListener('click', () => {
+      const el = b as HTMLElement;
+      p.money -= 20000;
+      const id = w.nextId++;
+      const f = {
+        id, key: `player_${id}`, name: `${el.dataset.name} ${p.surname}`,
+        type: el.dataset.type!, ideology: el.dataset.ideol!,
+        leaderId: p.id, members: [p.id], power: 40, rep: 30, founded: w.year,
+        history: [`${w.year}: основана ${p.name} ${p.surname}.`],
+        ranks: ['Основатель', 'Соратник', 'Страж', 'Советник', 'Владыка'],
+        atWarWith: [] as number[],
+      };
+      w.factions.set(id, f);
+      p.factionId = id;
+      p.factionRank = 0;
+      p.stats.influence = clamp(p.stats.influence + 10);
+      p.bio.push({ year: w.year, text: `Основал(а) организацию «${f.name}».` });
+      recordHistory(w, 'Фракции', `Основана «${f.name}»`, `${p.name} ${p.surname} вложил(а) $20 000 в новую силу.`, [p.id]);
+      this.toast(`«${f.name}» основана!`);
+      this.beep('event');
+      this.closeModal();
+      this.renderGame();
+    }));
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
   }
+
+  private petsModal(): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const root = this.modal();
+    root.innerHTML = `
+      <div class="modalcard">
+        <div class="phead"><div class="picon">🐾</div><div><b>Зоомагазин</b><span>Питомцы поднимают настроение каждый год</span></div></div>
+        <div class="modal-opts">
+          ${PETS.map((pet) => `<button class="btn" data-pet="${pet.id}" ${p.money < pet.price ? 'disabled' : ''}>${esc(pet.name)} — ${fmtMoney(pet.price)}<span class="hint">${esc(pet.desc)}</span></button>`).join('')}
+          ${p.pets.length ? `<div class="boxtitle" style="margin-top:8px">Твои питомцы</div><div class="mini">${p.pets.map((id) => esc(PETS.find((x) => x.id === id)?.name ?? id)).join(', ')}</div>` : ''}
+          <button class="btn ghost" data-close>Закрыть</button>
+        </div>
+      </div>`;
+    root.querySelectorAll('[data-pet]').forEach((b) => b.addEventListener('click', () => {
+      const id = (b as HTMLElement).dataset.pet!;
+      const pet = PETS.find((x) => x.id === id);
+      if (!pet || p.money < pet.price) { this.toast('Не хватает денег'); return; }
+      p.money -= pet.price;
+      p.pets.push(id);
+      p.needs.mood = clamp(p.needs.mood + 10);
+      p.bio.push({ year: w.year, text: `Завёл(а) питомца: ${pet.name}.` });
+      this.toast(`${pet.name} теперь с тобой`);
+      this.beep('event');
+      this.closeModal();
+      this.renderGame();
+    }));
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
+  // ── карточки ──
+  private renderPersonCard(id: number): void {
+    const w = this.w!;
+    const other = w.people.get(id);
+    const p = this.player();
+    if (!other || !p) return;
+    const rel = getRel(p, other.id);
+    const def = RACES[other.race];
+    const age = ageOf(w, other);
+    const root = this.modal();
+    root.innerHTML = `
+      <div class="modalcard person">
+        <div class="phead ${other.died != null ? 'dead' : ''}">
+          <div class="picon">${def.icon}</div>
+          <div><b>${esc(other.name)} ${esc(other.surname)}</b><span>${def.name} · ${other.died != null ? `† ${other.died}` : `${age} лет`}</span></div>
+        </div>
+        <div class="kv"><span>Ранг</span><b>${def.stages[other.rank] ?? '—'}</b></div>
+        <div class="kv"><span>Место</span><b>${esc(other.location)}</b></div>
+        <div class="kv"><span>Работа</span><b>${other.job ? esc(JOBS.find((j) => j.id === other.job)?.name ?? other.job) : '—'}</b></div>
+        <div class="kv"><span>Знаешь о нём(ней)</span><b>${esc(KNOWLEDGE_LABEL[rel?.knowledge ?? 'none'] ?? 'не знает')}</b></div>
+        ${rel ? `
+        <div class="statrow"><span>Доверие</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.trust)}%"></div></div><b>${Math.round(rel.trust)}</b></div>
+        <div class="statrow"><span>Симпатия</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.affection)}%"></div></div><b>${Math.round(rel.affection)}</b></div>
+        <div class="statrow"><span>Уважение</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.respect)}%"></div></div><b>${Math.round(rel.respect)}</b></div>
+        <div class="statrow"><span>Влечение</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.attraction ?? 0)}%"></div></div><b>${Math.round(rel.attraction ?? 0)}</b></div>
+        <div class="statrow"><span>Ревность</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.jealousy)}%;background:#d9822b"></div></div><b>${Math.round(rel.jealousy)}</b></div>
+        <div class="statrow"><span>Обида</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.grudge)}%;background:#d93025"></div></div><b>${Math.round(rel.grudge)}</b></div>
+        <div class="statrow"><span>Страх</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.fear)}%;background:#7a5ad9"></div></div><b>${Math.round(rel.fear)}</b></div>
+        <div class="statrow"><span>Преданность</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.loyalty)}%;background:#22a55b"></div></div><b>${Math.round(rel.loyalty)}</b></div>` : '<div class="mini">Вы ещё не знакомы.</div>'}
+        <div class="modal-opts">
+          ${other.died == null && !other.isPlayer && this.isCloseRelative(p, other) ? '<button class="btn primary" data-switch>Управлять этим персонажем</button>' : ''}
+          ${other.died == null && rel && rel.knowledge !== 'personal' ? '<button class="btn" data-talk="research">Разузнать (−$200)</button>' : ''}
+          ${other.died == null && RACES[p.race] && this.racialTalkLabel(p.race) ? `<button class="btn" data-talk="racial">${esc(this.racialTalkLabel(p.race))}</button>` : ''}
+          ${other.died == null ? `
+          <button class="btn" data-talk="chat">Поговорить</button>
+          <button class="btn" data-talk="gift">Подарок (−$500)</button>
+          <button class="btn" data-talk="help">Помочь</button>
+          <button class="btn" data-talk="confess">Признаться в симпатии</button>
+          ${ageOf(w, p) >= 25 && ageOf(w, other) <= ageOf(w, p) - 5 && p.stats.influence >= 40 && rel?.type !== 'mentor' && rel?.type !== 'student' ? '<button class="btn" data-talk="mentor">Взять в ученики</button>' : ''}
+          ${rel?.type === 'mentor' || rel?.type === 'student' ? `<button class="btn" data-talk="mentor">${rel.type === 'student' ? 'Мой ученик' : 'Мой наставник'}</button>` : ''}
+          ${p.spouseIds.includes(other.id) ? '<button class="btn danger" data-talk="divorce">Развод</button>' : ''}
+          ${!p.spouseIds.length && other.spouseIds.length === 0 && rel && rel.affection > 60 && ageOf(w, p) >= 18 && ageOf(w, other) >= 18 ? '<button class="btn primary" data-talk="marry">Предложить брак (с 18 лет)</button>' : ''}
+          ` : `<div class="mini">Умер(ла) в ${other.died}. Причина: ${esc(other.deathCause ?? 'неизвестна')}.</div>`}
+          <button class="btn ghost" data-close>Закрыть</button>
+        </div>
+        ${other.bio.length ? `<div class="boxtitle">Биография</div><div class="log">${other.bio.slice(-8).reverse().map((b) => `<div class="logline"><span>${b.year}</span>${esc(b.text)}</div>`).join('')}</div>` : ''}
+      </div>`;
+    root.querySelectorAll('[data-talk]').forEach((b) => b.addEventListener('click', () => {
+      this.talkAction((b as HTMLElement).dataset.talk!, other.id);
+    }));
+    root.querySelector('[data-switch]')?.addEventListener('click', () => {
+      const cur = this.player();
+      if (cur) cur.isPlayer = false;
+      other.isPlayer = true;
+      w.playerId = other.id;
+      w.playerDead = false;
+      autosave(w);
+      this.closeModal();
+      this.toast(`Теперь ты: ${other.name} ${other.surname}`);
+      this.beep('event');
+      this.renderGame();
+    });
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
+  /** null = можно; иначе текст требования. */
+  private gateLabel(p: Person, needs?: { trait?: string; stat?: string; min?: number; rep?: keyof Person['rep']; repMin?: number }): string | null {
+    if (!needs) return null;
+    if (needs.trait && !p.traits.includes(needs.trait)) return `нужна черта: ${TRAITS[needs.trait]?.name ?? needs.trait}`;
+    if (needs.stat && needs.min != null) {
+      const v = (p.stats as unknown as Record<string, number>)[needs.stat] ?? 0;
+      if (v < needs.min) return `нужно: ${needs.stat} ${needs.min}+ (сейчас ${Math.round(v)})`;
+    }
+    if (needs.rep && needs.repMin != null) {
+      const v = p.rep[needs.rep] ?? 0;
+      if (v < needs.repMin) return `нужна репутация: ${needs.repMin}+ (сейчас ${Math.round(v)})`;
+    }
+    return null;
+  }
+
+  private racialTalkLabel(race: RaceId): string {
+    const map: Partial<Record<RaceId, string>> = {
+      demon: 'Предложить договор',
+      werewolf: 'Проверить носом',
+      banshee: 'Предупредить о видении',
+      witch: 'Подарить зелье',
+      vampire: 'Кровная связь',
+      kitsune: 'Иллюзия в подарок',
+      siren: 'Спеть для него',
+      dragon: 'Показать чешую',
+      lich: 'Шёпот из архива',
+      arachne: 'Сплести оберег',
+      fallen: 'Благословение',
+      ghost: 'Передать видение',
+      fairy: 'Волшебная пыльца',
+      wendigo: 'Делиться теплом',
+      hybrid: 'Показать вторую природу',
+    };
+    return map[race] ?? '';
+  }
+
+  private isCloseRelative(p: Person, other: Person): boolean {
+    const w = this.w!;
+    if (p.parents.includes(other.id) || p.children.includes(other.id) || p.spouseIds.includes(other.id)) return true;
+    // сиблинги и дедушки/бабушки
+    for (const parId of p.parents) {
+      const par = w.people.get(parId);
+      if (par && (par.children.includes(other.id) || par.parents.includes(other.id))) return true;
+    }
+    for (const oParId of other.parents) {
+      const oPar = w.people.get(oParId);
+      if (oPar && (oPar.children.includes(p.id) || oPar.parents.includes(p.id))) return true;
+    }
+    return false;
+  }
+
+  private talkAction(kind: string, otherId: number): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const other = w.people.get(otherId);
+    if (!other || other.died != null) return;
+    const { a } = ensureRel(p, other, w.year);
+    let msg = '';
+    switch (kind) {
+      case 'chat':
+        addRel(p, other, w.year, { affection: 5, trust: 3 });
+        msg = 'Вы поговорили. Симпатия чуть выросла.';
+        break;
+      case 'gift':
+        if (p.money < 500) { this.toast('Не хватает денег'); return; }
+        p.money -= 500;
+        addRel(p, other, w.year, { affection: 15, trust: 8 });
+        addRel(other, p, w.year, { affection: 12 });
+        msg = `${other.name} принял(а) подарок. Симпатия выросла.`;
+        break;
+      case 'help':
+        addRel(p, other, w.year, { loyalty: 12, affection: 8 });
+        p.needs.energy = clamp(p.needs.energy - 10);
+        msg = 'Ты помог(ла) близкому. Преданность растёт.';
+        break;
+      case 'mentor': {
+        if (a && a.type === 'student') {
+          // other — мой ученик
+          msg = `Твой ученик ${other.name} учится: +12 опыта ему каждый год, тебе — академическая репутация.`;
+          break;
+        }
+        if (a && a.type === 'mentor') {
+          // other — мой наставник
+          msg = `${other.name} — твой наставник. Бери пример и расти.`;
+          break;
+        }
+        if (ageOf(w, p) < 25) { this.toast('Нужно 25+ лет'); return; }
+        if (ageOf(w, other) > ageOf(w, p) - 5) { this.toast('Ученик должен быть младше на 5+ лет'); return; }
+        if (p.stats.influence < 40) { this.toast('Нужно влияние 40+'); return; }
+        a.type = 'student'; // другой — мой ученик
+        const relOther = other.rels.find((x) => x.with === p.id);
+        if (relOther) relOther.type = 'mentor'; // я — его наставник
+        addRel(p, other, w.year, { respect: 10, loyalty: 8 });
+        addRel(other, p, w.year, { respect: 15, loyalty: 12, trust: 10 });
+        p.rep.academic = clamp(p.rep.academic + 3);
+        msg = `${other.name} стал(а) твоим учеником: теперь он растёт каждый год (+опыт), тебе — академическая репутация.`;
+        this.beep('event');
+        break;
+      }
+      case 'confess':
+        if (a.affection > 55) {
+          a.type = a.type === 'spouse' ? 'spouse' : 'lover';
+          a.attraction = Math.max(a.attraction, 60);
+          addRel(other, p, w.year, { affection: 15, attraction: 20 });
+          msg = `${other.name} ответил(а) взаимностью!`;
+          this.beep('event');
+        } else {
+          addRel(other, p, w.year, { affection: -8 });
+          msg = 'Тебя отвергли. Обида.';
+        }
+        break;
+      case 'marry':
+        if (ageOf(w, p) < 18 || ageOf(w, other) < 18) { this.toast('Брак доступен с 18 лет'); return; }
+        if (p.money < 1000) { this.toast('Нужно $1000 на свадьбу'); return; }
+        p.money -= 1000;
+        marry(w, this.rng, p, other);
+        w.flags[`wedding_${p.id}`] = w.year + 1; // церемония — событие следующего года
+        msg = `Брак заключён! ${p.name} и ${other.name} теперь супруги — церемония в событии года.`;
+        this.beep('event');
+        break;
+      case 'research': {
+        if (p.money < 200) { this.toast('Нужно $200'); return; }
+        p.money -= 200;
+        const order = ['none', 'stories', 'documents', 'legend', 'personal'];
+        const idx = order.indexOf(a.knowledge);
+        if (idx >= 0 && idx < order.length - 1) a.knowledge = order[idx + 1] as typeof a.knowledge;
+        p.stats.intelligence = clamp(p.stats.intelligence + 1);
+        msg = `Теперь ты знаешь: ${KNOWLEDGE_LABEL[a.knowledge]}.`;
+        break;
+      }
+      case 'racial': {
+        const race = p.race;
+        if (race === 'demon') {
+          p.money += 5000;
+          p.gauges.pact = clamp((p.gauges.pact ?? 0) + 1);
+          addRel(other, p, w.year, { grudge: 12, fear: 8 });
+          p.secrets.push('договор с ' + other.name);
+          msg = 'Договор заключён: +$5000, но теперь вы связаны.';
+        } else if (race === 'werewolf') {
+          addRel(p, other, w.year, { trust: 8 });
+          p.stats.intelligence = clamp(p.stats.intelligence + 2);
+          msg = `Нос подсказывает: ${other.name} ${other.traits.length ? TRAITS[other.traits[0]]?.name : 'загадочный'} по характеру.`;
+        } else if (race === 'banshee') {
+          addRel(other, p, w.year, { affection: 10, trust: 6 });
+          p.stats.xp += 30;
+          msg = 'Ты предупредил(а) о видении. Доверие выросло.';
+        } else if (race === 'witch') {
+          if (p.money < 300) { this.toast('Нужно $300 на ингредиенты'); return; }
+          p.money -= 300;
+          other.stats.health = clamp(other.stats.health + 15);
+          addRel(other, p, w.year, { affection: 14 });
+          msg = `${other.name} принял(а) зелье: здоровье лучше, дружба крепче.`;
+        } else if (race === 'vampire') {
+          if ((p.gauges.blood ?? 0) < 20) { this.toast('Не хватает силы крови'); return; }
+          p.gauges.blood = clamp((p.gauges.blood ?? 0) - 20);
+          const rel2 = ensureRel(p, other, w.year).a;
+          rel2.type = rel2.type === 'spouse' ? 'spouse' : 'ally';
+          rel2.loyalty = clamp(rel2.loyalty + 30);
+          addRel(other, p, w.year, { loyalty: 25, fear: 5 });
+          msg = 'Кровная связь создана: преданность вечна.';
+        } else if (race === 'kitsune') {
+          other.needs.mood = clamp(other.needs.mood + 15);
+          addRel(other, p, w.year, { affection: 12 });
+          msg = 'Иллюзия порадовала — настроение поднялось.';
+        } else if (race === 'siren') {
+          addRel(other, p, w.year, { affection: 18 });
+          p.gauges.song = clamp((p.gauges.song ?? 0) + 5);
+          msg = 'Песня коснулась сердца.';
+        } else if (race === 'dragon') {
+          addRel(other, p, w.year, { respect: 15, fear: 6 });
+          p.gauges.scale = clamp((p.gauges.scale ?? 0) + 3);
+          msg = 'Чешуя блеснула — уважение выросло.';
+        } else if (race === 'lich') {
+          p.stats.intelligence = clamp(p.stats.intelligence + 3);
+          addRel(p, other, w.year, { trust: 5 });
+          msg = 'Шёпот из архива открыл тайну.';
+        } else if (race === 'arachne') {
+          other.stats.health = clamp(other.stats.health + 8);
+          addRel(other, p, w.year, { affection: 10 });
+          msg = 'Оберег из паутины защищает близкого.';
+        } else if (race === 'fallen') {
+          other.stats.health = clamp(other.stats.health + 12);
+          p.gauges.holy = clamp((p.gauges.holy ?? 0) + 5);
+          addRel(other, p, w.year, { affection: 12, trust: 8 });
+          msg = 'Небесное благословение коснулось близкого.';
+        } else if (race === 'ghost') {
+          addRel(other, p, w.year, { affection: 8, fear: 4 });
+          p.stats.xp += 40;
+          msg = 'Ты передал(а) видение сквозь сон.';
+        } else if (race === 'fairy') {
+          other.needs.mood = clamp(other.needs.mood + 12);
+          p.gauges.fairyDust = clamp((p.gauges.fairyDust ?? 0) + 5);
+          addRel(other, p, w.year, { affection: 12 });
+          msg = 'Пыльца озарила день волшебством.';
+        } else if (race === 'wendigo') {
+          p.gauges.hunger = clamp((p.gauges.hunger ?? 0) - 10);
+          p.gauges.humanityG = clamp((p.gauges.humanityG ?? 0) + 5);
+          addRel(other, p, w.year, { trust: 8 });
+          msg = 'Ты поделился(ась) теплом — голод отступил, связь крепче.';
+        } else if (race === 'hybrid') {
+          p.gauges.stabilityG = clamp((p.gauges.stabilityG ?? 0) + 6);
+          addRel(other, p, w.year, { affection: 10 });
+          msg = 'Вторая природа показалась — близкий впечатлён.';
+        } else {
+          msg = 'Обычный разговор.';
+        }
+        p.bio.push({ year: w.year, text: `Особый контакт: ${other.name} (${race}).` });
+        break;
+      }
+      case 'divorce':
+        p.spouseIds = p.spouseIds.filter((id) => id !== other.id);
+        other.spouseIds = other.spouseIds.filter((id) => id !== p.id);
+        if (!p.exIds.includes(other.id)) p.exIds.push(other.id);
+        a.type = 'stranger';
+        a.affection = clamp(a.affection - 40);
+        msg = 'Развод. Пути разошлись.';
+        break;
+      default:
+        return;
+    }
+    p.bio.push({ year: w.year, text: `${kind === 'chat' ? 'Разговор' : kind}: ${other.name} ${other.surname}.` });
+    this.toast(msg);
+    this.closeModal();
+    this.renderGame();
+  }
+
+  private renderFactionCard(id: number): void {
+    const w = this.w!;
+    const f = w.factions.get(id);
+    const p = this.player()!;
+    if (!f) return;
+    const leader = f.leaderId != null ? w.people.get(f.leaderId) : null;
+    const root = this.modal();
+    root.innerHTML = `
+      <div class="modalcard">
+        <div class="phead"><div class="picon">⚑</div><div><b>${esc(f.name)}</b><span>${esc(f.type)}</span></div></div>
+        <div class="kv"><span>Идеология</span><b>${esc(f.ideology)}</b></div>
+        <div class="kv"><span>Основана</span><b>${f.founded} г.</b></div>
+        <div class="kv"><span>Лидер</span><b>${leader ? `${esc(leader.name)} ${esc(leader.surname)}` : 'нет'}</b></div>
+        <div class="kv"><span>Членов</span><b>${f.members.length}</b></div>
+        <div class="kv"><span>Мощь / Репутация</span><b>${f.power} / ${f.rep}</b></div>
+        <div class="kv"><span>Войны</span><b>${f.atWarWith.length ? '⚔️ ' + f.atWarWith.map((id) => w.factions.get(id)?.name).filter(Boolean).map(esc).join(', ') : 'нет — мир'}</b></div>
+        <div class="boxtitle">Хроника</div>
+        <div class="log">${f.history.slice(-6).reverse().map((h) => `<div class="logline">${esc(h)}</div>`).join('') || '<div class="mini">Пока тихо.</div>'}</div>
+        <div class="modal-opts">
+          ${p.factionId === f.id ? '' : `<button class="btn primary" data-join>Вступить</button>`}
+          <button class="btn ghost" data-close>Закрыть</button>
+        </div>
+      </div>`;
+    root.querySelector('[data-join]')?.addEventListener('click', () => {
+      if (p.factionId != null) {
+        const old = w.factions.get(p.factionId);
+        if (old) old.members = old.members.filter((m) => m !== p.id);
+      }
+      f.members.push(p.id);
+      p.factionId = f.id;
+      p.factionRank = 0;
+      f.history.push(`${w.year}: ${p.name} ${p.surname} вступил(а).`);
+      recordHistory(w, 'Фракции', `${p.name} → ${f.name}`, 'Новый член.', [p.id]);
+      this.toast(`Ты вступил(а) в «${f.name}»`);
+      this.closeModal();
+      this.renderGame();
+    });
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
+  private renderRegionCard(regionId: string): void {
+    const w = this.w!;
+    const r = w.regions.find((x) => x.id === regionId);
+    const p = this.player()!;
+    if (!r) return;
+    const root = this.modal();
+    const canMove = p.location !== regionId && p.money >= 500;
+    root.innerHTML = `
+      <div class="modalcard">
+        <div class="phead"><div class="picon">📍</div><div><b>${esc(r.name)}</b><span>${p.location === regionId ? 'ты здесь' : p.visited.includes(regionId) ? 'посещён' : 'регион'}</span></div></div>
+        <p>${esc(r.desc)}</p>
+        <div class="kv"><span>Население</span><b>${r.population}</b></div>
+        <div class="kv"><span>Опасность</span><b>${r.danger}/100</b></div>
+        <div class="kv"><span>Богатство</span><b>${r.wealth}/100</b></div>
+        <div class="kv"><span>Фракция</span><b>${r.factionKey ? esc(w.factions.get([...w.factions.values()].find((f) => f.key === r.factionKey)?.id ?? 0)?.name ?? r.factionKey) : '—'}</b></div>
+        <div class="boxtitle">Секреты</div>
+        ${r.secrets.map((sec, i) => {
+          const known = r.knownSecrets.includes(sec);
+          return known
+            ? `<div class="mini">◆ ${esc(sec)}</div>`
+            : `<div class="mini muted">🔒 Тайна не изучена</div>`;
+        }).filter((_, i) => true).join('')}
+        <div class="boxtitle" style="margin-top:8px">Фракция региона</div>
+        ${(() => {
+          const f = r.factionKey ? [...w.factions.values()].find((x) => x.key === r.factionKey) : null;
+          if (!f) return '<div class="mini muted">Независимая территория</div>';
+          const wars = f.atWarWith.map((id) => w.factions.get(id)?.name).filter(Boolean);
+          return `<div class="kv"><span>${esc(f.name)}</span><b>${wars.length ? '⚔️ война: ' + wars.map(esc).join(', ') : 'мир'}</b></div>`;
+        })()}
+        <div class="modal-opts">
+          ${r.knownSecrets.length < r.secrets.length ? '<button class="btn primary" data-study>Изучить тайны (−$300, −20 энергии)</button>' : ''}
+          ${canMove ? '<button class="btn" data-move>Переехать (−$500)</button>' : ''}
+          <button class="btn ghost" data-close>Закрыть</button>
+        </div>
+      </div>`;
+    root.querySelector('[data-study]')?.addEventListener('click', () => {
+      if (p.money < 300) { this.toast('Нужно $300'); return; }
+      if (p.needs.energy < 20) { this.toast('Нужно 20 энергии'); return; }
+      const unknown = r.secrets.filter((sec) => !r.knownSecrets.includes(sec));
+      if (!unknown.length) return;
+      p.money -= 300;
+      p.needs.energy = clamp(p.needs.energy - 20);
+      const chance = 0.55 + p.stats.intelligence / 300;
+      if (this.rng.chance(chance)) {
+        const sec = unknown[0];
+        r.knownSecrets.push(sec);
+        p.secrets.push(`(${r.name}) ${sec}`);
+        r.history.push(`${w.year}: ${p.name} ${p.surname} изучил(а) тайну.`);
+        if (r.knownSecrets.length === r.secrets.length) {
+          p.stats.xp += 60;
+          p.rep.academic = clamp(p.rep.academic + 6);
+          this.toast(`Все тайны ${r.name} открыты! +60 опыта`);
+          this.beep('event');
+        } else {
+          this.toast('Тайна открыта: ' + sec);
+          this.beep();
+        }
+        p.bio.push({ year: w.year, text: `Изучил(а) тайну региона ${r.name}.` });
+      } else {
+        this.toast('Не удалось ничего разглядеть…');
+      }
+      this.closeModal();
+      this.renderGame();
+      this.renderRegionCard(regionId);
+      return;
+    });
+    root.querySelector('[data-move]')?.addEventListener('click', () => {
+      if (p.jailedUntil != null && p.jailedUntil > w.year) { this.toast('Из тюрьмы не переезжают'); return; }
+      p.money -= 500;
+      p.location = regionId;
+      if (!p.visited.includes(regionId)) p.visited.push(regionId);
+      p.bio.push({ year: w.year, text: `Переезд в ${r.name}.` });
+      this.toast(`Теперь ты в ${r.name}`);
+      this.closeModal();
+      this.renderGame();
+    });
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
+  private renderArtifactCard(id: number): void {
+    const w = this.w!;
+    const a = w.artifacts.get(id);
+    if (!a) return;
+    const root = this.modal();
+    root.innerHTML = `
+      <div class="modalcard">
+        <div class="phead"><div class="picon">🏺</div><div><b>${esc(a.name)}</b><span>${esc(a.kind)}</span></div></div>
+        <div class="kv"><span>Сила</span><b>${a.power}</b></div>
+        <div class="kv"><span>Эффект</span><b>${esc(artifactEffectText(a.kind, a.power))}</b></div>
+        <div class="kv"><span>Состояние</span><b>${a.ownerId == null ? (a.region ? 'свободен · ' + esc(w.regions.find((r) => r.id === a.region)?.name ?? a.region) : 'спит') : (a.ownerId === this.player()?.id ? 'у тебя' : 'у другого владельца')}</b></div>
+        <div class="kv"><span>Происхождение</span><b>${esc(a.origin)}</b></div>
+        <div class="boxtitle">История владельцев</div>
+        <div class="log">${a.history.slice(-8).reverse().map((h) => `<div class="logline"><span>${h.year}</span>${esc(h.text)}</div>`).join('')}</div>
+        <div class="modal-opts"><button class="btn ghost" data-close>Закрыть</button></div>
+      </div>`;
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
+  private renderProfile(): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const def = RACES[p.race];
+    const age = ageOf(w, p);
+    const root = this.modal();
+    const bar = (label: string, v: number, color: string) => `
+      <div class="statrow"><span>${label}</span>
+        <div class="statbar"><div class="statfill" style="width:${clamp(v)}%;background:${color}"></div></div>
+        <b>${Math.round(v)}</b></div>`;
+    root.innerHTML = `
+      <div class="modalcard profile">
+        <div class="phead red">
+          <div class="picon">${def.icon}</div>
+          <div><b>${esc(p.name)} ${esc(p.surname)}</b></div>
+          <span class="you">ТЫ</span>
+        </div>
+        <div class="plogo">🔍 Профиль</div>
+        <div class="kv"><span>Пол</span><b>${p.gender === 'm' ? 'Мужской' : 'Женский'}</b></div>
+        <div class="kv"><span>Возраст</span><b>${age}</b></div>
+        <div class="kv"><span>Раса</span><b>${def.name} · ${def.stages[p.rank]}</b></div>
+        <div class="kv"><span>Ориентация</span><b>${p.orientation === 'hetero' ? 'Гетеро' : p.orientation === 'homo' ? 'Гомо' : 'Би'}</b></div>
+        <div class="kv"><span>Семейное положение</span><b>${p.spouseIds.length ? 'В браке' : p.rels.some((r) => r.type === 'lover') ? 'В отношениях' : 'Один(одна)'}</b></div>
+        <div class="kv"><span>Дети</span><b>${p.children.length ? `${p.children.length} чел.` : 'нет'}</b></div>
+        <div class="kv"><span>Образование</span><b>${esc(p.education ?? (p.school ? 'учится' : 'нет'))}</b></div>
+        <div class="kv"><span>Работа</span><b>${p.job ? esc(JOBS.find((j) => j.id === p.job)?.name ?? p.job) : 'нет'}</b></div>
+        <div class="kv"><span>Место</span><b>${esc(p.location)}</b></div>
+        ${bar('Здоровье', p.stats.health, '#22a55b')}
+        ${bar('Интеллект', p.stats.intelligence, '#2b7de9')}
+        ${bar('Сила', p.stats.strength, '#d9822b')}
+        ${bar('Магия', p.stats.magic, '#a13bd9')}
+        <div class="boxtitle" style="margin-top:10px">Репутация</div>
+        ${bar('Люди', p.rep.people, '#2b7de9')}
+        ${bar('Существа', p.rep.creatures, '#a13bd9')}
+        ${bar('Политика', p.rep.politics, '#d9822b')}
+        ${bar('Семья', p.rep.family, '#22a55b')}
+        ${bar('Криминал', p.rep.criminal, '#d93025')}
+        ${bar('Академия', p.rep.academic, '#1fa3a3')}
+        ${p.illnesses.length ? `<div class="boxtitle" style="margin-top:10px">Здоровье · болезни</div>` + p.illnesses.map((x) => {
+          const def = ILLNESSES.find((d) => d.id === x.id);
+          return `<div class="kv"><span>🦠 ${esc(def?.name ?? x.id)}</span><b>тяжесть ${x.sev}${def?.magical ? ' · магическая' : ''}</b></div>`;
+        }).join('') : ''}
+        <div class="boxtitle" style="margin-top:10px">Психология</div>
+        <div class="kv"><span>Страхи</span><b>${p.fears.map(esc).join(', ') || '—'}</b></div>
+        <div class="kv"><span>Желания</span><b>${p.desires.map(esc).join(', ') || '—'}</b></div>
+        <div class="kv"><span>Черты</span><b>${p.traits.map((t) => TRAITS[t]?.name ?? t).join(', ') || '—'}</b></div>
+        <div class="modal-opts"><button class="btn primary big" data-close>Закрыть</button></div>
+      </div>`;
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
+  // ── модалка ──
+  private modal(): HTMLElement {
+    let m = this.root.querySelector('#modal') as HTMLElement | null;
+    if (!m) {
+      m = document.createElement('div');
+      m.id = 'modal';
+      m.className = 'modal';
+      this.root.appendChild(m);
+    }
+    m.classList.add('show');
+    this.modalOpen = true;
+    return m;
+  }
+
+  private closeModal(): void {
+    const m = this.root.querySelector('#modal');
+    if (m) m.classList.remove('show');
+    this.modalOpen = false;
+  }
+
+  // ── действия ──
+  private useAbility(id: string): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const def = RACES[p.race];
+    const ab = def.abilities.find((x) => x.id === id);
+    if (!ab) return;
+    if (!p.abilities.includes(id)) { this.toast('Способность закрыта'); return; }
+    if (ab.unlockLevel > p.rank) { this.toast(`Нужен ранг: ${def.stages[ab.unlockLevel]}`); return; }
+    const cdKey = `cd_${p.id}_${ab.id}`;
+    const cd = (w.flags[cdKey] as number) ?? 0;
+    if (w.year < cd) { this.toast(`Перезарядка: ${cd - w.year} г.`); return; }
+    if (ab.cost.gauge) {
+      const gval = p.gauges[ab.cost.gauge] ?? 0;
+      if (gval < ab.cost.amount) { this.toast('Не хватает сил'); return; }
+      p.gauges[ab.cost.gauge] = clamp(gval - ab.cost.amount);
+    }
+    w.flags[cdKey] = w.year + ab.cooldownYears;
+    p.stats.xp += 25;
+
+    let msg = '';
+    switch (id) {
+      case 'bloodPower':
+        p.gauges.thirst = clamp((p.gauges.thirst ?? 0) - 50);
+        p.gauges.blood = clamp((p.gauges.blood ?? 0) + 20);
+        msg = 'Жажда утихла, кровь налилась силой.';
+        break;
+      case 'mindControl':
+        p.stats.influence = clamp(p.stats.influence + 4);
+        p.stats.suspicion = clamp(p.stats.suspicion + 3);
+        msg = 'Разум податлив: влияние выросло.';
+        break;
+      case 'transform':
+        p.gauges.moon = clamp((p.gauges.moon ?? 0) - 30);
+        p.stats.strength = clamp(p.stats.strength + 4);
+        msg = 'Зверь принял облик. Ты сильнее.';
+        break;
+      case 'packCall':
+        p.gauges.pack = clamp((p.gauges.pack ?? 0) + 15);
+        msg = 'Стая отозвалась. Связь крепнет.';
+        break;
+      case 'deathSense': {
+        const kin = p.rels.filter((r) => r.met).map((r) => w.people.get(r.with)).find((x) => x && x.died == null);
+        msg = kin ? `Видение: ${kin.name} ${kin.surname} в опасности. Предупреди.` : 'Видение пустое — никого рядом.';
+        break;
+      }
+      case 'wail':
+        p.stats.reputation = clamp(p.stats.reputation + 4);
+        msg = 'Крик банши разнёсся по ночи. Все услышали.';
+        break;
+      case 'fear':
+        p.stats.influence = clamp(p.stats.influence + 3);
+        msg = 'Страх проник в сердца окружающих.';
+        break;
+      case 'contract':
+        p.money += 8000;
+        p.gauges.pact = clamp((p.gauges.pact ?? 0) + 1);
+        p.secrets.push('договор с Бездной');
+        msg = 'Договор заключён: +$8000 и вечное обязательство.';
+        break;
+      case 'spell':
+        p.stats.magic = clamp(p.stats.magic + 3);
+        msg = 'Заклинание сработало. Магия откликнулась.';
+        break;
+      case 'potion':
+        p.money += 1500;
+        msg = 'Зелье готово: +$1500 от продажи.';
+        break;
+      case 'songCharm': {
+        const other = p.rels.filter((r) => r.met).map((r) => w.people.get(r.with)).find((x) => x && x.died == null);
+        if (other) addRel(other, p, w.year, { affection: 20 });
+        msg = other ? `Песня очаровала ${other.name} ${other.surname}.` : 'Песня растворилась в пустоте.';
+        break;
+      }
+      case 'dragonForm':
+        p.stats.strength = clamp(p.stats.strength + 6);
+        msg = 'Драконий облик: чешуя и огонь.';
+        break;
+      case 'treasure': {
+        const free = [...w.artifacts.values()].filter((a) => a.ownerId == null);
+        if (free.length && this.rng.chance(0.5)) {
+          const a = this.rng.pick(free);
+          a.ownerId = p.id;
+          p.artifacts.push(a.id);
+          a.history.push({ year: w.year, text: 'Найден по чутью сокровищ.' });
+          msg = `Найден артефакт: ${a.name}.`;
+        } else msg = 'Чутьё повело вглубь — сокровище ещё далеко.';
+        break;
+      }
+      case 'raise':
+        msg = 'Духи откликнулись и прошептали тайну.';
+        p.stats.intelligence = clamp(p.stats.intelligence + 2);
+        break;
+      case 'anchorRepair':
+        p.gauges.anchor = clamp((p.gauges.anchor ?? 0) + 30);
+        msg = 'Якорь укреплён. Ты чувствуешь опору.';
+        break;
+      case 'foxForm':
+        p.stats.agility = clamp(p.stats.agility + 3);
+        msg = 'Лисий облик: ловкость и тишина.';
+        break;
+      case 'illusionK':
+        p.stats.suspicion = clamp(p.stats.suspicion - 5);
+        msg = 'Иллюзия запутала следы.';
+        break;
+      case 'newTail':
+        p.stats.magic = clamp(p.stats.magic + 8);
+        p.stats.level++;
+        msg = 'Новый хвост! Сила выросла навсегда.';
+        break;
+      case 'buildWeb':
+        p.gauges.web = clamp((p.gauges.web ?? 0) + 10);
+        msg = 'Паутина оплела укрытие.';
+        break;
+      case 'heal':
+        p.stats.health = clamp(p.stats.health + 25);
+        msg = 'Исцеление: здоровье восстановлено.';
+        break;
+      case 'wingForm':
+        p.stats.agility = clamp(p.stats.agility + 4);
+        msg = 'Крылья раскрыты — полёт свободен.';
+        break;
+      case 'invis':
+        p.stats.suspicion = clamp(p.stats.suspicion - 6);
+        msg = 'Ты растворился(ась) в воздухе.';
+        break;
+      case 'dream':
+        p.stats.xp += 30;
+        msg = 'Ты вошёл(ла) в чужой сон и оставил знак.';
+        break;
+      case 'fairyForm':
+        p.stats.agility = clamp(p.stats.agility + 3);
+        msg = 'Крылья феи несут тебя над землёй.';
+        break;
+      case 'plantGrow':
+        p.needs.mood = clamp(p.needs.mood + 8);
+        msg = 'Сад зацвёл: настроение поднялось.';
+        break;
+      case 'dualNature':
+        p.stats.magic = clamp(p.stats.magic + 5);
+        p.stats.strength = clamp(p.stats.strength + 3);
+        msg = 'Обе природы зазвучали в унисон.';
+        break;
+      case 'awakenSecond':
+        p.gauges.second = clamp((p.gauges.second ?? 0) + 25);
+        p.stats.magic = clamp(p.stats.magic + 6);
+        msg = 'Вторая природа пробудилась!';
+        break;
+      default:
+        msg = `${ab.name}: сила проявлена.`;
+    }
+    p.bio.push({ year: w.year, text: `Способность: ${ab.name}.` });
+    this.toast(msg);
+    this.beep('event');
+    this.renderGame();
+  }
+
+  private bankModal(): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const rate = (eraOfYear(w.year).bankRate * 100).toFixed(1);
+    const root = this.modal();
+    root.innerHTML = `
+      <div class="modalcard">
+        <div class="phead"><div class="picon">🏦</div><div><b>Банк</b><span>${esc(w.regions.find((r) => r.id === p.location)?.name ?? '')}</span></div></div>
+        <div class="kv"><span>Наличные</span><b>${fmtMoney(p.money)}</b></div>
+        <div class="kv"><span>Вклад</span><b>${fmtMoney(p.bank)}</b></div>
+        <div class="kv"><span>Ставка банка</span><b>${(eraOfYear(w.year).bankRate * 100).toFixed(1)}% в год</b></div>
+        <div class="kv"><span>Ставка</span><b>${rate}% в год (эпоха)</b></div>
+        <div class="mini muted">Раз в год банк начисляет проценты. Раз в ~80 лет возможен кризис: −35% вклада.</div>
+        <div class="modal-opts">
+          <button class="btn primary" data-dep="0.25">Положить 25%</button>
+          <button class="btn" data-dep="0.5">Положить 50%</button>
+          <button class="btn" data-dep="1">Положить всё</button>
+          <button class="btn" data-wd="0.5">Снять 50%</button>
+          <button class="btn" data-wd="1">Снять всё</button>
+          <button class="btn ghost" data-close>Закрыть</button>
+        </div>
+      </div>`;
+    root.querySelectorAll('[data-dep]').forEach((b) => b.addEventListener('click', () => {
+      const frac = parseFloat((b as HTMLElement).dataset.dep!);
+      const amount = Math.floor(p.money * frac);
+      if (amount < 1) { this.toast('Нечего класть'); return; }
+      p.money -= amount;
+      p.bank += amount;
+      this.toast(`Внесено ${fmtMoney(amount)}`);
+      this.beep();
+      this.closeModal();
+      this.renderGame();
+      this.bankModal();
+    }));
+    root.querySelectorAll('[data-wd]').forEach((b) => b.addEventListener('click', () => {
+      const frac = parseFloat((b as HTMLElement).dataset.wd!);
+      const amount = Math.floor(p.bank * frac);
+      if (amount < 1) { this.toast('Вклад пуст'); return; }
+      p.bank -= amount;
+      p.money += amount;
+      this.toast(`Снято ${fmtMoney(amount)}`);
+      this.beep();
+      this.closeModal();
+      this.renderGame();
+      this.bankModal();
+    }));
+    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+  }
+
+  private doActivity(act: string): void {
+    const w = this.w!;
+    const p = this.player()!;
+    if (act === 'deposit' || act === 'withdraw') { this.bankModal(); return; }
+    if (act === 'will') { this.willModal(); return; }
+    if (p.jailedUntil != null && p.jailedUntil > w.year) {
+      this.toast('Ты в тюрьме — выбор делается в событии года');
+      return;
+    }
+    if (act.startsWith('call_') && act !== 'call_work') {
+      const dir = act.slice(5);
+      const c = CALLINGS[dir];
+      if (!c) return;
+      if (ageOf(w, p) < 16) { this.toast('Призвание — с 16 лет'); return; }
+      w.flags[`call_${p.id}`] = dir;
+      const prog = (w.flags[`callp_${p.id}_${dir}`] as number) ?? 0;
+      this.toast(`${c.icon} Теперь твоё призвание: ${c.name}${prog ? ` (продолжаешь с прогрессом ${prog}/45)` : ''}.`);
+      this.beep();
+      this.renderGame();
+      return;
+    }
+    if (act === 'orient') {
+      p.orientation = p.orientation === 'hetero' ? 'bi' : p.orientation === 'bi' ? 'homo' : 'hetero';
+      const lbl = p.orientation === 'hetero' ? 'Гетеро' : p.orientation === 'homo' ? 'Гомо' : 'Би';
+      this.toast(`Ориентация: ${lbl}. Способы знакомства учитывают выбор.`);
+      this.beep();
+      this.renderGame();
+      return;
+    }
+    if (act.startsWith('date_')) { this.startDating(act.slice(5)); return; }
+    if (act === 'trybaby') {
+      const used = (w.flags[`act_${p.id}_trybaby`] as number) ?? 0;
+      if (w.year < used) { this.toast('Уже пробовали в этом году'); return; }
+      const age = ageOf(w, p);
+      if (age < 16 || age > 45) { this.toast('Зачатие доступно с 16 до 45 лет'); return; }
+      const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((x): x is Person => !!x);
+      if (!spouse) { this.toast('Нужен супруг(а)'); return; }
+      if (ageOf(w, spouse) < 16 || ageOf(w, spouse) > 45) { this.toast('Для супруга(и) слишком поздно — нужно 16–45 лет'); return; }
+      if (this.rng.chance(0.5)) {
+        const baby = spawnChild(w, this.rng, p, spouse);
+        w.flags['_alive'] = ((w.flags['_alive'] as number) ?? 0) + 1;
+        recordHistory(w, 'Семья', `Рождение: ${baby.name} ${baby.surname}`, `${p.name} ${p.surname} и ${spouse.name} стали родителями.`, [baby.id, p.id, spouse.id]);
+        this.toast(p.gender === spouse.gender ? `Поздравляем — в семье пополнение (усыновление или дар судьбы): ${baby.name}!` : `Поздравляем — родился(ась) ${baby.name}!`);
+        this.beep('event');
+      } else {
+        this.toast('В этот раз не получилось… Попробуй в следующем году.');
+        this.beep();
+      }
+      w.flags[`act_${p.id}_trybaby`] = w.year + 1;
+      this.renderGame();
+      return;
+    }
+    if (act === 'lifestyle') {
+      const cur = w.flags[`life_${p.id}`] === 'luxury' ? 'luxury' : 'modest';
+      const next = cur === 'luxury' ? 'modest' : 'luxury';
+      w.flags[`life_${p.id}`] = next;
+      this.toast(next === 'luxury' ? 'Теперь ты живёшь на широкую ногу: расходы ×2, но настроение и репутация растут.' : 'Скромный образ жизни: расходы минимальны.');
+      this.renderGame();
+      return;
+    }
+    if (act === 'pets') { this.petsModal(); return; }
+    if (act === 'found') { this.foundModal(); return; }
+    const cost = (w.flags[`act_${p.id}_${act}`] as number) ?? 0;
+    if (w.year < cost) { this.toast('Уже заняты этим в этом году'); return; }
+    let msg = '';
+    switch (act) {
+      case 'retire': {
+        const age = ageOf(w, p);
+        if (age < 65) { this.toast('Пенсия с 65 лет'); return; }
+        if (!p.job) { this.toast('Ты и так не работаешь'); return; }
+        p.job = null;
+        w.flags[`retired_${p.id}`] = true;
+        const pens = 1200 + (p.careerLevel ?? 0) * 900;
+        bioLine(w, p, 'Вышел(ла) на пенсию.');
+        recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход $${pens}.`, [p.id]);
+        msg = `Выход на пенсию: теперь $${pens}/год без работы.`;
+        this.beep('event');
+        break;
+      }
+      case 'cling': {
+        const age = ageOf(w, p);
+        if (age < 1 || age > 5) { this.toast('Это для малышей (1–5 лет)'); return; }
+        p.needs.mood = clamp(p.needs.mood + 5);
+        p.rep.family = clamp(p.rep.family + 3);
+        p.stats.stability = clamp(p.stats.stability + 2);
+        msg = 'Мамины объятия: настроение +5, семья +3, стабильность +2.';
+        break;
+      }
+      case 'sandbox': {
+        const age = ageOf(w, p);
+        if (age < 2 || age > 5) { this.toast('Песочница для детей 2–5 лет'); return; }
+        p.needs.mood = clamp(p.needs.mood + 6);
+        p.stats.beauty = clamp(p.stats.beauty + 1);
+        p.needs.energy = clamp(p.needs.energy - 5);
+        msg = 'Песочница и зелёный чай из трав: настроение +6, красота +1.';
+        break;
+      }
+      case 'stories': {
+        const age = ageOf(w, p);
+        if (age < 2 || age > 5) { this.toast('Сказки слушают в 2–5 лет'); return; }
+        p.stats.intelligence = clamp(p.stats.intelligence + 2);
+        p.needs.mood = clamp(p.needs.mood + 3);
+        msg = 'Сказки перед сном: интеллект +2, настроение +3.';
+        break;
+      }
+      case 'call_work': {
+        const dir = w.flags[`call_${p.id}`] as string | undefined;
+        if (!dir || !CALLINGS[dir]) { this.toast('Сначала выбери призвание'); return; }
+        const res = vocationWork(w, this.rng, p);
+        if (!res.msg) { this.toast('Призвание не выбрано'); return; }
+        msg = res.msg;
+        break;
+      }
+      case 'train':
+        p.stats.strength = clamp(p.stats.strength + this.rng.range(2, 6));
+        p.stats.agility = clamp(p.stats.agility + this.rng.range(1, 4));
+        p.stats.endurance = clamp(p.stats.endurance + this.rng.range(1, 4));
+        p.needs.energy = clamp(p.needs.energy - 15);
+        msg = 'Тренировка завершена: тело крепнет.';
+        break;
+      case 'study':
+        p.stats.intelligence = clamp(p.stats.intelligence + this.rng.range(2, 6));
+        p.stats.xp += 20;
+        p.needs.energy = clamp(p.needs.energy - 10);
+        msg = 'Самообразование: знания прибывают.';
+        break;
+      case 'trade': {
+        if (p.money < 500) { this.toast('Нужно $500'); return; }
+        const region = w.regions.find((r) => r.id === p.location);
+        p.money -= 500;
+        p.needs.energy = clamp(p.needs.energy - 10);
+        const tChance = 0.4 + (region?.wealth ?? 50) / 300 + p.stats.intelligence / 400;
+        if (this.rng.chance(tChance)) {
+          const profit = Math.round(500 * this.rng.range(2, 6) * ((region?.wealth ?? 50) / 70));
+          p.money += profit;
+          p.rep.people = clamp(p.rep.people + 2);
+          msg = `Торговля удалась: +${fmtMoney(profit)}.`;
+        } else {
+          p.money += 150;
+          p.needs.mood = clamp(p.needs.mood - 4);
+          msg = 'Торговля: спрос упал, часть ставки потеряна.';
+        }
+        p.bio.push({ year: w.year, text: 'Торговал(а) на рынке.' });
+        break;
+      }
+      case 'duel': {
+        p.needs.energy = clamp(p.needs.energy - 15);
+        const dChance = 0.35 + p.stats.strength / 250 + (p.traits.includes('brave') ? 0.06 : 0);
+        if (this.rng.chance(dChance)) {
+          const prize = Math.round(this.rng.range(1000, 3500));
+          p.money += prize;
+          p.rep.people = clamp(p.rep.people + 4);
+          p.rep.criminal = clamp(p.rep.criminal + 2);
+          p.stats.strength = clamp(p.stats.strength + 1);
+          msg = `Поединка выиграна: +${fmtMoney(prize)} и уважение.`;
+        } else {
+          p.stats.health = clamp(p.stats.health - this.rng.range(5, 15), 1, 100);
+          p.rep.people = clamp(p.rep.people - 2);
+          p.needs.mood = clamp(p.needs.mood - 5);
+          msg = 'Поединка проиграна: синяки и разбитая репутация.';
+        }
+        p.bio.push({ year: w.year, text: 'Участвовал(а) в поединке.' });
+        break;
+      }
+      case 'hunt': {
+        if (!['northwood', 'blackforest', 'forgotten'].includes(p.location)) {
+          this.toast('Охота только в лесных регионах');
+          return;
+        }
+        p.needs.energy = clamp(p.needs.energy - 15);
+        const region = w.regions.find((r) => r.id === p.location);
+        const hChance = 0.5 + p.stats.strength / 300 - (region?.danger ?? 30) / 300;
+        if (this.rng.chance(hChance)) {
+          const trophy = Math.round(this.rng.range(500, 2500));
+          p.money += trophy;
+          p.stats.strength = clamp(p.stats.strength + 1);
+          p.rep.creatures = clamp(p.rep.creatures + 2);
+          msg = `Охота удачна: трофей на ${fmtMoney(trophy)}.`;
+        } else {
+          p.stats.health = clamp(p.stats.health - this.rng.range(10, 25), 1, 100);
+          msg = 'Тварь оказалась сильнее: ты ранен(а).';
+        }
+        p.bio.push({ year: w.year, text: `Охотился(ась) в ${region?.name ?? ''}.` });
+        break;
+      }
+      case 'volunteer':
+        if (p.money < 500) { this.toast('Нужно $500'); return; }
+        p.money -= 500;
+        p.rep.people = clamp(p.rep.people + 6);
+        p.rep.family = clamp(p.rep.family + 2);
+        p.needs.mood = clamp(p.needs.mood + 5);
+        p.stats.xp += 15;
+        msg = 'Волонтёрство: помог людям, душа легче.';
+        p.bio.push({ year: w.year, text: 'Помогал(а) добровольно.' });
+        break;
+      case 'nightlife': {
+        p.needs.energy = clamp(p.needs.energy - 15);
+        p.needs.mood = clamp(p.needs.mood + 10);
+        p.stats.beauty = clamp(p.stats.beauty + 1);
+        if (p.race !== 'human' && p.race !== 'hybrid') {
+          p.stats.suspicion = clamp(p.stats.suspicion + 4);
+        }
+        if (this.rng.chance(0.3)) {
+          const cands = [...w.people.values()].filter((x) => x.died == null && x.id !== p.id && ageOf(w, x) >= 16 && ageOf(w, x) <= 65 && !x.spouseIds.includes(p.id));
+          if (cands.length) {
+            const other = this.rng.pick(cands);
+            const { a: rel } = ensureRel(p, other, w.year);
+            rel.affection = clamp(rel.affection + 10);
+            rel.trust = clamp(rel.trust + 4);
+            msg = `Ночная жизнь: познакомился(ась) с ${other.name} ${other.surname}.`;
+          } else {
+            msg = 'Ночная жизнь: весело, но в одиночестве.';
+          }
+        } else {
+          msg = 'Ночная жизнь: музыка, танцы, отличное настроение.';
+        }
+        p.bio.push({ year: w.year, text: 'Провёл(ла) вечер на улицах.' });
+        break;
+      }
+      case 'steal': {
+        p.needs.energy = clamp(p.needs.energy - 10);
+        const sChance = 0.4 + p.stats.agility / 250;
+        if (this.rng.chance(sChance)) {
+          const loot = Math.round(this.rng.range(800, 4000));
+          p.money += loot;
+          p.rep.criminal = clamp(p.rep.criminal + 5);
+          msg = `Кража удалась: +${fmtMoney(loot)}.`;
+        } else {
+          p.stats.suspicion = clamp(p.stats.suspicion + 20);
+          p.stats.reputation = clamp(p.stats.reputation - 3);
+          p.stats.health = clamp(p.stats.health - this.rng.range(3, 10), 1, 100);
+          msg = 'Тебя поймали на краже! Подозрение резко выросло.';
+          this.beep('event');
+        }
+        p.bio.push({ year: w.year, text: 'Совершил(а) кражу.' });
+        break;
+      }
+      case 'meditate':
+        p.stats.selfControl = clamp(p.stats.selfControl + this.rng.range(2, 5));
+        p.stats.stability = clamp(p.stats.stability + this.rng.range(2, 5));
+        p.needs.mood = clamp(p.needs.mood + 5);
+        msg = 'Медитация умиротворила разум.';
+        break;
+      case 'gamble': {
+        const stake = Math.min(p.money, 2000);
+        if (stake < 100) { this.toast('Мало денег'); return; }
+        p.money -= stake;
+        if (this.rng.chance(0.45)) {
+          const win = stake * this.rng.range(2, 4);
+          p.money += win;
+          p.needs.mood = clamp(p.needs.mood + 10);
+          msg = `Казино: выигрыш ${fmtMoney(win)}!`;
+        } else {
+          p.needs.mood = clamp(p.needs.mood - 8);
+          msg = 'Казино забрало ставку.';
+        }
+        break;
+      }
+      case 'heal': {
+        if (p.money < 1000) { this.toast('Нужно $1000'); return; }
+        p.money -= 1000;
+        if (p.illnesses.length) {
+          const worst = [...p.illnesses].sort((a, b) => b.sev - a.sev)[0];
+          const res = cureIllness(p, this.rng, 0.3);
+          msg = res.cured
+            ? `Лечебница вылечила: ${res.cured}! −$1000.`
+            : 'Процедуры помогли частично: болезнь ослабла, но не ушла. −$1000.';
+          void worst;
+        } else {
+          p.stats.health = clamp(p.stats.health + 30);
+          msg = 'Лечебница: здоровье восстановлено.';
+        }
+        break;
+      }
+      case 'travel': {
+        const hasVehicle = p.properties.some((id) => PROPERTY_BY_ID.get(id)?.kind === 'vehicle');
+        const cost = hasVehicle ? 100 : 500;
+        if (p.money < cost) { this.toast(`Нужно $${cost}`); return; }
+        p.money -= cost;
+        const dest = this.rng.pick(w.regions);
+        p.location = dest.id;
+        if (!p.visited.includes(dest.id)) p.visited.push(dest.id);
+        const rname = dest.name;
+        const arrival = travelArrival(w, this.rng, p, dest, hasVehicle);
+        msg = `Путешествие${hasVehicle ? ' на своём транспорте' : ''}: ты теперь в ${rname}. ${arrival.join(' ')}`;
+        p.needs.mood = clamp(p.needs.mood + (hasVehicle ? 9 : 6));
+        break;
+      }
+      case 'walk': {
+        const age = ageOf(w, p);
+        if (age < 16) { this.toast('Прогулки — с 16 лет'); return; }
+        const roll = this.rng.next();
+        if (roll < 0.25) {
+          const kin = new Set<number>([...p.parents, ...p.children, ...p.spouseIds, ...p.exIds]);
+          for (const par of p.parents) for (const sib of (w.people.get(par)?.children ?? [])) kin.add(sib);
+          const cand = [...w.people.values()].filter((o) =>
+            o.id !== p.id && o.died == null && !kin.has(o.id) && o.spouseIds.length === 0 &&
+            ageOf(w, o) >= 16 && Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
+          if (cand.length) {
+            const other = this.rng.pick(cand);
+            addRel(p, other, w.year, { affection: 25, attraction: 35, trust: 10 });
+            addRel(other, p, w.year, { affection: 20, attraction: 30, trust: 8 });
+            msg = `🚶 На прогулке встретил(а) ${other.name} ${other.surname} — знакомство!`;
+          } else {
+            p.needs.mood = clamp(p.needs.mood + 5);
+            msg = '🚶 Свежий воздух: настроение +5.';
+          }
+        } else if (roll < 0.45) {
+          const find = this.rng.range(20, 200);
+          p.money += find;
+          msg = `🚶 Поднял(а) $${find} на прогулке.`;
+        } else if (roll < 0.6) {
+          const loss = Math.min(p.money, this.rng.range(50, 300));
+          p.money -= loss;
+          p.needs.mood = clamp(p.needs.mood - 4);
+          msg = `🚶 Карманник: −$${loss}, настроение −4.`;
+        } else {
+          p.needs.mood = clamp(p.needs.mood + 5);
+          msg = '🚶 Прогулка без происшествий: настроение +5.';
+        }
+        this.beep();
+        break;
+      }
+      case 'legend': {
+        if (p.money < 1000) { this.toast('Нужно $1000'); return; }
+        const lg = w.legends.filter((x) => !x.used).pop() ?? w.legends[w.legends.length - 1];
+        if (!lg) { this.toast('Легенд пока нет'); return; }
+        p.money -= 1000;
+        lg.used = true;
+        const clarity = (100 - lg.distortion) / 100;
+        const chance = 0.15 + clarity * 0.45 + p.stats.intelligence / 500;
+        if (this.rng.chance(chance)) {
+          const free = [...w.artifacts.values()].find((a) => a.ownerId == null);
+          if (free) {
+            free.ownerId = p.id;
+            p.artifacts.push(free.id);
+            free.region = lg.region;
+            free.history.push({ year: w.year, text: `Найден по легенде «${lg.title}» (${p.name} ${p.surname}).` });
+            p.rep.academic = clamp(p.rep.academic + 5);
+            msg = `Легенда привела к артефакту «${free.name}»! Искажение было всего ${lg.distortion}%.`;
+            this.beep('event');
+          } else {
+            p.money += 2500;
+            msg = 'В указанном месте найдено старое кладбище монет: +$2500.';
+          }
+        } else {
+          p.needs.mood = clamp(p.needs.mood - 4);
+          msg = `Легенда оказалась искажена (${lg.distortion}%) — следы ушли в тупик.`;
+        }
+        p.bio.push({ year: w.year, text: `Экспедиция по легенде «${lg.title}».` });
+        break;
+      }
+      case 'mission':
+        if (p.factionId == null) { this.toast('Ты не в фракции'); return; }
+        if (this.rng.chance(0.6)) {
+          p.money += 3000;
+          p.factionRank = clamp(p.factionRank + 1, 0, 4);
+          p.stats.xp += 40;
+          msg = 'Задание фракции выполнено: +$3000 и ранг.';
+        } else {
+          p.stats.reputation = clamp(p.stats.reputation - 4);
+          msg = 'Задание провалено. Репутация пострадала.';
+        }
+        break;
+      default:
+        return;
+    }
+    w.flags[`act_${p.id}_${act}`] = w.year + 1;
+    p.bio.push({ year: w.year, text: `Активность: ${act}.` });
+    this.toast(msg);
+    this.beep();
+    this.renderGame();
+  }
+
+  // ── год ──
+  private endYear(): void {
+    const w = this.w!;
+    const p = this.player()!;
+    if (!p || p.died != null) return;
+    this.beep('year');
+    const money0 = p.money;
+    const hp0 = p.stats.health;
+    const res = yearTick(w);
+    autosave(w);
+
+    const np = this.player();
+    if (!np || np.died != null || w.playerDead) {
+      this.renderDeath();
+      return;
+    }
+
+    // событие года
+    const np2 = this.player();
+    if (np2) {
+      const fresh = checkUnlocks(w, np2);
+      fresh.forEach((r) => {
+        this.toast(`Открыта новая раса: ${RACES[r].name}!`);
+        recordHistory(w, 'Тайна', `Открыта раса: ${RACES[r].name}`, 'Условие выполнено — новая природа доступна при создании.', [np2.id]);
+      });
+      const ach = checkAchievements(w, np2);
+      ach.forEach((a) => this.toast(`Достижение: ${a}`));
+    }
+
+    // цели жизни: прогресс и награды
+    if (np2) {
+      const goalMsgs: string[] = [];
+      updateGoals(w, np2, goalMsgs);
+      goalMsgs.slice(0, 3).forEach((m) => this.toast(m));
+    }
+
+    const ev = res.playerEvent ?? this.pickEvent();
+    const finish = (): void => {
+      if (ev) this.showEvent(ev);
+      else this.renderGame();
+    };
+    // обзор года: мировые события больше не теряются
+    if (res.lines.length) {
+      this.showYearReview(res.lines, money0, hp0, np, finish);
+      return;
+    }
+    finish();
+  }
+
+  /** Модалка «Итоги года»: что случилось в мире и с тобой. */
+  private showYearReview(lines: string[], money0: number, hp0: number, p: Person, next: () => void): void {
+    const w = this.w!;
+    const root = this.modal();
+    const dMoney = p.money - money0;
+    const dHp = p.stats.health - hp0;
+    const seasons = ['Зима', 'Весна', 'Лето', 'Осень'];
+    root.innerHTML = `
+      <div class="modalcard event">
+        <div class="phead"><div class="picon">📅</div>
+          <div><b>Итоги ${w.year} года</b><span>${seasons[w.year % 4]} · ${esc(p.name)} ${esc(p.surname)}</span></div></div>
+        <div class="kv"><span>Деньги</span><b>${dMoney >= 0 ? '+' : ''}${fmtMoney(dMoney)}</b></div>
+        <div class="kv"><span>Здоровье</span><b>${dHp >= 0 ? '+' : ''}${Math.round(dHp)}</b></div>
+        <div class="boxtitle">В мире</div>
+        <div class="log">${lines.map((l) => `<div class="logline">${esc(l)}</div>`).join('')}</div>
+        <div class="modal-opts">
+          <button class="btn primary" data-review-next>Продолжить</button>
+        </div>
+      </div>`;
+    root.querySelector('[data-review-next]')?.addEventListener('click', () => {
+      this.closeModal();
+      next();
+    });
+  }
+
+  private pickEvent(): GameEvent | null {
+    const w = this.w!;
+    const p = this.player()!;
+    const age = ageOf(w, p);
+    const pool = PLAYER_EVENTS.filter((e) => {
+      if (e.minAge != null && age < e.minAge) return false;
+      if (e.maxAge != null && age > e.maxAge) return false;
+      if (e.race && e.race !== p.race) return false;
+      if (e.when && !e.when(w, p)) return false;
+      return true;
+    });
+    if (!pool.length) return null;
+    if (!this.rng.chance(0.55)) return null;
+    return this.rng.pick(pool);
+  }
+
+  private showEvent(ev: GameEvent): void {
+    const w = this.w!;
+    const p = this.player()!;
+    const text = ev.text(w, p);
+    const root = this.modal();
+    root.innerHTML = `
+      <div class="modalcard event">
+        <div class="phead"><div class="picon">${RACES[p.race].icon}</div>
+          <div><b>${esc(ev.title ?? 'Событие')}</b><span>${esc(p.name)} ${esc(p.surname)} · ${ageOf(w, p)} лет</span></div></div>
+        <p class="eventtext">${esc(text)}</p>
+        <div class="modal-opts">
+          ${ev.options.map((o, i) => ({ o, i }))
+            .filter(({ o }) => !o.when || o.when(w, p))
+            .map(({ o, i }) => {
+              const gate = this.gateLabel(p, o.needs);
+              const disabled = gate !== null;
+              const firstOk = ev.options.findIndex((x, xi) => (!x.when || x.when(w, p)) && this.gateLabel(p, x.needs) === null) === i;
+              return `<button class="btn ${firstOk ? 'primary' : ''}" data-opt="${i}" ${disabled ? 'disabled' : ''}>${esc(o.label)}<span class="hint">${disabled ? esc(gate) : esc(o.hint ?? '')}</span></button>`;
+            }).join('')}
+        </div>
+      </div>`;
+    root.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => {
+      const i = parseInt((b as HTMLElement).dataset.opt!, 10);
+      const lines = resolveEvent(w, this.rng, p, ev, i);
+      this.beep('event');
+      root.innerHTML = `
+        <div class="modalcard event">
+          <div class="phead"><div class="picon">✨</div><div><b>Последствие</b><span>${w.year} г.</span></div></div>
+          ${lines.map((l) => `<p class="eventtext">${esc(l)}</p>`).join('')}
+          <div class="modal-opts"><button class="btn primary big" data-close>Продолжить</button></div>
+        </div>`;
+      root.querySelector('[data-close]')?.addEventListener('click', () => {
+        this.closeModal();
+        autosave(w);
+        if (w.playerDead || this.player()?.died != null) this.renderDeath();
+        else this.renderGame();
+      });
+    }));
+  }
+
+  // ── смерть ──
+  private renderDeath(): void {
+    const w = this.w!;
+    const p = this.player() ?? (w.playerId != null ? w.people.get(w.playerId) : null);
+    this.screen = 'death';
+    this.beep('death');
+    w.flags['player_ever_died'] = true;
+    const heirs = p ? p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null) : [];
+    const ghost = p ? [...w.people.values()].find((x) => x.ghostOf === p.id && x.died == null) ?? null : null;
+    const def = p ? RACES[p.race] : null;
+    const age = p ? ageOf(w, p) : 0;
+    const root = this.root;
+    root.innerHTML = `
+      <div class="death-screen">
+        <div class="death-card">
+          <div class="death-icon">${def?.icon ?? '☠️'}</div>
+          <h2>${p ? `${esc(p.name)} ${esc(p.surname)}` : 'Путешествие окончено'}</h2>
+          <div class="death-sub">${p ? `${def?.name ?? ''} · ${age} лет · ${p.deathCause ?? ''}` : ''}</div>
+          <div class="death-stats">
+            <div class="kv"><span>Год смерти</span><b>${w.year}</b></div>
+            <div class="kv"><span>Достижений</span><b>${Object.keys(w.achievements).length}</b></div>
+            <div class="kv"><span>Событий истории</span><b>${w.history.length}</b></div>
+            <div class="kv"><span>Богатство</span><b>${p ? fmtMoney(p.money) : '—'}</b></div>
+            ${p ? (() => { const sc = lifeScore(w, p); return `<div class="kv"><span>Оценка жизни</span><b>${sc.score}/100 — ${esc(sc.label)}</b></div>`; })() : ''}
+          </div>
+          ${p ? `<div class="boxtitle">Биография</div><div class="log deathlog">${p.bio.slice(-12).reverse().map((b) => `<div class="logline"><span>${b.year}</span>${esc(b.text)}</div>`).join('')}</div>` : ''}
+          <div class="death-btns">
+            ${heirs.length ? `<button class="mbtn primary" id="d-heir">Продолжить за ${esc(heirs[0].name)} ${esc(heirs[0].surname)} (${RACES[heirs[0].race].icon})</button>` : ''}
+            ${ghost ? `<button class="mbtn" id="d-ghost">👻 Существовать как призрак</button>` : ''}
+            ${p && (p.stats.level >= 15 || Object.keys(w.achievements).length >= 4) ? `<button class="mbtn" id="d-reborn">♻️ Переродиться (память прошлой жизни)</button>` : ''}
+            <button class="mbtn" id="d-new-same">Новая жизнь в этом мире</button>
+            <button class="mbtn" id="d-new">Совсем новый мир</button>
+            <button class="mbtn" id="d-menu">В меню</button>
+          </div>
+        </div>
+      </div>`;
+    root.querySelector('#d-heir')?.addEventListener('click', () => {
+      const heir = heirs[0];
+      heir.isPlayer = true;
+      if (p) p.isPlayer = false;
+      w.playerId = heir.id;
+      w.playerDead = false;
+      w.flags['heir_year'] = w.year;
+      recordHistory(w, 'Наследие', `${heir.name} ${heir.surname} продолжает род`, 'Новая глава династии.', [heir.id]);
+      autosave(w);
+      this.startWorld(w);
+    });
+    root.querySelector('#d-new')?.addEventListener('click', () => {
+      this.sameWorld = false;
+      this.renderMenu();
+    });
+    root.querySelector('#d-ghost')?.addEventListener('click', () => {
+      if (!ghost || !p) return;
+      ghost.isPlayer = true;
+      w.playerId = ghost.id;
+      w.playerDead = false;
+      recordHistory(w, 'Тьма', `${ghost.name} ${ghost.surname} остался духом`, 'Дух отказался уходить из мира живых.', [ghost.id]);
+      autosave(w);
+      this.startWorld(w);
+    });
+    root.querySelector('#d-reborn')?.addEventListener('click', () => {
+      if (!p) return;
+      const rng = worldRng(w);
+      const old = p;
+      const baby = rebirth(w, rng, old);
+      recordHistory(w, 'Перерождение', `${old.name} ${old.surname} переродился(ась)`, `Новая жизнь: ${baby.name} ${baby.surname}, память прошлого.`, [old.id, baby.id]);
+      autosave(w);
+      this.startWorld(w);
+    });
+    root.querySelector('#d-new-same')?.addEventListener('click', () => {
+      this.sameWorld = true;
+      this.renderCreate();
+    });
+    root.querySelector('#d-menu')?.addEventListener('click', () => this.renderMenu());
+  }
+
+  private checkPending(): void { /* события обрабатываются в endYear */ }
+}
+
+export function mountGame(root: HTMLElement): Game {
+  return new Game(root);
 }
