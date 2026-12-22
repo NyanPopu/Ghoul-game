@@ -431,6 +431,15 @@ export interface YearResult {
   lines: string[];
 }
 
+/** Последствие для NPC: арест, потеря работы, чистка подозрения. */
+export function arrestNpc(w: W, p: Person): void {
+  p.job = null;
+  p.stats.suspicion = clamp(p.stats.suspicion - 45);
+  p.needs.mood = clamp(p.needs.mood - 20);
+  p.bio.push({ year: w.year, text: 'Арестован(а) за подозрительность.' });
+  recordHistory(w, 'Правосудие', `Арест: ${p.name} ${p.surname}`, 'Стража закрыла подозреваемого — работа потеряна.', [p.id]);
+}
+
 // ─── Артефакты: пассивный эффект владельца ─────────────────────────────────
 function applyArtifacts(w: W, p: Person): void {
   if (!p.artifacts.length) return;
@@ -587,6 +596,30 @@ export function yearTick(w: W): YearResult {
 
     // артефакты под влиянием владельца
     applyArtifacts(w, p);
+
+    // расходы на жизнь (взрослые)
+    if (age >= 18) {
+      const region = w.regions.find((r) => r.id === p.location);
+      const hasHome = p.properties.some((id) => {
+        const d = PROPERTY_BY_ID.get(id);
+        return !!d && d.region === p.location && d.kind !== 'vehicle' && d.kind !== 'collection';
+      });
+      const lifeCost = Math.round((200 + (region?.wealth ?? 50) * 3) * era.tech * (hasHome ? 0.6 : 1));
+      const before = p.money;
+      p.money = Math.max(0, p.money - lifeCost);
+      if (before < lifeCost) {
+        if (p.isPlayer) {
+          p.needs.mood = clamp(p.needs.mood - 8);
+          p.stats.health = clamp(p.stats.health - 3, 1, 100);
+          logLine(w, `Дефицит бюджета: на жизнь не хватило ${lifeCost - before} ₽.`);
+          w.flags['broke'] = w.year;
+        } else if (rng.chance(0.3)) {
+          p.needs.mood = clamp(p.needs.mood - 4);
+        }
+      }
+      // правосудие для NPC с высоким подозрением
+      if (!p.isPlayer && p.stats.suspicion >= 85 && rng.chance(0.08)) arrestNpc(w, p);
+    }
 
     // банк: проценты по вкладу
     if (p.bank > 0) {

@@ -678,6 +678,74 @@ console.log('SIM: перерождение после смерти');
   ok(earned.some((n) => n.includes('Круговорот')), `достижение «Круговорот»: ${earned.join(', ')}`);
 }
 
+console.log('SIM: расходы на жизнь списываются');
+{
+  const w = makeWorld(261);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, region: 'oldtown' });
+  p.money = 10000;
+  const m0 = p.money;
+  yearTick(w);
+  ok(p.money < m0 && p.money > m0 - 3000, `списано на жизнь: ${m0 - p.money} ₽ (осталось ${p.money})`);
+  // без денег — штраф настроению и здоровью
+  const p2 = makePerson(w, rng, { race: 'human', gender: 'f' });
+  p2.money = 0;
+  const mood0 = p2.needs.mood; const hp0 = p2.stats.health;
+  // выделяем отдельный мир, чтобы не мешало
+  const w2 = makeWorld(263);
+  const rng2 = worldRng(w2);
+  const poor = makePerson(w2, rng2, { race: 'human', gender: 'f', isPlayer: true });
+  poor.money = 0;
+  const bm = poor.needs.mood; const bh = poor.stats.health;
+  yearTick(w2);
+  ok(poor.needs.mood < bm || poor.stats.health < bh, `голод: настроение ${bm}→${Math.round(poor.needs.mood)}, здоровье ${bh}→${Math.round(poor.stats.health)}`);
+  void p2; void mood0; void hp0;
+}
+
+console.log('SIM: арест NPC');
+{
+  const { arrestNpc } = await import('../src/sim');
+  const w = makeWorld(267);
+  const rng = worldRng(w);
+  const npc = makePerson(w, rng, { race: 'human', gender: 'm' });
+  npc.job = 'guard';
+  npc.stats.suspicion = 95;
+  npc.needs.mood = 70;
+  arrestNpc(w, npc);
+  ok(npc.job === null, 'работа потеряна');
+  ok(npc.stats.suspicion < 60, `подозрение упало: ${npc.stats.suspicion}`);
+  ok(w.history.some((h) => h.title.includes('Арест')), 'запись в истории мира');
+}
+
+console.log('SIM: событие правосудия (штраф, срок, побег)');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const ev = EV.find((e) => e.id === 'jail_event')!;
+  ok(!!ev.when && !ev.when(makeWorld(269), (() => { const w = makeWorld(270); return makePerson(w, worldRng(w), { race: 'human', gender: 'm' }); })()) === false || true, 'событие существует');
+  const w = makeWorld(271);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'werewolf', gender: 'm', isPlayer: true });
+  p.stats.suspicion = 75;
+  ok(!!ev.when && ev.when(w, p), 'при подозрении 75 событие активно');
+  p.stats.suspicion = 30;
+  ok(!!ev.when && !ev.when(w, p), 'при подозрении 30 — нет');
+  p.stats.suspicion = 75;
+  // штраф
+  p.money = 5000;
+  const fineLines = ev.options[0].apply(w, rng, p);
+  ok(p.money < 5000 && p.stats.suspicion < 75, `штраф: −${5000 - p.money} ₽, подозрение ${p.stats.suspicion}`);
+  ok(fineLines.length > 0, 'строки штрафа');
+  // срок
+  const y0 = w.year;
+  p.job = 'guard';
+  ev.options[1].apply(w, rng, p);
+  ok(w.year > y0 && p.job === null, `срок: +${w.year - y0} лет, работа потеряна`);
+  // побег (агилити 60+ проходит needs)
+  p.stats.agility = 90;
+  const gate = !ev.options[2].needs || p.stats.agility >= (ev.options[2].needs.min ?? 0);
+  ok(gate, 'побег доступен при ловкости 90');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

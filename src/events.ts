@@ -10,7 +10,46 @@ type Ev = GameEvent;
 
 const pickTrait = (rng: { pick<T>(a: readonly T[]): T }) => rng.pick(Object.keys(TRAITS));
 
+/** Заключение: время идёт, работа теряется, репутация падает. */
+function jailTime(w: W, p: Person, years: number): string[] {
+  w.year += years;
+  p.job = null;
+  p.stats.suspicion = clamp(p.stats.suspicion - 40);
+  p.stats.reputation = clamp(p.stats.reputation - 8);
+  p.needs.mood = clamp(p.needs.mood - 25);
+  p.stats.health = clamp(p.stats.health - 8, 1, 100);
+  p.bio.push({ year: w.year, text: `Отсидел(а) ${years} г. в заключении.` });
+  w.history.push({ year: w.year, type: 'Правосудие', title: `${p.name} ${p.surname}: срок ${years} г.`, text: 'Заключение по подозрению.', people: [p.id] });
+  return [`Ты отсидел(а) ${years} г. Работа потеряна, репутация и настроение упали.`];
+}
+
 export const PLAYER_EVENTS: Ev[] = [
+  // ── правосудие ──
+  {
+    id: 'jail_event', title: 'Правосудие', minAge: 16,
+    when: (w, p) => p.stats.suspicion >= 60,
+    text: (w, p) => `Стража идёт за тобой — подозрение ${Math.round(p.stats.suspicion)}. Выбирай.`,
+    options: [
+      { label: 'Заплатить штраф', apply: (w, rng, p) => {
+          const fine = Math.max(1000, Math.round(p.money * 0.3));
+          p.money = Math.max(0, p.money - fine);
+          p.stats.suspicion = clamp(p.stats.suspicion - 30);
+          bioLine(w, p, `Заплатил(а) штраф ${fine} ₽.`);
+          return [`Штраф ${fine} ₽ ушёл в казну. Подозрение упало.`];
+        } },
+      { label: 'Отсидеть срок', apply: (w, rng, p) => jailTime(w, p, rng.range(1, 3)) },
+      { label: 'Сбежать', needs: { stat: 'agility', min: 60 }, apply: (w, rng, p) => {
+          if (rng.chance(0.45 + p.stats.agility / 400)) {
+            p.stats.suspicion = clamp(p.stats.suspicion + 10);
+            const region = rng.pick(w.regions);
+            p.location = region.id;
+            bioLine(w, p, 'Сбежал(а) от стражи.');
+            return [`Побег удался! Ты скрылся(ась) в ${region.name}, но подозрение выросло.`];
+          }
+          return jailTime(w, p, rng.range(2, 4));
+        } },
+    ],
+  },
   // ── детство ──
   {
     id: 'first_awakening', title: 'Первая сила', minAge: 8, maxAge: 15,

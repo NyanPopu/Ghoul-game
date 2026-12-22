@@ -681,6 +681,9 @@ export class Game {
     }).filter((x): x is NonNullable<typeof x> => !!x);
     const arts = p.artifacts.map((id) => w.artifacts.get(id)).filter((a) => a != null);
     const income = props.reduce((s, x) => s + x.income, 0);
+    const homeRegion = w.regions.find((r) => r.id === p.location);
+    const hasHome = props.some((pr) => pr.region === p.location && pr.kind !== 'vehicle' && pr.kind !== 'collection');
+    const lifeCost = Math.round((200 + (homeRegion?.wealth ?? 50) * 3) * eraOfYear(w.year).tech * (hasHome ? 0.6 : 1));
 
     return `
       <div class="box">
@@ -689,6 +692,7 @@ export class Game {
         <div class="kv"><span>Вклад</span><b>${fmtMoney(p.bank)}</b></div>
         <div class="kv"><span>Ставка банка</span><b>${(eraOfYear(w.year).bankRate * 100).toFixed(1)}% в год</b></div>
         <div class="kv"><span>Доход с имущества</span><b>${fmtMoney(income)}/год</b></div>
+        <div class="kv"><span>Расходы на жизнь</span><b>${fmtMoney(lifeCost)}/год${hasHome ? ' (свой кров)' : ''}</b></div>
         <div class="row-actions">
           <button class="mbtn small" data-act="deposit">Положить в банк</button>
           <button class="mbtn small" data-act="withdraw">Снять</button>
