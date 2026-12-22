@@ -202,6 +202,7 @@ export interface Region {
   wealth: number;
   factionKey: string | null;
   secrets: string[];
+  knownSecrets: string[];
   properties: Property[];
   history: string[];
 }
@@ -219,6 +220,7 @@ export interface Faction {
   founded: number;
   history: string[];
   ranks: string[];
+  atWarWith: number[];
 }
 
 export interface Artifact {
@@ -252,6 +254,7 @@ export interface EventOption {
   label: string;
   hint?: string;
   needs?: OptionNeeds;
+  when?: (w: World, p: Person) => boolean;
   apply: (w: World, rng: RngLike, p: Person) => string[];
 }
 

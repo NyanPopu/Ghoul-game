@@ -186,6 +186,28 @@ export const PLAYER_EVENTS: Ev[] = [
       { label: 'Выполнить блестяще', apply: (w, rng, p) => { p.money += 4000; p.stats.xp += 60; p.factionRank = clamp(p.factionRank + 1, 0, 4); p.stats.reputation = clamp(p.stats.reputation + 4); bioLine(w, p, 'Выполнил(а) задание фракции.'); return ['Задание выполнено: +4000 ₽ и повышение ранга.']; } },
       { label: 'Выполнить как получится', apply: (w, rng, p) => { p.money += 1500; p.stats.xp += 25; return ['Задание выполнено вполсилы: +1500 ₽.']; } },
       { label: 'Провалить', apply: (w, rng, p) => { p.stats.reputation = clamp(p.stats.reputation - 8); p.needs.mood = clamp(p.needs.mood - 8); const f = p.factionId != null ? w.factions.get(p.factionId) : null; if (f) f.rep = clamp(f.rep - 5); bioLine(w, p, 'Провалил(а) задание фракции.'); return ['Провал: репутация фракции пострадала.']; } },
+      {
+        label: 'Военная операция',
+        hint: 'война · риск',
+        when: (w, p) => p.factionId != null && (w.factions.get(p.factionId)?.atWarWith.length ?? 0) > 0,
+        apply: (w, rng, p) => {
+          const f = p.factionId != null ? w.factions.get(p.factionId) : null;
+          p.money += 8000;
+          p.stats.xp += 100;
+          p.factionRank = clamp(p.factionRank + 1, 0, 4);
+          p.rep.politics = clamp(p.rep.politics + 6);
+          p.rep.criminal = clamp(p.rep.criminal + 4);
+          bioLine(w, p, 'Участвовал(а) в военной операции фракции.');
+          if (rng.chance(0.4)) {
+            p.stats.health = clamp(p.stats.health - rng.range(10, 25), 1, 100);
+            p.stats.suspicion = clamp(p.stats.suspicion + 6);
+            if (f) recordHistory(w, 'Война', `Операция «${f.name}»`, `${p.name} ${p.surname} вышел(ла) из операции раненым(ой).`, [p.id]);
+            return ['Операция удалась: +8000 ₽ и ранг, но ты ранен(а).'];
+          }
+          if (f) recordHistory(w, 'Война', `Операция «${f.name}»`, `${p.name} ${p.surname} блестяще выполнил(а) задачу.`, [p.id]);
+          return ['Операция удалась: +8000 ₽, опыт и военный ранг.'];
+        },
+      },
     ],
   },
   // ── деньги и имущество ──

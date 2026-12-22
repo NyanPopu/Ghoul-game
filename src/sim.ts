@@ -1,12 +1,12 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, type Rng } from './core';
-import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear } from './data';
+import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   ageOf, ensureRel, lifespanOf, personAlive,
   spawnChild, worldRng, type World,
 } from './model';
-import type { GameEvent, Person, World as W } from './types';
+import type { GameEvent, Person, World as W, Faction } from './types';
 import { RACE_STORIES } from './events';
 
 export { ageOf, addRel, ensureRel, getRel, personAlive } from './model';
@@ -431,6 +431,85 @@ export interface YearResult {
   lines: string[];
 }
 
+// ─── Артефакты: пассивный эффект владельца ─────────────────────────────────
+function applyArtifacts(w: W, p: Person): void {
+  if (!p.artifacts.length) return;
+  for (const id of p.artifacts) {
+    const a = w.artifacts.get(id);
+    if (!a) continue;
+    const fx = ARTIFACT_EFFECTS[a.kind];
+    if (!fx) continue;
+    for (const e of fx) {
+      const key = e.stat as keyof typeof p.stats;
+      p.stats[key] = clamp(p.stats[key] + e.per * a.power, 0, 100);
+    }
+  }
+  p.stats.suspicion = clamp(p.stats.suspicion, 0, 100);
+}
+
+// ─── Война и мир фракций ───────────────────────────────────────────────────
+function tickFactionWars(w: W, rng: Rng, lines: string[]): void {
+  const facs = [...w.factions.values()];
+  const aliveIn = (f: Faction): Person[] =>
+    f.members.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null);
+
+  // мир: переговоры
+  for (const f of facs) {
+    if (!f.atWarWith.length) continue;
+    for (const otherId of [...f.atWarWith]) {
+      const other = w.factions.get(otherId);
+      if (!other) { f.atWarWith = f.atWarWith.filter((x) => x !== otherId); continue; }
+      if (rng.chance(0.16)) {
+        f.atWarWith = f.atWarWith.filter((x) => x !== otherId);
+        other.atWarWith = other.atWarWith.filter((x) => x !== f.id);
+        f.history.push(`${w.year}: мир с «${other.name}».`);
+        other.history.push(`${w.year}: мир с «${f.name}».`);
+        recordHistory(w, 'Фракции', `Мир: ${f.name} ↔ ${other.name}`, 'Переговоры завершились мирным договором.', []);
+        lines.push(`«${f.name}» и «${other.name}» заключили мир.`);
+      }
+    }
+  }
+
+  // война: объявление
+  for (let i = 0; i < facs.length; i++) {
+    for (let j = i + 1; j < facs.length; j++) {
+      const a = facs[i]; const b = facs[j];
+      if (a.atWarWith.includes(b.id)) continue;
+      if (rng.chance(0.03) && aliveIn(a).length >= 2 && aliveIn(b).length >= 2) {
+        a.atWarWith.push(b.id);
+        b.atWarWith.push(a.id);
+        a.history.push(`${w.year}: война с «${b.name}».`);
+        b.history.push(`${w.year}: война с «${a.name}».`);
+        recordHistory(w, 'Война', `Война фракций: ${a.name} ↔ ${b.name}`, 'Столкновение интересов перешло в открытую.', []);
+        lines.push(`⚔️ Война: «${a.name}» против «${b.name}»!`);
+      }
+    }
+  }
+
+  // последствия войны: убийства и диверсии
+  for (const f of facs) {
+    for (const otherId of f.atWarWith) {
+      const other = w.factions.get(otherId);
+      if (!other) continue;
+      if (!rng.chance(0.08)) continue;
+      const victims = aliveIn(other).filter((x) => !x.isPlayer && ageOf(w, x) >= 16);
+      if (!victims.length) continue;
+      const victim = rng.pick(victims);
+      if (rng.chance(0.45)) {
+        killPerson(w, rng, victim, 'Убит во время войны фракций');
+        recordHistory(w, 'Война', `Убийство: ${victim.name} ${victim.surname}`, `Жертва конфликта «${f.name}» ↔ «${other.name}».`, [victim.id]);
+        lines.push(`Война фракций унесла жизнь: ${victim.name} ${victim.surname}.`);
+      } else {
+        victim.stats.health = clamp(victim.stats.health - rng.range(10, 25), 1, 100);
+        victim.stats.suspicion = clamp(victim.stats.suspicion + 8);
+        if (victim.isPlayer) w.flags['war_injury'] = w.year;
+        recordHistory(w, 'Война', `Диверсия: ${victim.name} ${victim.surname}`, `Покушение в рамках конфликта «${f.name}» ↔ «${other.name}».`, [victim.id]);
+      }
+      break; // одно событие на фракцию за год
+    }
+  }
+}
+
 export function yearTick(w: W): YearResult {
   const rng = worldRng(w);
   w.year++;
@@ -505,6 +584,9 @@ export function yearTick(w: W): YearResult {
 
     // дрейф характера со временем и от выборов
     if (rng.chance(0.07)) driftTrait(w, rng, p);
+
+    // артефакты под влиянием владельца
+    applyArtifacts(w, p);
   }
 
   // рождаемость в мире — общий потолок населения
@@ -534,6 +616,9 @@ export function yearTick(w: W): YearResult {
   // династии и легенды
   updateDynasties(w);
   growLegends(w, rng);
+
+  // война и мир фракций
+  tickFactionWars(w, rng, lines);
 
   // мировые события
   worldEvent(w, rng, lines);

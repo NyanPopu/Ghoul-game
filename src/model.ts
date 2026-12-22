@@ -1,6 +1,6 @@
 // ─── Модель мира: создание мира, персонажей, семей ──────────────────────────
 import { clamp, makeRng, type Rng } from './core';
-import { DESIRES, FACTION_DEFS, FEARS, PROPERTY_CATALOG, REGIONS, TRAIT_KEYS } from './data';
+import { ARTIFACT_CATALOG, DESIRES, FACTION_DEFS, FEARS, PROPERTY_CATALOG, REGIONS, TRAIT_KEYS } from './data';
 import { RACES, RACE_LIST, RACE_START, type RaceDef } from './races';
 import { makeFullName } from './names';
 import type { Faction, Gender, Person, Property, RaceId, Region, Stats, World } from './types';
@@ -35,6 +35,7 @@ export function makeWorld(seed: number): World {
     wealth: r.wealth,
     factionKey: r.factionKey,
     secrets: [...r.secrets],
+    knownSecrets: [],
     properties: (PROPERTY_CATALOG[r.id] ?? []).map((p) => ({ ...p })),
     history: [],
   }));
@@ -77,6 +78,22 @@ export function makeWorld(seed: number): World {
       founded: START_YEAR - rng.range(50, 400),
       history: [],
       ranks: [...f.ranks],
+      atWarWith: [],
+    });
+  });
+
+  // артефакты мира: часть свободна в регионах, часть «спит» без региона
+  ARTIFACT_CATALOG.forEach((t, i) => {
+    const id = 100000 + i; // отдельный неймспейс: не занимает id персонажей
+    w.artifacts.set(id, {
+      id,
+      name: t.name,
+      kind: t.kind,
+      power: t.power,
+      origin: t.origin,
+      ownerId: null,
+      region: i % 2 === 0 ? rng.pick(regions).id : null,
+      history: [],
     });
   });
 

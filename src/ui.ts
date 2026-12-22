@@ -1,6 +1,6 @@
 // ─── Интерфейс в стиле BitLife-скриншотов: синяя шапка, серые секции, карточки
 import { clamp, fmtMoney, type Rng } from './core';
-import { ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear } from './data';
+import { ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText } from './data';
 import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
@@ -652,7 +652,7 @@ export class Game {
         <div class="cardrow" data-faction="${f.id}">
           <div class="cicon">⚑</div>
           <div class="cbody"><div class="ctitle">${esc(f.name)}${f.id === p.factionId ? ' <span class="reltag">ты здесь</span>' : ''}</div>
-            <div class="csub">${esc(f.type)} · ${f.members.length} чел. · мощь ${f.power}</div></div>
+            <div class="csub">${esc(f.type)} · ${f.members.length} чел. · мощь ${f.power}${f.atWarWith.length ? ' · ⚔️ война с ' + f.atWarWith.map((id) => w.factions.get(id)?.name).filter(Boolean).map(esc).join(', ') : ' · мир'}</div></div>
           <div class="chev">›</div>
         </div>`).join('')}
       <div class="sectionbar sub">Знакомые</div>
@@ -705,7 +705,7 @@ export class Game {
       ${arts.map((a) => `
         <div class="cardrow" data-artifact="${a.id}"><div class="cicon">🏺</div>
           <div class="cbody"><div class="ctitle">${esc(a.name)}</div>
-            <div class="csub">${esc(a.kind)} · сила ${a.power}</div></div>
+            <div class="csub">${esc(artifactEffectText(a.kind, a.power))}</div></div>
           <div class="chev">›</div>
         </div>`).join('') || '<div class="empty">Артефактов нет.</div>'}`;
   }
@@ -1039,6 +1039,7 @@ export class Game {
         leaderId: p.id, members: [p.id], power: 40, rep: 30, founded: w.year,
         history: [`${w.year}: основана ${p.name} ${p.surname}.`],
         ranks: ['Основатель', 'Соратник', 'Страж', 'Советник', 'Владыка'],
+        atWarWith: [] as number[],
       };
       w.factions.set(id, f);
       p.factionId = id;
@@ -1355,6 +1356,7 @@ export class Game {
         <div class="kv"><span>Лидер</span><b>${leader ? `${esc(leader.name)} ${esc(leader.surname)}` : 'нет'}</b></div>
         <div class="kv"><span>Членов</span><b>${f.members.length}</b></div>
         <div class="kv"><span>Мощь / Репутация</span><b>${f.power} / ${f.rep}</b></div>
+        <div class="kv"><span>Войны</span><b>${f.atWarWith.length ? '⚔️ ' + f.atWarWith.map((id) => w.factions.get(id)?.name).filter(Boolean).map(esc).join(', ') : 'нет — мир'}</b></div>
         <div class="boxtitle">Хроника</div>
         <div class="log">${f.history.slice(-6).reverse().map((h) => `<div class="logline">${esc(h)}</div>`).join('') || '<div class="mini">Пока тихо.</div>'}</div>
         <div class="modal-opts">
@@ -1395,12 +1397,56 @@ export class Game {
         <div class="kv"><span>Богатство</span><b>${r.wealth}/100</b></div>
         <div class="kv"><span>Фракция</span><b>${r.factionKey ? esc(w.factions.get([...w.factions.values()].find((f) => f.key === r.factionKey)?.id ?? 0)?.name ?? r.factionKey) : '—'}</b></div>
         <div class="boxtitle">Секреты</div>
-        ${r.secrets.map((s) => `<div class="mini">◆ ${esc(s)}</div>`).join('')}
+        ${r.secrets.map((sec, i) => {
+          const known = r.knownSecrets.includes(sec);
+          return known
+            ? `<div class="mini">◆ ${esc(sec)}</div>`
+            : `<div class="mini muted">🔒 Тайна не изучена</div>`;
+        }).filter((_, i) => true).join('')}
+        <div class="boxtitle" style="margin-top:8px">Фракция региона</div>
+        ${(() => {
+          const f = r.factionKey ? [...w.factions.values()].find((x) => x.key === r.factionKey) : null;
+          if (!f) return '<div class="mini muted">Независимая территория</div>';
+          const wars = f.atWarWith.map((id) => w.factions.get(id)?.name).filter(Boolean);
+          return `<div class="kv"><span>${esc(f.name)}</span><b>${wars.length ? '⚔️ война: ' + wars.map(esc).join(', ') : 'мир'}</b></div>`;
+        })()}
         <div class="modal-opts">
-          ${canMove ? '<button class="btn primary" data-move>Переехать (−500 ₽)</button>' : ''}
+          ${r.knownSecrets.length < r.secrets.length ? '<button class="btn primary" data-study>Изучить тайны (−300 ₽, −20 энергии)</button>' : ''}
+          ${canMove ? '<button class="btn" data-move>Переехать (−500 ₽)</button>' : ''}
           <button class="btn ghost" data-close>Закрыть</button>
         </div>
       </div>`;
+    root.querySelector('[data-study]')?.addEventListener('click', () => {
+      if (p.money < 300) { this.toast('Нужно 300 ₽'); return; }
+      if (p.needs.energy < 20) { this.toast('Нужно 20 энергии'); return; }
+      const unknown = r.secrets.filter((sec) => !r.knownSecrets.includes(sec));
+      if (!unknown.length) return;
+      p.money -= 300;
+      p.needs.energy = clamp(p.needs.energy - 20);
+      const chance = 0.55 + p.stats.intelligence / 300;
+      if (this.rng.chance(chance)) {
+        const sec = unknown[0];
+        r.knownSecrets.push(sec);
+        p.secrets.push(`(${r.name}) ${sec}`);
+        r.history.push(`${w.year}: ${p.name} ${p.surname} изучил(а) тайну.`);
+        if (r.knownSecrets.length === r.secrets.length) {
+          p.stats.xp += 60;
+          p.rep.academic = clamp(p.rep.academic + 6);
+          this.toast(`Все тайны ${r.name} открыты! +60 опыта`);
+          this.beep('event');
+        } else {
+          this.toast('Тайна открыта: ' + sec);
+          this.beep();
+        }
+        p.bio.push({ year: w.year, text: `Изучил(а) тайну региона ${r.name}.` });
+      } else {
+        this.toast('Не удалось ничего разглядеть…');
+      }
+      this.closeModal();
+      this.renderGame();
+      this.renderRegionCard(regionId);
+      return;
+    });
     root.querySelector('[data-move]')?.addEventListener('click', () => {
       p.money -= 500;
       p.location = regionId;
@@ -1421,6 +1467,8 @@ export class Game {
       <div class="modalcard">
         <div class="phead"><div class="picon">🏺</div><div><b>${esc(a.name)}</b><span>${esc(a.kind)}</span></div></div>
         <div class="kv"><span>Сила</span><b>${a.power}</b></div>
+        <div class="kv"><span>Эффект</span><b>${esc(artifactEffectText(a.kind, a.power))}</b></div>
+        <div class="kv"><span>Состояние</span><b>${a.ownerId == null ? (a.region ? 'свободен · ' + esc(w.regions.find((r) => r.id === a.region)?.name ?? a.region) : 'спит') : (a.ownerId === this.player()?.id ? 'у тебя' : 'у другого владельца')}</b></div>
         <div class="kv"><span>Происхождение</span><b>${esc(a.origin)}</b></div>
         <div class="boxtitle">История владельцев</div>
         <div class="log">${a.history.slice(-8).reverse().map((h) => `<div class="logline"><span>${h.year}</span>${esc(h.text)}</div>`).join('')}</div>
@@ -1824,11 +1872,14 @@ export class Game {
           <div><b>${esc(ev.title ?? 'Событие')}</b><span>${esc(p.name)} ${esc(p.surname)} · ${ageOf(w, p)} лет</span></div></div>
         <p class="eventtext">${esc(text)}</p>
         <div class="modal-opts">
-          ${ev.options.map((o, i) => {
-            const gate = this.gateLabel(p, o.needs);
-            const disabled = gate !== null;
-            return `<button class="btn ${i === 0 && !disabled ? 'primary' : ''}" data-opt="${i}" ${disabled ? 'disabled' : ''}>${esc(o.label)}<span class="hint">${disabled ? esc(gate) : esc(o.hint ?? '')}</span></button>`;
-          }).join('')}
+          ${ev.options.map((o, i) => ({ o, i }))
+            .filter(({ o }) => !o.when || o.when(w, p))
+            .map(({ o, i }) => {
+              const gate = this.gateLabel(p, o.needs);
+              const disabled = gate !== null;
+              const firstOk = ev.options.findIndex((x, xi) => (!x.when || x.when(w, p)) && this.gateLabel(p, x.needs) === null) === i;
+              return `<button class="btn ${firstOk ? 'primary' : ''}" data-opt="${i}" ${disabled ? 'disabled' : ''}>${esc(o.label)}<span class="hint">${disabled ? esc(gate) : esc(o.hint ?? '')}</span></button>`;
+            }).join('')}
         </div>
       </div>`;
     root.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => {

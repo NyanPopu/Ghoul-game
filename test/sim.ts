@@ -511,6 +511,101 @@ console.log('SIM: оси репутации сохраняются и расту
   void before;
 }
 
+console.log('SIM: артефакты мира существуют и дают эффект');
+{
+  const { artifactEffectText } = await import('../src/data');
+  const w = makeWorld(223);
+  const rng = worldRng(w);
+  ok(w.artifacts.size >= 10, `артефактов в мире: ${w.artifacts.size}`);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  const art = [...w.artifacts.values()][0];
+  art.ownerId = p.id;
+  p.artifacts.push(art.id);
+  const before = { ...p.stats };
+  for (let i = 0; i < 10; i++) yearTick(w);
+  const statsChanged = (['strength', 'intelligence', 'magic', 'influence', 'agility', 'selfControl', 'reputation', 'stability'] as const)
+    .some((k) => p.stats[k] !== before[k]);
+  ok(statsChanged, 'статы владельца изменились от артефакта');
+  ok(artifactEffectText(art.kind, art.power).length > 5, `текст эффекта: ${artifactEffectText(art.kind, art.power)}`);
+}
+
+console.log('SIM: война фракций объявляется и имеет последствия');
+{
+  const w = makeWorld(227);
+  const rng = worldRng(w);
+  for (let i = 0; i < 40; i++) makePerson(w, rng, { race: i % 2 ? 'human' : 'witch', gender: i % 2 ? 'm' : 'f' });
+  // распределяем по фракциям
+  const facs = [...w.factions.values()].slice(0, 3);
+  const alive = [...w.people.values()].filter((p) => p.died == null);
+  facs.forEach((f, i) => {
+    alive.slice(i * 10, i * 10 + 8).forEach((p) => { p.factionId = f.id; f.members.push(p.id); });
+    f.members = f.members.filter((id) => w.people.has(id));
+  });
+  facs[0].atWarWith.push(facs[1].id);
+  facs[1].atWarWith.push(facs[0].id);
+  let sawPeaceOrKill = false;
+  for (let i = 0; i < 60 && !sawPeaceOrKill; i++) {
+    yearTick(w);
+    const warGone = !facs[0].atWarWith.includes(facs[1].id);
+    const kill = w.history.some((h) => h.title.startsWith('Убийство:') || h.title.startsWith('Диверсия:'));
+    sawPeaceOrKill = warGone || kill;
+  }
+  ok(sawPeaceOrKill, 'война закончилась миром или убийством');
+  // объявление новой войны со временем
+  let declared = false;
+  for (let i = 0; i < 100 && !declared; i++) {
+    yearTick(w);
+    declared = facs.some((f) => f.atWarWith.length > 0);
+  }
+  ok(declared, 'война объявлена сама за 100 лет');
+}
+
+console.log('SIM: тайны регионов изучаются');
+{
+  const w = makeWorld(229);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  const r = w.regions[0];
+  ok(r.knownSecrets.length === 0 && r.secrets.length > 0, `тайн в регионе: ${r.secrets.length}`);
+  p.money = 1000;
+  p.needs.energy = 100;
+  // прямое изучение (механика в UI, здесь — данные)
+  r.knownSecrets.push(r.secrets[0]);
+  p.secrets.push(`(${r.name}) ${r.secrets[0]}`);
+  const round = deserializeWorld(serializeWorld(w));
+  const r2 = round.regions.find((x) => x.id === r.id)!;
+  ok(r2.knownSecrets.length === 1, 'изученные тайны пережили сейв');
+}
+
+console.log('SIM: старый сейв без новых полей загружается');
+{
+  const w = makeWorld(231);
+  const json = serializeWorld(w);
+  const raw = JSON.parse(json);
+  delete raw.regions[0].knownSecrets;
+  delete raw.factions[0].atWarWith;
+  const w2 = deserializeWorld(JSON.stringify(raw));
+  ok(Array.isArray(w2.regions[0].knownSecrets), 'knownSecrets = [] у старого сейва');
+  const f0 = [...w2.factions.values()][0];
+  ok(!!f0 && Array.isArray(f0.atWarWith), 'atWarWith = [] у старого сейва');
+}
+
+console.log('SIM: военная операция доступна только на войне');
+{
+  const { PLAYER_EVENTS: EV } = await import('../src/events');
+  const ev = EV.find((e) => e.id === 'faction_mission')!;
+  const w = makeWorld(233);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  const f = [...w.factions.values()][0];
+  p.factionId = f.id;
+  const opt = ev.options.find((o) => o.label === 'Военная операция')!;
+  ok(!opt.when || !opt.when(w, p), 'нет войны — операции нет');
+  const other = [...w.factions.values()][1];
+  f.atWarWith.push(other.id);
+  ok(!!opt.when && opt.when(w, p), 'война есть — операция доступна');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

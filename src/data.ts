@@ -185,3 +185,57 @@ export const PETS = [
   { id: 'serpent', name: 'Змей', price: 5000, desc: 'Тихий и опасный.' },
   { id: 'phoenix', name: 'Феникс', price: 90000, desc: 'Легенда живёт рядом.' },
 ];
+
+// ─── Артефакты мира ─────────────────────────────────────────────────────────
+export interface ArtifactTemplate { name: string; kind: string; power: number; origin: string }
+
+export const ARTIFACT_CATALOG: ArtifactTemplate[] = [
+  { name: 'Клинок Полночи', kind: 'weapon', power: 7, origin: 'Кован во время войны рас' },
+  { name: 'Посох Тихого Прилива', kind: 'weapon', power: 6, origin: 'Найден в подводном городе' },
+  { name: 'Оберег Пепельного Рассвета', kind: 'amulet', power: 7, origin: 'Создан для охотников на вампиров' },
+  { name: 'Амулет Тихого Сердца', kind: 'amulet', power: 6, origin: 'Дар ведьмы из Нортвуда' },
+  { name: 'Том Забытых Имён', kind: 'book', power: 7, origin: 'Вырезан из кости дракона' },
+  { name: 'Гримуар Полуночи', kind: 'book', power: 6, origin: 'Хранится в запретной секции Эвермор' },
+  { name: 'Корона Бездны', kind: 'crown', power: 8, origin: 'Носили демоны-правители' },
+  { name: 'Диадема Совета', kind: 'crown', power: 6, origin: 'Символ власти Кровавого квартала' },
+  { name: 'Кольцо Двойной Луны', kind: 'ring', power: 6, origin: 'Принадлежало предводителю оборотней' },
+  { name: 'Перстень Прилива', kind: 'ring', power: 5, origin: 'Сияет при полнолунии' },
+  { name: 'Маска Багрового Бала', kind: 'mask', power: 7, origin: 'Владелец исчезает каждую годовщину' },
+  { name: 'Лицо Стонущего', kind: 'mask', power: 6, origin: 'Сшит из теней Чёрного леса' },
+  { name: 'Щит Старого Города', kind: 'weapon', power: 5, origin: 'Стоял у ворот гильдии' },
+  { name: 'Сердце Забытого Мира', kind: 'amulet', power: 8, origin: 'Бьётся в такт чужому времени' },
+];
+
+/** Годовой эффект артефакта по роду. */
+export const ARTIFACT_EFFECTS: Record<string, { stat: string; per: number; label: string }[]> = {
+  weapon: [
+    { stat: 'strength', per: 0.14, label: 'сила растёт' },
+    { stat: 'reputation', per: 0.08, label: 'боевая слава' },
+  ],
+  amulet: [
+    { stat: 'selfControl', per: 0.12, label: 'контроль' },
+    { stat: 'suspicion', per: -0.1, label: 'меньше подозрений' },
+  ],
+  book: [
+    { stat: 'intelligence', per: 0.12, label: 'интеллект' },
+    { stat: 'magic', per: 0.08, label: 'магия' },
+  ],
+  crown: [
+    { stat: 'influence', per: 0.12, label: 'влияние' },
+    { stat: 'reputation', per: 0.08, label: 'статус' },
+  ],
+  ring: [
+    { stat: 'stability', per: 0.1, label: 'стабильность' },
+    { stat: 'health', per: 0.06, label: 'здоровье' },
+  ],
+  mask: [
+    { stat: 'agility', per: 0.12, label: 'ловкость' },
+    { stat: 'suspicion', per: -0.12, label: 'маскировка' },
+  ],
+};
+
+export function artifactEffectText(kind: string, power: number): string {
+  const list = ARTIFACT_EFFECTS[kind];
+  if (!list) return 'таинственная сила';
+  return list.map((e) => `${e.label} +${Math.abs(e.per * power).toFixed(1)}/год`).join(' · ');
+}
