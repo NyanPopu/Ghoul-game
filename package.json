@@ -1,17 +1,16 @@
 {
-  "name": "bitghoul-legends",
+  "name": "otherlife-monsters",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --open /dev.html",
-    "build": "tsc --noEmit && vite build && node scripts/postbuild.mjs",
-    "preview": "vite preview --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "npm run build && node scripts/build-single.mjs",
     "typecheck": "tsc --noEmit",
+    "test": "npm run test:sim && npm run test:ui && npm run test:play",
     "test:sim": "esbuild test/sim.ts --bundle --platform=node --format=esm --outfile=test/.sim.mjs --log-level=error && node test/.sim.mjs",
     "test:ui": "esbuild test/ui.ts --bundle --platform=node --format=esm --outfile=test/.ui.mjs --log-level=error --external:jsdom && node test/.ui.mjs",
-    "test": "npm run test:sim && npm run test:ui && npm run test:play",
-    "build:single": "npm run build && node scripts/build-single.mjs",
     "test:play": "esbuild test/play.ts --bundle --platform=node --format=esm --outfile=test/.play.mjs --log-level=error --external:jsdom && node test/.play.mjs"
   },
   "devDependencies": {

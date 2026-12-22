@@ -1,61 +1,106 @@
-// ─── Типы мира ────────────────────────────────────────────────────────────
-export type Gender = 'm' | 'f';
-export type SpeciesId = 'human' | 'vampire' | 'werewolf' | 'witch' | 'banshee' | 'fae' | 'demon' | 'hybrid' | 'synth';
-export type Orientation = 'hetero' | 'homo' | 'bi';
-export type Rank = 0 | 1 | 2 | 3 | 4 | 5;
+// ─── Модели данных мира «Иная жизнь: мир чудовищ» ──────────────────────────
 
-export interface Species {
-  id: SpeciesId;
-  name: string;
-  plural: string;
-  lifespan: [number, number];
-  magic: number;
-  strength: number;
-  aggression: number;
-  rarity: number;
-  desc: string;
-  weakness: string;
-}
+export type Gender = 'm' | 'f';
+
+export type RaceId =
+  | 'human'
+  | 'vampire'
+  | 'werewolf'
+  | 'banshee'
+  | 'wendigo'
+  | 'demon'
+  | 'witch'
+  | 'siren'
+  | 'dragon'
+  | 'lich'
+  | 'kitsune'
+  | 'arachne'
+  | 'fallen'
+  | 'ghost'
+  | 'fairy'
+  | 'hybrid';
+
+export type StatKey =
+  | 'health'
+  | 'intelligence'
+  | 'strength'
+  | 'agility'
+  | 'endurance'
+  | 'magic'
+  | 'beauty'
+  | 'humanity'
+  | 'cruelty'
+  | 'selfControl'
+  | 'stability'
+  | 'reputation'
+  | 'suspicion'
+  | 'influence'
+  | 'level'
+  | 'xp';
 
 export interface Stats {
   health: number;
-  happiness: number;
   intelligence: number;
-  charisma: number;
-  looks: number;
+  strength: number;
+  agility: number;
+  endurance: number;
   magic: number;
-  sanity: number;
+  beauty: number;
+  humanity: number;
+  cruelty: number;
+  selfControl: number;
+  stability: number;
+  reputation: number;
+  suspicion: number;
+  influence: number;
+  level: number;
+  xp: number;
 }
 
-export interface Reputation {
-  public: number; // известность
-  human: number; // среди людей
-  supernatural: number; // среди существ
-  political: number; // политическое влияние
-  family: number; // семейная репутация
-  criminal: number; // криминальная известность
-  academic: number; // академическая репутация
+export type StatName = Exclude<StatKey, 'level' | 'xp'>;
+
+export interface Needs {
+  hunger: number;
+  energy: number;
+  mood: number;
 }
 
-export interface Education {
-  institutionId: string;
-  stage: 'school' | 'college' | 'university' | 'academy' | 'military' | 'institute';
-  startYear: number;
-  endYear: number;
-  grades: number[];
-  graduated: boolean;
-  degree?: string;
-  major?: string;
-}
+export type RelType =
+  | 'stranger'
+  | 'acquaintance'
+  | 'friend'
+  | 'bestfriend'
+  | 'rival'
+  | 'enemy'
+  | 'lover'
+  | 'partner'
+  | 'spouse'
+  | 'relative'
+  | 'mentor'
+  | 'student'
+  | 'ally'
+  | 'faction';
 
-export interface Relationship {
+export type Knowledge = 'personal' | 'stories' | 'documents' | 'legend' | 'none';
+
+export interface Relation {
   with: number;
-  type: 'friend' | 'rival' | 'enemy' | 'lover' | 'spouse' | 'ex' | 'parent' | 'child' | 'sibling' | 'relative';
-  sympathy: number; // -100..100
-  trust: number; // 0..100
-  romance: number; // 0..100
+  type: RelType;
+  trust: number;
+  affection: number;
+  respect: number;
+  jealousy: number;
+  grudge: number;
+  fear: number;
+  loyalty: number;
   since: number;
-  married?: boolean;
+  knowledge: Knowledge;
+  met: boolean;
+}
+
+export interface BioEntry {
+  year: number;
+  text: string;
 }
 
 export interface Person {
@@ -65,188 +110,159 @@ export interface Person {
   gender: Gender;
   born: number;
   died: number | null;
-  causeOfDeath: string | null;
-  species: SpeciesId;
-  hybridOf: [SpeciesId, SpeciesId] | null;
-  mother: number | null;
-  father: number | null;
+  deathCause: string | null;
+  race: RaceId;
+  secondRace: RaceId | null;
+  parents: number[];
   children: number[];
-  familyId: number | null;
-  traits: string[];
-  gifts: string[];
-  temperament: string;
-  fears: string[];
-  desires: string[];
-  values: string[];
-  ambition: string;
-  orientation: Orientation;
+  spouseIds: number[];
+  exIds: number[];
+  orientation: 'hetero' | 'homo' | 'bi';
   stats: Stats;
-  rep: Reputation;
-  money: number;
-  titles: string[];
-  artifacts: number[];
-  orgs: { orgId: number; rank: Rank; joined: number }[];
-  education: Education | null;
+  gauges: Record<string, number>;
+  needs: Needs;
+  traits: string[];
+  abilities: string[];
+  rank: number;
   job: string | null;
   careerLevel: number;
+  money: number;
   bank: number;
-  employer: number | null; // org id
+  artifacts: number[];
+  properties: string[];
+  factionId: number | null;
+  factionRank: number;
   location: string;
-  alive: boolean;
+  origin: string;
+  bio: BioEntry[];
   memories: string[];
-  isPlayer: boolean;
-  adopted: boolean;
-  rels: Relationship[];
-  ventures: string[];
-  pregnant?: number; // год родов
-  lastBirth?: number;
-}
-
-export interface Family {
-  id: number;
-  name: string;
-  motto: string;
-  crest: string; // svg path data seed
-  founded: number;
-  founder: number;
-  members: number[];
-  reputation: number;
-  wealth: number;
-  allies: number[];
-  enemies: number[];
-  estates: string[];
+  goals: string[];
   secrets: string[];
-  titles: string[];
-  influence: number;
+  rels: Relation[];
+  isPlayer: boolean;
+  school: string | null;
+  education: string | null;
+  pregnantBy: number | null;
+  ghostOf: number | null;
+  creator: number | null;
+  packId: number | null;
+  covenant: string | null;
+  lastActiveYear: number;
 }
 
-export interface Org {
+export interface Property {
+  id: string;
+  name: string;
+  region: string;
+  price: number;
+  income: number;
+  kind: 'house' | 'flat' | 'estate' | 'lair' | 'tower' | 'lab' | 'shrine';
+}
+
+export interface Region {
+  id: string;
+  name: string;
+  desc: string;
+  danger: number;
+  population: number;
+  wealth: number;
+  factionKey: string | null;
+  secrets: string[];
+  properties: Property[];
+  history: string[];
+}
+
+export interface Faction {
   id: number;
+  key: string;
   name: string;
   type: string;
   ideology: string;
-  founded: number;
-  leader: number | null;
-  members: { person: number; rank: Rank }[];
+  leaderId: number | null;
+  members: number[];
   power: number;
-  territory: string;
-  treasury: number;
-  allies: number[];
-  enemies: number[];
-  secrets: string[];
-  history: string[];
-}
-
-export type Gov = 'Монархия' | 'Совет старейшин' | 'Клановое правление' | 'Выборное руководство' | 'Теократия' | 'Военная власть' | 'Независимая коммуна';
-
-export interface Settlement {
-  id: string;
-  name: string;
-  kind: string;
-  population: number;
-  speciesMix: Record<string, number>;
-  government: Gov;
-  leader: number | null;
-  wealth: number;
-  danger: number;
+  rep: number;
   founded: number;
-  hidden: boolean;
   history: string[];
-  destroyed?: number;
+  ranks: string[];
 }
-
-export type ArtifactKind = 'Реликвия' | 'Украшение' | 'Оружие' | 'Книга' | 'Печать' | 'Источник' | 'Технология' | 'Реликвия цивилизации';
-export type Rarity = 'Обычный' | 'Редкий' | 'Очень редкий' | 'Легендарный' | 'Мифический';
 
 export interface Artifact {
   id: number;
   name: string;
-  kind: ArtifactKind;
-  rarity: Rarity;
+  kind: string;
+  power: number;
   origin: string;
-  year: number;
-  effect: string;
-  curse: string | null;
-  owner: number | null;
-  history: { year: number; owner: number | null; note: string }[];
-}
-
-export interface Case {
-  id: number;
-  title: string;
-  desc: string;
-  clues: string[];
-  found: number;
-  solved: boolean;
-  reward: number;
-  year: number;
-}
-
-export interface War {
-  id: number;
-  name: string;
-  start: number;
-  end: number | null;
-  sides: number[][]; // org ids
-  casualties: number;
-  cause: string;
-  winner: number | null;
+  ownerId: number | null;
+  region: string | null;
+  history: { year: number; text: string }[];
 }
 
 export interface HistoryEvent {
-  id: number;
   year: number;
-  era: string;
   type: string;
   title: string;
   text: string;
-  importance: number; // 1..10
   people: number[];
-  families: number[];
-  orgs: number[];
 }
 
-export interface Legend {
-  id: number;
-  year: number;
+export interface EventOption {
+  label: string;
+  hint?: string;
+  apply: (w: World, rng: RngLike, p: Person) => string[];
+}
+
+export interface RngLike {
+  chance(p: number): boolean;
+  range(a: number, b: number): number;
+  pick<T>(arr: readonly T[]): T;
+  int(a: number, b: number): number;
+}
+
+export interface GameEvent {
+  id: string;
+  title?: string;
+  minAge?: number;
+  maxAge?: number;
+  race?: RaceId;
+  when?: (w: World, p: Person) => boolean;
+  text: (w: World, p: Person) => string;
+  options: EventOption[];
+}
+
+export interface PendingEvent {
+  id: string;
   title: string;
   text: string;
-  distortion: number; // 0..100 — насколько искажена со временем
-  subject: number | null;
-  region: string;
-}
-
-export interface Era {
-  name: string;
-  from: number;
-  tech: number;
-  desc: string;
+  options: { label: string; hint?: string }[];
 }
 
 export interface World {
-  id: string;
-  name: string;
-  seed: number;
+  version: number;
   year: number;
-  tech: number;
-  eraIndex: number;
   people: Map<number, Person>;
-  families: Map<number, Family>;
-  orgs: Map<number, Org>;
-  settlements: Map<string, Settlement>;
-  artifacts: Map<number, Artifact>;
-  wars: War[];
-  cases: Case[];
-  history: HistoryEvent[];
-  legends: Legend[];
   playerId: number | null;
-  nextId: number;
-  log: string[];
-  flags: Record<string, boolean>;
-  wills: Record<string, number>;
-  colony: number;
   playerDead: boolean;
-  ending: string | null;
-  lastHeir: number | null;
-  stats: { births: number; deaths: number; wars: number; legends: number };
+  pending: PendingEvent | null;
+  factions: Map<number, Faction>;
+  artifacts: Map<number, Artifact>;
+  regions: Region[];
+  history: HistoryEvent[];
+  log: string[];
+  flags: Record<string, boolean | number | string>;
+  achievements: Record<string, number>;
+  nextId: number;
+  seed: number;
+  wills: Record<string, number>;
+  marriages: number;
+  playerChronicle: string[];
+}
+
+export interface SaveSlot {
+  key: string;
+  name: string;
+  year: number;
+  savedAt: number;
+  playerName: string;
+  data: string;
 }

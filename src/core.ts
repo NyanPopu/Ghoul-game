@@ -1,42 +1,29 @@
-// ─── Утилиты ──────────────────────────────────────────────────────────────
+// ─── Ядро: детерминированный ГПСЧ и утилиты ────────────────────────────────
 export interface Rng {
   next(): number;
-  int(n: number): number;
-  range(a: number, b: number): number;
-  pick<T>(a: readonly T[]): T;
   chance(p: number): boolean;
-  shuffle<T>(a: T[]): T[];
+  range(a: number, b: number): number;
+  pick<T>(arr: readonly T[]): T;
+  int(a: number, b: number): number;
 }
 
-export function mulberry32(seed: number): Rng {
+export function makeRng(seed: number): Rng {
   let s = seed >>> 0;
-  const next = () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  const next = (): number => {
+    s |= 0;
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   return {
     next,
-    int: (n) => Math.floor(next() * n),
-    range: (a, b) => a + Math.floor(next() * (b - a + 1)),
-    pick: (a) => a[Math.floor(next() * a.length)],
     chance: (p) => next() < p,
-    shuffle: (a) => {
-      const r = a.slice();
-      for (let i = r.length - 1; i > 0; i--) {
-        const j = Math.floor(next() * (i + 1));
-        [r[i], r[j]] = [r[j], r[i]];
-      }
-      return r;
-    },
+    range: (a, b) => a + Math.floor(next() * (b - a + 1)),
+    pick: (arr) => arr[Math.floor(next() * arr.length)],
+    int: (a, b) => a + Math.floor(next() * (b - a + 1)),
   };
 }
-
-export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
-export const avg = (...n: number[]) => n.reduce((a, b) => a + b, 0) / n.length;
-export const round = (v: number) => Math.round(v);
 
 export function hashStr(s: string): number {
   let h = 2166136261;
@@ -47,45 +34,27 @@ export function hashStr(s: string): number {
   return h >>> 0;
 }
 
+export const clamp = (v: number, a = 0, b = 100): number => Math.max(a, Math.min(b, v));
+
+export function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
 export function fmtMoney(n: number): string {
   const sign = n < 0 ? '−' : '';
   const v = Math.abs(Math.round(n));
-  if (v >= 1e9) return `${sign}${(v / 1e9).toFixed(1)} млрд`;
-  if (v >= 1e6) return `${sign}${(v / 1e6).toFixed(1)} млн`;
-  if (v >= 1e4) return `${sign}${(v / 1e3).toFixed(0)} тыс.`;
-  return `${sign}${v.toLocaleString('ru-RU')}`;
+  return `${sign}${v.toLocaleString('ru-RU')} ₽`;
 }
 
-export function fmtYear(y: number): string {
-  if (y < 0) return `${-y} до н.э.`;
-  return `${y} г.`;
+export function fmtNum(n: number): string {
+  return Math.round(n).toLocaleString('ru-RU');
 }
 
-export function decl(n: number, one: string, few: string, many: string): string {
-  const a = Math.abs(n) % 100;
-  const b = a % 10;
-  if (a > 10 && a < 20) return many;
-  if (b > 1 && b < 5) return few;
-  if (b === 1) return one;
-  return many;
+/** Возраст по датам: единая временная шкала. */
+export function ageOf(born: number, atYear: number, died: number | null): number {
+  return Math.max(0, (died ?? atYear) - born);
 }
 
-export function roman(n: number): string {
-  const m: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
-  let out = '';
-  for (const [v, s] of m) while (n >= v) { out += s; n -= v; }
-  return out;
+export function uid(prefix: string): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 }
-
-export const pickWeighted = <T>(rng: Rng, items: T[], weight: (t: T) => number): T => {
-  let total = 0;
-  for (const it of items) total += weight(it);
-  let r = rng.next() * total;
-  for (const it of items) {
-    r -= weight(it);
-    if (r <= 0) return it;
-  }
-  return items[items.length - 1];
-};
-
-export const uid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 9)}`;

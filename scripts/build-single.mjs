@@ -1,21 +1,37 @@
-// Собирает игру в один самодостаточный HTML (корень репозитория для GitHub Pages)
-import fs from 'node:fs';
-import path from 'node:path';
+// Сборка одного файла: инлайн JS и CSS из dist/dev.html → корневой index.html
+import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { resolve, dirname } from 'path';
+import { fileURLToPath } from 'url';
 
-const html = fs.readFileSync(path.join('dist', 'index.html'), 'utf8');
-const assets = fs.readdirSync(path.join('dist', 'assets'));
-const cssFile = assets.find((f) => f.endsWith('.css'));
-const jsFile = assets.find((f) => f.endsWith('.js'));
-if (!cssFile || !jsFile) throw new Error('dist не собран — сначала npm run build');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const distHtml = resolve(root, 'dist/dev.html');
 
-const css = fs.readFileSync(path.join('dist', 'assets', cssFile), 'utf8');
-const js = fs.readFileSync(path.join('dist', 'assets', jsFile), 'utf8');
+if (!existsSync(distHtml)) {
+  console.error('dist/dev.html не найден — сначала vite build');
+  process.exit(1);
+}
 
-let out = html.replace(/<link[^>]*rel="stylesheet"[^>]*>/, `<style>\n${css}\n</style>`);
-out = out.replace(/<script[^>]*src="[^"]*"[^>]*><\/script>/, '');
-out = out.replace('</body>', `<script>\n${js}\n</script>\n</body>`);
+let html = readFileSync(distHtml, 'utf8');
 
-fs.mkdirSync('release', { recursive: true });
-fs.writeFileSync('release/bitghoul-legends.html', out);
-fs.writeFileSync('index.html', out); // корень репозитория = GitHub Pages
-console.log(`release/bitghoul-legends.html — ${(out.length / 1024).toFixed(1)} KB, внешних ссылок: ${(out.match(/(href|src)="(?!data:)[^"]*"/g) || []).length}`);
+// CSS
+html = html.replace(/<link[^>]+rel="stylesheet"[^>]*>/g, (tag) => {
+  const href = tag.match(/href="([^"]+)"/)?.[1];
+  if (!href) return tag;
+  const p = resolve(root, 'dist', href.replace(/^\.\//, ''));
+  if (!existsSync(p)) return tag;
+  return `<style>\n${readFileSync(p, 'utf8')}\n</style>`;
+});
+
+// JS
+html = html.replace(/<script[^>]+src="([^"]+)"[^>]*><\/script>/g, (tag, src) => {
+  const p = resolve(root, 'dist', src.replace(/^\.\//, ''));
+  if (!existsSync(p)) return tag;
+  return `<script type="module">\n${readFileSync(p, 'utf8')}\n</script>`;
+});
+
+// favicon-заглушки не нужны
+writeFileSync(resolve(root, 'index.html'), html);
+
+const size = (html.length / 1024).toFixed(1);
+const externals = (html.match(/https?:\/\/[^"'\s)]+/g) || []).filter((u) => !u.includes('w3.org')).length;
+console.log(`index.html — ${size} КБ, внешних ссылок: ${externals}`);

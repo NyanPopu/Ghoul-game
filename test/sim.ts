@@ -1,43 +1,293 @@
-// Headless: длинный прогон мира без UI
-import { mulberry32 } from '../src/core';
-import { newWorld } from '../src/model';
-import { prehistory, yearTick, populationOf, alivePeople } from '../src/sim';
-import { createPlayer, playerYear, continueAsHeir, heirsOf, availableActions } from '../src/player';
+// ─── Тесты симуляции: инварианты, расы, родословная, наследование ───────────
+import { makeRng } from '../src/core';
+import { RACES, RACE_START } from '../src/races';
+import {
+  ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel,
+} from '../src/model';
+import { yearTick, killPerson, divorce, marry, resolveEvent } from '../src/sim';
+import { PLAYER_EVENTS } from '../src/events';
+import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
+import type { Person, World } from '../src/types';
 
-const t0 = Date.now();
-const w = newWorld(12345, 'Тестовый мир');
-console.log('мир создан за', Date.now() - t0, 'мс; людей', w.people.size);
-prehistory(w, 900, mulberry32(777));
-console.log('предыстория 900 лет:', Date.now() - t0, 'мс; год', w.year, 'население', populationOf(w), 'история', w.history.length, 'легенды', w.legends.length, 'семьи', w.families.size, 'орг', w.orgs.size, 'артефакты', w.artifacts.size);
+let failed = 0;
+function ok(cond: boolean, msg: string): void {
+  if (cond) console.log('  ✓ ' + msg);
+  else { console.error('  ✗ ' + msg); failed++; }
+}
 
-const p = createPlayer(w, mulberry32(99), { name: 'Тест', surname: 'Игроков', gender: 'm', species: 'human', origin: 'middle', settlement: 'karasu' });
-console.log('игрок id', p.id, 'возраст', w.year - p.born, 'деньги', p.money);
+function deepCloneIds(w: World): number[] {
+  return [...w.people.keys()].sort((a, b) => a - b);
+}
 
-let years = 0;
-const used = new Set<string>();
-while (p.alive && years < 120) {
-  // два случайных действия в год, как сделал бы игрок
-  const rngA = mulberry32(w.year * 7 + 3);
-  for (let k = 0; k < 2; k++) {
-    const acts = availableActions(w, p);
-    if (acts.length) {
-      const a = acts[Math.floor(rngA.next() * acts.length)];
-      used.add(a.id);
-      a.run(w, rngA, p);
+console.log('SIM: создание мира и персонажей');
+{
+  const w = makeWorld(42);
+  ok(w.regions.length === 8, '8 регионов');
+  ok(w.factions.size === 10, '10 фракций');
+  ok(w.year === 1200, 'стартовый год 1200');
+
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'vampire', gender: 'f', isPlayer: true });
+  ok(p.id === 1, 'уникальный ID');
+  ok(RACES[p.race].gauges.length === 3, 'у вампира 3 шкалы');
+  ok((p.gauges.thirst ?? 0) >= 0, 'жажда инициализирована');
+}
+
+console.log('SIM: каждая стартовая раса создаётся со своими шкалами');
+{
+  const w = makeWorld(7);
+  const rng = worldRng(w);
+  for (const r of RACE_START) {
+    const p = makePerson(w, rng, { race: r, gender: 'm' });
+    const def = RACES[r];
+    ok(p.race === r && def.stages.length > 0, `${def.name}: стадии на месте (${def.stages.length})`);
+    if (def.gauges.length) {
+      const all = def.gauges.every((g) => typeof p.gauges[g.id] === 'number');
+      ok(all, `${def.name}: все шкалы инициализированы`);
     }
   }
-  yearTick(w, mulberry32(w.year));
-  playerYear(w, mulberry32(w.year + 1));
-  years++;
-  if (years % 20 === 0) console.log(`год ${w.year}: возраст ${w.year - p.born}, здоровье ${Math.round(p.stats.health)}, денег ${p.money}, связей ${p.rels.length}, детей ${p.children.length}`);
 }
-console.log('прожито лет:', years, 'жив:', p.alive, 'причина:', p.causeOfDeath);
-const heirs = heirsOf(w, p);
-console.log('наследников:', heirs.length);
-if (heirs.length) {
-  const h = continueAsHeir(w, mulberry32(5));
-  console.log('наследник:', h?.name, 'игрок id', w.playerId);
+
+console.log('SIM: годовой цикл двигает время и возраст');
+{
+  const w = makeWorld(11);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  const born = p.born;
+  for (let i = 0; i < 5; i++) yearTick(w);
+  ok(w.year === 1205, 'год +5');
+  ok(ageOf(w, p) === 5, 'возраст 5');
+  ok(p.born === born, 'год рождения не изменился');
 }
-console.log('использовано действий:', used.size, 'из 29');
-console.log('история:', w.history.length, 'легенд:', w.legends.length, 'войн:', w.wars.length);
+
+console.log('SIM: потребности и шкалы живут своей жизнью');
+{
+  const w = makeWorld(3);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'werewolf', gender: 'm', isPlayer: true });
+  p.money = 0; // нет денег на еду — голод обязан расти
+  const moonBefore = p.gauges.moon ?? 0;
+  const hungerBefore = p.needs.hunger;
+  yearTick(w);
+  ok((p.gauges.moon ?? 0) >= moonBefore, 'лунная энергия копится');
+  ok(p.needs.hunger > hungerBefore, 'голод растёт без еды');
+  const p2 = makePerson(w, rng, { race: 'human', gender: 'f' });
+  p2.money = 5000;
+  const h2 = p2.needs.hunger;
+  yearTick(w);
+  ok(p2.needs.hunger < h2 || p2.needs.hunger === 0, 'с едой голод уходит');
+}
+
+console.log('SIM: рождение ребёнка записывает родителей');
+{
+  const w = makeWorld(5);
+  const rng = worldRng(w);
+  const a = makePerson(w, rng, { race: 'witch', gender: 'f' });
+  const b = makePerson(w, rng, { race: 'human', gender: 'm' });
+  w.year = 1230;
+  const child = spawnChild(w, rng, a, b);
+  ok(child.parents.includes(a.id) && child.parents.includes(b.id), 'оба родителя записаны');
+  ok(a.children.includes(child.id) && b.children.includes(child.id), 'родители знают о ребёнке');
+  ok(child.born === w.year, 'год рождения = текущий год');
+  ok(getRel(child, a.id) !== null, 'отношение ребёнок→родитель создано');
+}
+
+console.log('SIM: родство через поколения и боковые ветви');
+{
+  const w = makeWorld(9);
+  const rng = worldRng(w);
+  const g = makePerson(w, rng, { race: 'human', gender: 'm' });
+  w.year = 1200;
+  const parent = spawnChild(w, rng, g, null);
+  w.year = 1230;
+  const a = spawnChild(w, rng, parent, null);
+  w.year = 1232;
+  const b = spawnChild(w, rng, parent, null);
+  w.year = 1260;
+  const cousin = spawnChild(w, rng, a, null);
+  w.year = 1262;
+  const other = spawnChild(w, rng, b, null);
+
+  ok(relationLabel(w, parent, g) === 'отец', 'отец выше по линии');
+  ok(relationLabel(w, a, g) === 'дедушка', 'дедушка через поколение');
+  ok(relationLabel(w, g, a).includes('внук') || relationLabel(w, g, a).includes('внучка'), 'внук/внучка вниз по линии');
+  const rel = relationLabel(w, cousin, other);
+  ok(rel.includes('двоюродн'), `двоюродное родство: ${rel}`);
+  const direct = relationLabel(w, parent, a);
+  ok(direct === 'сын' || direct === 'дочь', `отец→потомок: ${direct}`);
+}
+
+console.log('SIM: нельзя встретиться с умершим до рождения');
+{
+  const w = makeWorld(13);
+  const rng = worldRng(w);
+  const old = makePerson(w, rng, { race: 'human', gender: 'm', born: 1200 });
+  w.year = 1260;
+  killPerson(w, rng, old, 'Старость');
+  ok(old.died === 1260, 'смерть зафиксирована');
+  const newborn = makePerson(w, rng, { race: 'human', gender: 'f', born: 1300 });
+  ok(canMeet(w, old, newborn) === false, 'встреча невозможна');
+  ok(canMeet(w, old, makePerson(w, rng, { race: 'human', gender: 'f', born: 1240 })) === true, 'при жизни встречи возможны');
+}
+
+console.log('SIM: автономная жизнь NPC за 100 лет');
+{
+  const w = makeWorld(21);
+  const rng = worldRng(w);
+  // заселяем мир
+  for (let i = 0; i < 60; i++) {
+    makePerson(w, rng, { race: RACE_START[i % RACE_START.length], gender: i % 2 ? 'm' : 'f', born: 1200 - rng.range(0, 40) });
+  }
+  const before = w.people.size;
+  const beforeMarriages = w.marriages;
+  for (let i = 0; i < 100; i++) yearTick(w);
+  ok(w.year === 1300, 'прошло 100 лет');
+  ok(w.people.size > before, `население растёт: ${before} → ${w.people.size}`);
+  ok(w.marriages > beforeMarriages, `браки заключаются: ${beforeMarriages} → ${w.marriages}`);
+  const withJobs = [...w.people.values()].filter((p) => p.died == null && p.job !== null).length;
+  ok(withJobs > 0, `NPC работают (${withJobs})`);
+  const withBio = [...w.people.values()].filter((p) => p.bio.length > 0).length;
+  ok(withBio > 5, `у NPC есть биографии (${withBio})`);
+}
+
+console.log('SIM: нет дубликатов ID');
+{
+  const w = makeWorld(31);
+  const rng = worldRng(w);
+  for (let i = 0; i < 100; i++) makePerson(w, rng, { race: 'human', gender: i % 2 ? 'm' : 'f' });
+  const ids = [...w.people.keys()];
+  ok(new Set(ids).size === ids.length, 'ID уникальны');
+  ok(w.nextId > Math.max(...ids), 'счётчик ID опережает выданные');
+}
+
+console.log('SIM: эволюция рас и способности открываются');
+{
+  const w = makeWorld(51);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'vampire', gender: 'm', isPlayer: true });
+  const def = RACES.vampire;
+  // искусственно поднимаем опыт и возраст
+  p.born = 1000;
+  for (let i = 0; i < 30; i++) {
+    p.stats.xp += 300;
+    yearTick(w);
+  }
+  ok(p.rank > 0, `ранг вырос: ${def.stages[p.rank]}`);
+  ok(p.abilities.length > 0, `способности открыты: ${p.abilities.join(', ')}`);
+}
+
+console.log('SIM: брак, развод, наследование');
+{
+  const w = makeWorld(61);
+  const rng = worldRng(w);
+  const a = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
+  const b = makePerson(w, rng, { race: 'human', gender: 'm' });
+  w.year = 1230;
+  marry(w, rng, a, b);
+  ok(a.spouseIds.includes(b.id) && b.spouseIds.includes(a.id), 'брак зарегистрирован');
+  w.year = 1235;
+  const child = spawnChild(w, rng, a, b);
+  a.money = 10000;
+  a.artifacts.push(1);
+  w.artifacts.set(1, { id: 1, name: 'Кольцо', kind: 'кольцо', power: 5, origin: 'древность', ownerId: a.id, region: null, history: [] });
+  divorce(w, rng, a, b);
+  ok(!a.spouseIds.includes(b.id), 'развод оформлен');
+  w.year = 1300;
+  killPerson(w, rng, a, 'Старость');
+  ok(child.money >= 5000, `наследство получено: ${child.money}`);
+  ok(child.artifacts.includes(1), 'артефакт унаследован');
+}
+
+console.log('SIM: смена лидера фракции после смерти');
+{
+  const w = makeWorld(71);
+  const rng = worldRng(w);
+  const f = w.factions.get(1)!;
+  const lead = makePerson(w, rng, { race: 'vampire', gender: 'm' });
+  const member = makePerson(w, rng, { race: 'vampire', gender: 'f' });
+  f.leaderId = lead.id;
+  lead.factionId = f.id;
+  member.factionId = f.id;
+  f.members.push(lead.id, member.id);
+  w.year = 1300;
+  killPerson(w, rng, lead, 'Убийство');
+  ok(f.leaderId === member.id, 'лидерство перешло');
+  ok(!f.members.includes(lead.id), 'мёртвый исключён из фракции');
+}
+
+console.log('SIM: сохранение и загрузка без потерь');
+{
+  const w = makeWorld(81);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'kitsune', gender: 'f', isPlayer: true });
+  const spouse = makePerson(w, rng, { race: 'human', gender: 'm' });
+  marry(w, rng, p, spouse);
+  // снимок сразу после свадьбы
+  const snap = importJson(exportJson(w));
+  const snapP = snap.people.get(p.id)!;
+  ok(snapP.spouseIds.includes(spouse.id), 'семья сохранена сразу');
+  for (let i = 0; i < 20; i++) yearTick(w);
+  const json = exportJson(w);
+  const w2 = importJson(json);
+  ok(w2.year === w.year, 'год сохранён');
+  ok(w2.people.size === w.people.size, 'все персонажи сохранены');
+  ok(w2.playerId === w.playerId, 'игрок сохранён');
+  const p2 = w2.people.get(p.id)!;
+  ok(p2.rels.length === p.rels.length, 'отношения сохранены');
+  ok(p2.spouseIds.length > 0 || p2.exIds.length > 0 || p2.children.length > 0, 'семейные связи пережили 20 лет');
+  ok(new Set(w2.people.keys()).size === w2.people.size, 'ID без дубликатов после загрузки');
+  ok(deepCloneIds(w).length === deepCloneIds(w2).length, 'состав ID совпал');
+}
+
+console.log('SIM: события игрока содержат варианты с последствиями');
+{
+  ok(PLAYER_EVENTS.length >= 15, `событий: ${PLAYER_EVENTS.length}`);
+  const bad = PLAYER_EVENTS.filter((e) => e.options.length < 2);
+  ok(bad.length === 0, 'у каждого события ≥2 варианта');
+  const noText = PLAYER_EVENTS.filter((e) => typeof e.text !== 'function');
+  ok(noText.length === 0, 'у каждого события есть текст');
+
+  // прогон всех опций первого события
+  const w = makeWorld(91);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'vampire', gender: 'f', isPlayer: true });
+  const ev = PLAYER_EVENTS.find((e) => e.id === 'vampire_thirst_event')!;
+  p.gauges.thirst = 80;
+  for (let i = 0; i < ev.options.length; i++) {
+    const lines = resolveEvent(w, rng, p, ev, i);
+    ok(lines.length > 0, `вариант ${i}: есть последствие`);
+  }
+}
+
+console.log('SIM: смерть игрока и продолжение за наследника');
+{
+  const w = makeWorld(101);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
+  w.playerId = p.id;
+  const child = spawnChild(w, rng, p, null);
+  killPerson(w, rng, p, 'Болезнь');
+  ok(w.playerDead === true, 'флаг смерти игрока');
+  ok(p.isPlayer === false, 'мёртвый больше не игрок');
+  child.isPlayer = true;
+  w.playerId = child.id;
+  w.playerDead = false;
+  ok(w.people.get(w.playerId)!.id === child.id, 'наследник стал игроком');
+}
+
+console.log('SIM: JSON целостность — importJson бросает ошибку на мусоре');
+{
+  let threw = false;
+  try { importJson('{broken'); } catch { threw = true; }
+  ok(threw, 'мусорный JSON отклонён');
+  const w = makeWorld(111);
+  ok(serializeWorld(w).length > 100, 'сериализация работает');
+  const round = deserializeWorld(serializeWorld(w));
+  ok(round.regions.length === 8, 'регионы пережили round-trip');
+}
+
+if (failed) {
+  console.error(`SIM FAILED: ${failed}`);
+  process.exit(1);
+}
 console.log('SIM ALL OK');

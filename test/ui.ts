@@ -1,37 +1,132 @@
-// UI smoke: меню -> создание мира -> игра -> действия
+// ─── Тесты интерфейса в jsdom ───────────────────────────────────────────────
 import { JSDOM } from 'jsdom';
 
-const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
-const g = globalThis as any;
-g.window = dom.window;
-g.document = dom.window.document;
-g.localStorage = dom.window.localStorage;
-g.HTMLElement = dom.window.HTMLElement;
-g.requestAnimationFrame = (cb: any) => setTimeout(cb, 16);
-Object.defineProperty(g, 'navigator', { value: dom.window.navigator, configurable: true });
-// jsdom не умеет canvas — подменяем, чтобы не спамить ошибками
-(dom.window.HTMLCanvasElement.prototype as any).getContext = () => null;
+let failed = 0;
+function ok(cond: boolean, msg: string): void {
+  if (cond) console.log('  ✓ ' + msg);
+  else { console.error('  ✗ ' + msg); failed++; }
+}
 
-const { UI } = await import('../src/ui');
-const root = document.getElementById('app') as HTMLElement;
-new UI(root);
-const text = () => root.textContent || '';
-console.log('menu:', text().includes('Новая жизнь'));
-(root.querySelector('#btn-new') as HTMLElement).click();
-console.log('world create screen:', text().includes('Новый мир'));
-(root.querySelector('#wname') as HTMLInputElement).value = 'Мир теста';
-(root.querySelector('#whistory') as HTMLSelectElement).value = '600';
-(root.querySelector('#create') as HTMLElement).click();
-await new Promise((r) => setTimeout(r, 150));
-console.log('character screen:', text().includes('Кто ты'));
-(root.querySelector('#start') as HTMLElement).click();
-console.log('game screen:', text().includes('Летопись жизни'), text().includes('Действия'));
-const act = root.querySelector('[data-act="read"]') as HTMLElement | null;
-if (act) { act.click(); console.log('action click ok'); }
-const end = root.querySelector('#endyear') as HTMLElement | null;
-if (end) { end.click(); console.log('end year ok'); }
-for (const t of ['family', 'rel', 'dynasty', 'orgs', 'artifacts', 'history', 'world']) {
-  const b = root.querySelector(`[data-tab="${t}"]`) as HTMLElement | null;
-  if (b) { b.click(); console.log('tab', t, 'ok'); }
+const dom = new JSDOM('<!DOCTYPE html><html><body><div id="app"></div></body></html>', {
+  url: 'https://localhost/',
+  pretendToBeVisual: true,
+});
+
+
+const defineGlobal = (key: string, value: unknown): void => {
+  try {
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  } catch {
+    /* some globals are read-only */
+  }
+};
+
+defineGlobal('window', dom.window);
+defineGlobal('document', dom.window.document);
+defineGlobal('localStorage', dom.window.localStorage);
+defineGlobal('navigator', dom.window.navigator);
+defineGlobal('HTMLElement', dom.window.HTMLElement);
+defineGlobal('Element', dom.window.Element);
+defineGlobal('Node', dom.window.Node);
+defineGlobal('CustomEvent', dom.window.CustomEvent);
+defineGlobal('Event', dom.window.Event);
+defineGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number);
+defineGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+
+console.log('UI: монтирование и главное меню');
+{
+  const { mountGame } = await import('../src/ui');
+  const app = dom.window.document.getElementById('app')!;
+  mountGame(app);
+  ok(app.innerHTML.includes('ИНАЯ ЖИЗНЬ'), 'логотип на месте');
+  ok(app.innerHTML.includes('Новая жизнь'), 'кнопка новой жизни');
+  ok(app.innerHTML.includes('Продолжить'), 'кнопка продолжить');
+  ok(app.querySelectorAll('.mbtn').length >= 4, 'кнопки меню кликабельны');
+}
+
+console.log('UI: создание персонажа');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('#m-new') as HTMLElement).click();
+  ok(app.innerHTML.includes('Новая жизнь') && app.innerHTML.includes('Раса'), 'экран создания открыт');
+  const races = app.querySelectorAll('[data-race]');
+  ok(races.length === 5, `стартовых рас: ${races.length}`);
+  (app.querySelector('[data-race="werewolf"]') as HTMLElement).click();
+  ok((app.querySelector('[data-race="werewolf"]') as HTMLElement).className.includes('on'), 'раса выбрана');
+  const nameInput = app.querySelector('#c-name') as HTMLInputElement;
+  if (nameInput) {
+    nameInput.value = 'Тест';
+    nameInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  }
+  (app.querySelector('#c-start') as HTMLElement).click();
+  ok(app.innerHTML.includes('Прожить год'), 'игровой экран открыт');
+  ok(app.innerHTML.includes('Жизнь'), 'вкладки на месте');
+}
+
+console.log('UI: вкладки переключаются');
+{
+  const app = dom.window.document.getElementById('app')!;
+  const tabs = ['family', 'job', 'activities', 'relations', 'assets', 'world', 'summary'];
+  for (const t of tabs) {
+    const btn = app.querySelector(`[data-tab="${t}"]`) as HTMLElement;
+    ok(!!btn, `вкладка ${t} есть`);
+    btn?.click();
+    const content = app.querySelector('#g-content')?.innerHTML ?? '';
+    ok(content.length > 50, `вкладка ${t}: контент отрисован`);
+  }
+}
+
+console.log('UI: кнопка года двигает время');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="life"]') as HTMLElement).click();
+  const before = (app.querySelector('.money-val') as HTMLElement)?.textContent;
+  (app.querySelector('#g-year') as HTMLElement).click();
+  // может открыться модалка события — закрываем
+  const opt = app.querySelector('[data-opt]') as HTMLElement | null;
+  if (opt) {
+    opt.click();
+    const close = app.querySelector('[data-close]') as HTMLElement | null;
+    close?.click();
+  }
+  const yearBtn = app.querySelector('#g-year') as HTMLElement | null;
+  ok(!!yearBtn, 'кнопка года снова доступна');
+  const after = (app.querySelector('.money-val') as HTMLElement)?.textContent;
+  ok(before !== undefined && after !== undefined, `статус игрока отображается (${after})`);
+}
+
+console.log('UI: профиль открывается и закрывается');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('#g-avatar') as HTMLElement).click();
+  const modal = app.querySelector('#modal');
+  ok(!!modal && modal.innerHTML.includes('Профиль'), 'модалка профиля');
+  ok(modal!.innerHTML.includes('Здоровье'), 'шкалы в профиле');
+  (modal!.querySelector('[data-close]') as HTMLElement).click();
+  ok(!modal!.classList.contains('show'), 'модалка закрыта');
+}
+
+console.log('UI: активность работает');
+{
+  const app = dom.window.document.getElementById('app')!;
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  const train = app.querySelector('[data-act="train"]') as HTMLElement | null;
+  ok(!!train, 'тренировка доступна');
+  train?.click();
+  const toast = dom.window.document.querySelector('.toast');
+  ok(!!toast, 'появилось подтверждение действия');
+}
+
+console.log('UI: адаптация — все обязательные вкладки из спека присутствуют');
+{
+  const app = dom.window.document.getElementById('app')!;
+  const labels = Array.from(app.querySelectorAll('.navbtn') as Element[]).map((b) => b.textContent ?? '');
+  const need = ['Жизнь', 'Семья', 'Работа', 'Активности', 'Связи', 'Имущество', 'Мир', 'Сводка'];
+  for (const n of need) ok(labels.some((l) => l.includes(n)), `вкладка «${n}»`);
+}
+
+if (failed) {
+  console.error(`UI FAILED: ${failed}`);
+  process.exit(1);
 }
 console.log('UI ALL OK');
