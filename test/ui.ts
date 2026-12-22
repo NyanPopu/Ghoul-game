@@ -113,6 +113,10 @@ console.log('UI: активность работает');
   const app = dom.window.document.getElementById('app')!;
   (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
   const train = app.querySelector('[data-act="train"]') as HTMLElement | null;
+  ok(!!train, 'активность Тренировка на месте');
+  for (const act of ['trade', 'duel', 'hunt', 'volunteer', 'nightlife', 'steal']) {
+    ok(!!app.querySelector(`[data-act="${act}"]`), `активность ${act} в списке`);
+  }
   ok(!!train, 'тренировка доступна');
   train?.click();
   const toast = dom.window.document.querySelector('.toast');

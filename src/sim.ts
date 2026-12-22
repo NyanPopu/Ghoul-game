@@ -1,6 +1,6 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, type Rng } from './core';
-import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS } from './data';
+import { CRESTS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   ageOf, ensureRel, lifespanOf, personAlive,
@@ -587,6 +587,20 @@ export function yearTick(w: W): YearResult {
 
     // артефакты под влиянием владельца
     applyArtifacts(w, p);
+
+    // доход и эффекты имущества
+    if (p.properties.length) {
+      const era = eraOfYear(w.year);
+      for (const propId of p.properties) {
+        const def = PROPERTY_BY_ID.get(propId);
+        if (!def) continue;
+        if (def.income > 0) p.money += Math.round(def.income * era.tech);
+        if (def.effect) {
+          const key = def.effect.stat as keyof typeof p.stats;
+          p.stats[key] = clamp(p.stats[key] + def.effect.per, 0, 100);
+        }
+      }
+    }
   }
 
   // рождаемость в мире — общий потолок населения

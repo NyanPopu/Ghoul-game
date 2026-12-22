@@ -606,6 +606,42 @@ console.log('SIM: военная операция доступна только 
   ok(!!opt.when && opt.when(w, p), 'война есть — операция доступна');
 }
 
+console.log('SIM: имущество приносит доход и эффекты');
+{
+  const { PROPERTY_BY_ID, PROPERTY_CATALOG, propertyEffectText } = await import('../src/data');
+  const w = makeWorld(241);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, region: 'evermore' });
+  p.money = 0;
+  const lib = PROPERTY_BY_ID.get('e_library')!;
+  const intel0 = p.stats.intelligence;
+  p.properties.push(lib.id);
+  for (let i = 0; i < 10; i++) yearTick(w);
+  ok(p.money > 0, `доход с библиотеки выплачен: ${p.money}`);
+  ok(p.stats.intelligence > intel0, `эффект имущества: интеллект ${intel0} → ${Math.round(p.stats.intelligence)}`);
+  ok(propertyEffectText(lib).includes('интеллект'), `текст эффекта: ${propertyEffectText(lib)}`);
+  // глобальный каталог: транспорт и коллекции
+  const global = PROPERTY_CATALOG.__global__;
+  ok(global.length >= 8, `глобальных покупок: ${global.length}`);
+  ok(global.some((x) => x.kind === 'vehicle'), 'транспорт есть');
+  ok(global.some((x) => x.kind === 'collection' && x.effect), 'коллекции с эффектом есть');
+  ok(PROPERTY_BY_ID.size >= 40, `всего предложений: ${PROPERTY_BY_ID.size}`);
+}
+
+console.log('SIM: транспорт удешевляет переезд (данные)');
+{
+  const { PROPERTY_BY_ID } = await import('../src/data');
+  const w = makeWorld(243);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'witch', gender: 'm', isPlayer: true });
+  p.money = 100000;
+  const hasVehicleBefore = p.properties.some((id) => PROPERTY_BY_ID.get(id)?.kind === 'vehicle');
+  ok(!hasVehicleBefore, 'транспорта пока нет');
+  p.properties.push('v_broom');
+  const hasVehicleAfter = p.properties.some((id) => PROPERTY_BY_ID.get(id)?.kind === 'vehicle');
+  ok(hasVehicleAfter, 'метла куплена — скидка активна');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

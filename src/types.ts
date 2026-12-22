@@ -190,7 +190,9 @@ export interface Property {
   region: string;
   price: number;
   income: number;
-  kind: 'house' | 'flat' | 'estate' | 'lair' | 'tower' | 'lab' | 'shrine';
+  kind: 'house' | 'flat' | 'estate' | 'lair' | 'tower' | 'lab' | 'shrine' | 'vehicle' | 'collection';
+  desc?: string;
+  effect?: { stat: string; per: number; label: string };
 }
 
 export interface Region {

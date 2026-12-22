@@ -64,36 +64,64 @@ export const PROPERTY_CATALOG: Record<string, PropertyDef[]> = {
     { id: 'n_house', name: 'Дом у леса', region: 'northwood', price: 40000, income: 0, kind: 'house' },
     { id: 'n_cottage', name: 'Изба', region: 'northwood', price: 15000, income: 0, kind: 'house' },
     { id: 'n_flat', name: 'Квартира над магазином', region: 'northwood', price: 25000, income: 300, kind: 'flat' },
+    { id: 'n_mill', name: 'Старая мельница', region: 'northwood', price: 30000, income: 400, kind: 'house', desc: 'Тихий дом с водяным колесом.' },
+    { id: 'n_grove', name: 'Тихая роща', region: 'northwood', price: 22000, income: 0, kind: 'shrine', desc: 'Место силы леса.', effect: { stat: 'stability', per: 0.4, label: 'стабильность' } },
   ],
   oldtown: [
     { id: 'o_tower', name: 'Башня гильдии', region: 'oldtown', price: 90000, income: 800, kind: 'estate' },
     { id: 'o_house', name: 'Каменный дом', region: 'oldtown', price: 60000, income: 0, kind: 'house' },
     { id: 'o_shop', name: 'Лавка на рынке', region: 'oldtown', price: 45000, income: 1200, kind: 'estate' },
+    { id: 'o_pent', name: 'Верхний этаж гильдии', region: 'oldtown', price: 120000, income: 1000, kind: 'estate', desc: 'Вид на весь Старый город.' },
+    { id: 'o_range', name: 'Стрельбище', region: 'oldtown', price: 40000, income: 200, kind: 'estate', desc: 'Тир гильдии охотников.', effect: { stat: 'strength', per: 0.4, label: 'сила' } },
   ],
   bloodquarter: [
     { id: 'b_palace', name: 'Ночной дворец', region: 'bloodquarter', price: 250000, income: 3000, kind: 'estate' },
     { id: 'b_mansion', name: 'Особняк клана', region: 'bloodquarter', price: 120000, income: 1500, kind: 'estate' },
     { id: 'b_cellar', name: 'Крипта', region: 'bloodquarter', price: 35000, income: 0, kind: 'lair' },
+    { id: 'b_tower', name: 'Башня клана', region: 'bloodquarter', price: 180000, income: 2000, kind: 'estate', desc: 'Ночная сторожевая башня.' },
+    { id: 'b_vault', name: 'Хранилище клана', region: 'bloodquarter', price: 90000, income: 600, kind: 'lair', desc: 'Сейф от всех глаз.', effect: { stat: 'suspicion', per: -0.4, label: 'меньше подозрений' } },
   ],
   evermore: [
     { id: 'e_tower', name: 'Студенческая башня', region: 'evermore', price: 70000, income: 0, kind: 'tower' },
     { id: 'e_lab', name: 'Лаборатория магии', region: 'evermore', price: 110000, income: 900, kind: 'lab' },
+    { id: 'e_library', name: 'Личная библиотека', region: 'evermore', price: 90000, income: 500, kind: 'tower', desc: 'Пять этажей заклинаний.', effect: { stat: 'intelligence', per: 0.5, label: 'интеллект' } },
+    { id: 'e_garden', name: 'Сад чудесных растений', region: 'evermore', price: 60000, income: 300, kind: 'shrine', desc: 'Здесь растёт магия.', effect: { stat: 'magic', per: 0.4, label: 'магия' } },
   ],
   blackforest: [
     { id: 'bf_lair', name: 'Волчье логово', region: 'blackforest', price: 55000, income: 0, kind: 'lair' },
     { id: 'bf_den', name: 'Логово стаи', region: 'blackforest', price: 80000, income: 400, kind: 'lair' },
+    { id: 'bf_roots', name: 'Дом среди корней', region: 'blackforest', price: 45000, income: 300, kind: 'house', desc: 'Древо вросло в стены.' },
+    { id: 'bf_altar', name: 'Лесной алтарь', region: 'blackforest', price: 70000, income: 0, kind: 'shrine', desc: 'Дар древних.', effect: { stat: 'selfControl', per: 0.5, label: 'контроль' } },
   ],
   silvercoast: [
     { id: 's_dome', name: 'Подводный купол', region: 'silvercoast', price: 130000, income: 1200, kind: 'estate' },
     { id: 's_house', name: 'Дом на берегу', region: 'silvercoast', price: 65000, income: 500, kind: 'house' },
+    { id: 's_lighthouse', name: 'Маяк', region: 'silvercoast', price: 75000, income: 800, kind: 'tower', desc: 'Огонь виден с моря.' },
+    { id: 's_pearl', name: 'Жемчужная ферма', region: 'silvercoast', price: 100000, income: 1400, kind: 'estate', desc: 'Сирены платят за тишину.' },
   ],
   underground: [
     { id: 'u_throne', name: 'Зал тронов (аренда)', region: 'underground', price: 300000, income: 5000, kind: 'estate' },
     { id: 'u_cell', name: 'Келья слуг', region: 'underground', price: 20000, income: 0, kind: 'flat' },
+    { id: 'u_forge', name: 'Кузня Бездны', region: 'underground', price: 140000, income: 1600, kind: 'lab', desc: 'Огненное ремесло.', effect: { stat: 'strength', per: 0.4, label: 'сила' } },
+    { id: 'u_archive', name: 'Архив договоров', region: 'underground', price: 80000, income: 400, kind: 'tower', desc: 'Здесь записано всё.', effect: { stat: 'influence', per: 0.4, label: 'влияние' } },
   ],
   forgotten: [
     { id: 'f_shrine', name: 'Древнее святилище', region: 'forgotten', price: 95000, income: 700, kind: 'shrine' },
     { id: 'f_ruin', name: 'Руины башни', region: 'forgotten', price: 30000, income: 0, kind: 'tower' },
+    { id: 'f_obelisk', name: 'Обелиск памяти', region: 'forgotten', price: 60000, income: 400, kind: 'shrine', desc: 'Помнит каждое имя.', effect: { stat: 'selfControl', per: 0.4, label: 'контроль' } },
+    { id: 'f_garden', name: 'Сад из воспоминаний', region: 'forgotten', price: 85000, income: 300, kind: 'shrine', desc: 'Цветы из чужих снов.', effect: { stat: 'magic', per: 0.5, label: 'магия' } },
+  ],
+  // покупки, доступные в любом регионе
+  __global__: [
+    { id: 'v_carriage', name: 'Карета', region: '__global__', price: 8000, income: 0, kind: 'vehicle', desc: 'Путешествия дешевле (−400 ₽).' },
+    { id: 'v_broom', name: 'Летающая метла', region: '__global__', price: 20000, income: 0, kind: 'vehicle', desc: 'Быстрые перелёты (−400 ₽).' },
+    { id: 'v_bike', name: 'Мотоцикл', region: '__global__', price: 30000, income: 0, kind: 'vehicle', desc: 'Дорога без лошадей (−400 ₽).' },
+    { id: 'v_ship', name: 'Ветроход', region: '__global__', price: 70000, income: 0, kind: 'vehicle', desc: 'Свой корабль (−400 ₽).' },
+    { id: 'v_dragonship', name: 'Драконий корабль', region: '__global__', price: 200000, income: 0, kind: 'vehicle', desc: 'Летает и плавает (−400 ₽).' },
+    { id: 'c_portrait', name: 'Портрет предка', region: '__global__', price: 15000, income: 0, kind: 'collection', desc: 'Глядит одобрительно.', effect: { stat: 'reputation', per: 0.3, label: 'репутация' } },
+    { id: 'c_trophies', name: 'Витрина трофеев', region: '__global__', price: 35000, income: 0, kind: 'collection', desc: 'Гости молчат.', effect: { stat: 'influence', per: 0.3, label: 'влияние' } },
+    { id: 'c_library', name: 'Библиотека редкостей', region: '__global__', price: 45000, income: 200, kind: 'collection', desc: 'Редкие фолианты.', effect: { stat: 'intelligence', per: 0.4, label: 'интеллект' } },
+    { id: 'c_relics', name: 'Сундук реликвий', region: '__global__', price: 90000, income: 300, kind: 'collection', desc: 'Тёплое сияние.', effect: { stat: 'selfControl', per: 0.3, label: 'контроль' } },
   ],
 };
 
@@ -238,4 +266,17 @@ export function artifactEffectText(kind: string, power: number): string {
   const list = ARTIFACT_EFFECTS[kind];
   if (!list) return 'таинственная сила';
   return list.map((e) => `${e.label} +${Math.abs(e.per * power).toFixed(1)}/год`).join(' · ');
+}
+
+/** Все предложения недвижимости по id. */
+export const PROPERTY_BY_ID: Map<string, PropertyDef> = new Map(
+  Object.values(PROPERTY_CATALOG).flat().map((x) => [x.id, x]),
+);
+
+export function propertyEffectText(def: PropertyDef): string {
+  if (def.effect) {
+    const sign = def.effect.per > 0 ? '+' : '−';
+    return `${def.effect.label} ${sign}${Math.abs(def.effect.per)}/год`;
+  }
+  return def.desc ?? '';
 }

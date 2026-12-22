@@ -1,6 +1,6 @@
 // ─── Интерфейс в стиле BitLife-скриншотов: синяя шапка, серые секции, карточки
 import { clamp, fmtMoney, type Rng } from './core';
-import { ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText } from './data';
+import { ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText } from './data';
 import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
@@ -609,12 +609,24 @@ export class Game {
         <div class="cbody"><div class="ctitle">Самообразование</div><div class="csub">Интеллект и знания</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="meditate"><div class="cicon">🧘</div>
         <div class="cbody"><div class="ctitle">Медитация</div><div class="csub">Самоконтроль и стабильность</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="trade"><div class="cicon">📦</div>
+        <div class="cbody"><div class="ctitle">Торговля</div><div class="csub">−500 ₽ · прибыль зависит от богатства региона</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="duel"><div class="cicon">⚔️</div>
+        <div class="cbody"><div class="ctitle">Поединки</div><div class="csub">Сила решает · деньги и репутация</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="hunt"><div class="cicon">🏹</div>
+        <div class="cbody"><div class="ctitle">Охота</div><div class="csub">Лесные регионы · трофеи или раны</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="volunteer"><div class="cicon">🤝</div>
+        <div class="cbody"><div class="ctitle">Волонтёрство</div><div class="csub">−500 ₽ · репутация среди людей</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="nightlife"><div class="cicon">🌙</div>
+        <div class="cbody"><div class="ctitle">Ночная жизнь</div><div class="csub">Настроение, знакомства, подозрение</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="steal"><div class="cicon">🕵️</div>
+        <div class="cbody"><div class="ctitle">Кража</div><div class="csub">Ловкость против закона</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="gamble"><div class="cicon">🎲</div>
         <div class="cbody"><div class="ctitle">Казино</div><div class="csub">Риск и удача</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="heal"><div class="cicon">🩺</div>
         <div class="cbody"><div class="ctitle">Лечебница</div><div class="csub">Восстановить здоровье (−1000 ₽)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="travel"><div class="cicon">🧭</div>
-        <div class="cbody"><div class="ctitle">Путешествие</div><div class="csub">Сменить регион (−500 ₽)</div></div><div class="chev">›</div></div>
+        <div class="cbody"><div class="ctitle">Путешествие</div><div class="csub">Сменить регион (−500 ₽, с транспортом −100 ₽)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="legend"><div class="cicon">🗺️</div>
         <div class="cbody"><div class="ctitle">Искать по легенде</div><div class="csub">−1000 ₽ · шанс артефакта (риск искажений)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="found"><div class="cicon">⚑</div>
@@ -681,21 +693,29 @@ export class Game {
           <button class="mbtn small" data-act="withdraw">Снять</button>
         </div>
       </div>
-      <div class="sectionbar sub">Недвижимость</div>
+      <div class="sectionbar sub">Имущество</div>
       ${props.map((pr) => `
-        <div class="cardrow"><div class="cicon">🏠</div>
+        <div class="cardrow"><div class="cicon">${pr.kind === 'vehicle' ? '🚗' : pr.kind === 'collection' ? '🖼️' : '🏠'}</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
-            <div class="csub">${esc(pr.region)} · доход ${fmtMoney(pr.income)}/год</div></div>
+            <div class="csub">${pr.region === '__global__' ? 'коллекция/транспорт' : esc(w.regions.find((r) => r.id === pr.region)?.name ?? pr.region)}${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
           <div class="chev"></div>
-        </div>`).join('') || '<div class="empty">Нет недвижимости.</div>'}
-      <div class="sectionbar sub">Купить</div>
+        </div>`).join('') || '<div class="empty">Нет имущества.</div>'}
+      <div class="sectionbar sub">Купить · ${esc(w.regions.find((r) => r.id === p.location)?.name ?? '')}</div>
       ${(PROPERTY_CATALOG[p.location] ?? []).filter((pr) => !p.properties.includes(pr.id)).map((pr) => `
         <div class="cardrow" data-buy="${pr.id}">
           <div class="cicon">🏗️</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
-            <div class="csub">${fmtMoney(pr.price)} · доход ${fmtMoney(pr.income)}/год</div></div>
+            <div class="csub">${fmtMoney(pr.price)}${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
           <div class="chev">›</div>
         </div>`).join('') || '<div class="empty">В этом регионе нет предложений.</div>'}
+      <div class="sectionbar sub">Всегда в продаже</div>
+      ${(PROPERTY_CATALOG.__global__ ?? []).filter((pr) => !p.properties.includes(pr.id)).map((pr) => `
+        <div class="cardrow" data-buy="${pr.id}">
+          <div class="cicon">${pr.kind === 'vehicle' ? '🚗' : '🖼️'}</div>
+          <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
+            <div class="csub">${fmtMoney(pr.price)} · ${esc(propertyEffectText(pr))}</div></div>
+          <div class="chev">›</div>
+        </div>`).join('') || '<div class="empty">Всё куплено.</div>'}
       <div class="sectionbar sub">Питомцы</div>
       ${p.pets.length ? p.pets.map((id) => {
         const pet = PETS.find((x) => x.id === id);
@@ -950,7 +970,7 @@ export class Game {
     // имущество
     this.root.querySelectorAll('[data-buy]').forEach((el) => el.addEventListener('click', () => {
       const id = (el as HTMLElement).dataset.buy!;
-      const pr = (PROPERTY_CATALOG[p.location] ?? []).find((x) => x.id === id);
+      const pr = PROPERTY_BY_ID.get(id);
       if (!pr) return;
       if (p.money < pr.price) { this.toast('Не хватает денег'); return; }
       p.money -= pr.price;
@@ -1724,6 +1744,117 @@ export class Game {
         p.needs.energy = clamp(p.needs.energy - 10);
         msg = 'Самообразование: знания прибывают.';
         break;
+      case 'trade': {
+        if (p.money < 500) { this.toast('Нужно 500 ₽'); return; }
+        const region = w.regions.find((r) => r.id === p.location);
+        p.money -= 500;
+        p.needs.energy = clamp(p.needs.energy - 10);
+        const tChance = 0.4 + (region?.wealth ?? 50) / 300 + p.stats.intelligence / 400;
+        if (this.rng.chance(tChance)) {
+          const profit = Math.round(500 * this.rng.range(2, 6) * ((region?.wealth ?? 50) / 70));
+          p.money += profit;
+          p.rep.people = clamp(p.rep.people + 2);
+          msg = `Торговля удалась: +${fmtMoney(profit)}.`;
+        } else {
+          p.money += 150;
+          p.needs.mood = clamp(p.needs.mood - 4);
+          msg = 'Торговля: спрос упал, часть ставки потеряна.';
+        }
+        p.bio.push({ year: w.year, text: 'Торговал(а) на рынке.' });
+        break;
+      }
+      case 'duel': {
+        p.needs.energy = clamp(p.needs.energy - 15);
+        const dChance = 0.35 + p.stats.strength / 250 + (p.traits.includes('brave') ? 0.06 : 0);
+        if (this.rng.chance(dChance)) {
+          const prize = Math.round(this.rng.range(1000, 3500));
+          p.money += prize;
+          p.rep.people = clamp(p.rep.people + 4);
+          p.rep.criminal = clamp(p.rep.criminal + 2);
+          p.stats.strength = clamp(p.stats.strength + 1);
+          msg = `Поединка выиграна: +${fmtMoney(prize)} и уважение.`;
+        } else {
+          p.stats.health = clamp(p.stats.health - this.rng.range(5, 15), 1, 100);
+          p.rep.people = clamp(p.rep.people - 2);
+          p.needs.mood = clamp(p.needs.mood - 5);
+          msg = 'Поединка проиграна: синяки и разбитая репутация.';
+        }
+        p.bio.push({ year: w.year, text: 'Участвовал(а) в поединке.' });
+        break;
+      }
+      case 'hunt': {
+        if (!['northwood', 'blackforest', 'forgotten'].includes(p.location)) {
+          this.toast('Охота только в лесных регионах');
+          return;
+        }
+        p.needs.energy = clamp(p.needs.energy - 15);
+        const region = w.regions.find((r) => r.id === p.location);
+        const hChance = 0.5 + p.stats.strength / 300 - (region?.danger ?? 30) / 300;
+        if (this.rng.chance(hChance)) {
+          const trophy = Math.round(this.rng.range(500, 2500));
+          p.money += trophy;
+          p.stats.strength = clamp(p.stats.strength + 1);
+          p.rep.creatures = clamp(p.rep.creatures + 2);
+          msg = `Охота удачна: трофей на ${fmtMoney(trophy)}.`;
+        } else {
+          p.stats.health = clamp(p.stats.health - this.rng.range(10, 25), 1, 100);
+          msg = 'Тварь оказалась сильнее: ты ранен(а).';
+        }
+        p.bio.push({ year: w.year, text: `Охотился(ась) в ${region?.name ?? ''}.` });
+        break;
+      }
+      case 'volunteer':
+        if (p.money < 500) { this.toast('Нужно 500 ₽'); return; }
+        p.money -= 500;
+        p.rep.people = clamp(p.rep.people + 6);
+        p.rep.family = clamp(p.rep.family + 2);
+        p.needs.mood = clamp(p.needs.mood + 5);
+        p.stats.xp += 15;
+        msg = 'Волонтёрство: помог людям, душа легче.';
+        p.bio.push({ year: w.year, text: 'Помогал(а) добровольно.' });
+        break;
+      case 'nightlife': {
+        p.needs.energy = clamp(p.needs.energy - 15);
+        p.needs.mood = clamp(p.needs.mood + 10);
+        p.stats.beauty = clamp(p.stats.beauty + 1);
+        if (p.race !== 'human' && p.race !== 'hybrid') {
+          p.stats.suspicion = clamp(p.stats.suspicion + 4);
+        }
+        if (this.rng.chance(0.3)) {
+          const cands = [...w.people.values()].filter((x) => x.died == null && x.id !== p.id && ageOf(w, x) >= 16 && ageOf(w, x) <= 65 && !x.spouseIds.includes(p.id));
+          if (cands.length) {
+            const other = this.rng.pick(cands);
+            const { a: rel } = ensureRel(p, other, w.year);
+            rel.affection = clamp(rel.affection + 10);
+            rel.trust = clamp(rel.trust + 4);
+            msg = `Ночная жизнь: познакомился(ась) с ${other.name} ${other.surname}.`;
+          } else {
+            msg = 'Ночная жизнь: весело, но в одиночестве.';
+          }
+        } else {
+          msg = 'Ночная жизнь: музыка, танцы, отличное настроение.';
+        }
+        p.bio.push({ year: w.year, text: 'Провёл(ла) вечер на улицах.' });
+        break;
+      }
+      case 'steal': {
+        p.needs.energy = clamp(p.needs.energy - 10);
+        const sChance = 0.4 + p.stats.agility / 250;
+        if (this.rng.chance(sChance)) {
+          const loot = Math.round(this.rng.range(800, 4000));
+          p.money += loot;
+          p.rep.criminal = clamp(p.rep.criminal + 5);
+          msg = `Кража удалась: +${fmtMoney(loot)}.`;
+        } else {
+          p.stats.suspicion = clamp(p.stats.suspicion + 20);
+          p.stats.reputation = clamp(p.stats.reputation - 3);
+          p.stats.health = clamp(p.stats.health - this.rng.range(3, 10), 1, 100);
+          msg = 'Тебя поймали на краже! Подозрение резко выросло.';
+          this.beep('event');
+        }
+        p.bio.push({ year: w.year, text: 'Совершил(а) кражу.' });
+        break;
+      }
       case 'meditate':
         p.stats.selfControl = clamp(p.stats.selfControl + this.rng.range(2, 5));
         p.stats.stability = clamp(p.stats.stability + this.rng.range(2, 5));
@@ -1751,13 +1882,17 @@ export class Game {
         p.stats.health = clamp(p.stats.health + 30);
         msg = 'Лечебница: здоровье восстановлено.';
         break;
-      case 'travel':
-        if (p.money < 500) { this.toast('Нужно 500 ₽'); return; }
-        p.money -= 500;
+      case 'travel': {
+        const hasVehicle = p.properties.some((id) => PROPERTY_BY_ID.get(id)?.kind === 'vehicle');
+        const cost = hasVehicle ? 100 : 500;
+        if (p.money < cost) { this.toast(`Нужно ${cost} ₽`); return; }
+        p.money -= cost;
         p.location = this.rng.pick(w.regions).id;
-        msg = `Путешествие: ты теперь в ${p.location}.`;
-        p.needs.mood = clamp(p.needs.mood + 6);
+        const rname = w.regions.find((r) => r.id === p.location)?.name ?? p.location;
+        msg = `Путешествие${hasVehicle ? ' на своём транспорте' : ''}: ты теперь в ${rname}.`;
+        p.needs.mood = clamp(p.needs.mood + (hasVehicle ? 9 : 6));
         break;
+      }
       case 'legend': {
         if (p.money < 1000) { this.toast('Нужно 1000 ₽'); return; }
         const lg = w.legends.filter((x) => !x.used).pop() ?? w.legends[w.legends.length - 1];
