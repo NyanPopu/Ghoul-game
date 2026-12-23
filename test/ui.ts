@@ -397,6 +397,7 @@ console.log('UI: знакомства — эпоха, ориентация, сп
     const mHtml = modal?.innerHTML ?? '';
     ok(mHtml.includes('Власть') && mHtml.includes('Правитель'), 'блок власти в карточке региона');
     ok(mHtml.includes('не избран'), 'место правителя свободно');
+    ok(mHtml.includes('Одобрение жителей'), 'одобрение жителей в карточке региона');
     ok(mHtml.includes('Выборы:'), `причина отказа в выборах: ${(mHtml.match(/Выборы: [^<]*/) ?? [''])[0]}`);
     ok(!modal?.querySelector('[data-run]'), 'без условий кнопки выборов нет');
     (modal?.querySelector('[data-close]') as HTMLElement | null)?.click();

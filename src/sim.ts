@@ -1010,6 +1010,10 @@ export function yearTick(w: W): YearResult {
     rg.wealth = clamp(rg.wealth + 2);
     rg.danger = clamp(rg.danger - 1);
     const gov = w.people.get(gid);
+    if (gov) {
+      applyApproval(w, rg, gov);
+      if (gov.isPlayer) tryUnrest(w, makeRng((w.seed + w.year * 311 + rg.id.length * 17) >>> 0), rg, gov);
+    }
     if (gov && gov.isPlayer) {
       const grng = makeRng((w.seed + w.year * 977 + rg.id.length * 31) >>> 0);
       if (grng.chance(0.04)) {
@@ -1637,6 +1641,56 @@ export function runForOffice(w: W, rng: Rng, p: Person, regionId: string): { won
 /** Указы правителя: раз в год проверяется в интерфейсе. */
 export type GovAction = 'tax' | 'guard' | 'fair' | 'charity';
 
+type RegionObj = W['regions'][number];
+
+/** Одобрение жителей региона (0..100, по умолчанию 50). */
+export function approvalOf(w: W, regionId: string): number {
+  return (w.flags[`appr_${regionId}`] as number) ?? 50;
+}
+
+function shiftApproval(w: W, regionId: string, delta: number): number {
+  const next = clamp(approvalOf(w, regionId) + delta, 0, 100);
+  w.flags[`appr_${regionId}`] = next;
+  return next;
+}
+
+/** Годовые последствия одобрения: довольные кормят регион и правителя, недовольные бунтуют. */
+export function applyApproval(w: W, rg: RegionObj, gov: Person): void {
+  const appr = approvalOf(w, rg.id);
+  if (appr >= 70) {
+    rg.wealth = clamp(rg.wealth + 1);
+    rg.population = Math.max(20, rg.population + Math.round((appr - 50) / 20));
+    if (gov.isPlayer) {
+      gov.stats.influence = clamp(gov.stats.influence + 1);
+      logLine(w, `Жители ${rg.name} довольны: богатство +1, влияние +1, народ прибывает.`);
+    }
+  } else if (appr <= 25) {
+    rg.wealth = clamp(rg.wealth - 1);
+    rg.danger = clamp(rg.danger + 2);
+    rg.population = Math.max(20, rg.population - 2);
+    if (gov.isPlayer) logLine(w, `Жители ${rg.name} недовольны: богатство −1, опасность +2, народ уходит.`);
+  } else {
+    rg.population = Math.max(20, rg.population + Math.round((appr - 50) / 20));
+  }
+  // память толпы дрейфует к норме
+  const drift = appr > 50 ? -2 : appr < 50 ? 2 : 0;
+  w.flags[`appr_${rg.id}`] = clamp(appr + drift, 0, 100);
+}
+
+/** Бунт при крайне низком одобрении (отдельный поток RNG). */
+export function tryUnrest(w: W, rng: Rng, rg: RegionObj, gov: Person): boolean {
+  if (approvalOf(w, rg.id) > 20) return false;
+  if (!rng.chance(0.15)) return false;
+  delete w.flags[`gov_${rg.id}`];
+  w.flags[`appr_${rg.id}`] = 40;
+  gov.stats.influence = clamp(gov.stats.influence - 5);
+  gov.needs.mood = clamp(gov.needs.mood - 10);
+  recordHistory(w, 'Власть', `Бунт: ${rg.name}`, `${gov.name} ${gov.surname} изгнан(а) жителями с поста.`, [gov.id]);
+  bioLine(w, gov, `Изгнан(а) с поста правителя ${rg.name} (бунт).`);
+  if (gov.isPlayer) logLine(w, `Бунт в ${rg.name}: тебя изгнали с поста!`);
+  return true;
+}
+
 export function governorAction(w: W, p: Person, regionId: string, kind: GovAction): string {
   if (governorOf(w, regionId) !== p.id) return 'Ты не правитель этого региона.';
   const r = w.regions.find((x) => x.id === regionId);
@@ -1652,32 +1706,36 @@ export function governorAction(w: W, p: Person, regionId: string, kind: GovActio
     r.danger = clamp(r.danger + 6);
     p.stats.reputation = clamp(p.stats.reputation - 5);
     p.stats.influence = clamp(p.stats.influence - 3);
+    const appr = shiftApproval(w, regionId, -12);
     r.history.push(`${w.year}: правитель собрал(а) тяжёлую дань.`);
-    return `💰 Дань: +${fmtMoney(gain)}, но народ недоволен (опасность +6, репутация −5).`;
+    return `💰 Дань: +${fmtMoney(gain)}, но народ недоволен (опасность +6, репутация −5, одобрение ${appr}/100).`;
   }
   if (kind === 'guard') {
     const err = spend(8000);
     if (err) return err;
     r.danger = clamp(r.danger - 10);
     p.stats.reputation = clamp(p.stats.reputation + 3);
+    const appr = shiftApproval(w, regionId, 4);
     r.history.push(`${w.year}: стражу усилили.`);
-    return `🛡️ Страж усилен: −$8000, опасность −10, репутация +3.`;
+    return `🛡️ Страж усилен: −$8000, опасность −10, репутация +3, одобрение ${appr}/100.`;
   }
   if (kind === 'fair') {
     const err = spend(6000);
     if (err) return err;
     r.wealth = clamp(r.wealth + 7);
     p.stats.reputation = clamp(p.stats.reputation + 4);
+    const appr = shiftApproval(w, regionId, 7);
     r.history.push(`${w.year}: устроили ярмарку.`);
-    return `🎡 Ярмарка: −$6000, богатство +7, репутация +4.`;
+    return `🎡 Ярмарка: −$6000, богатство +7, репутация +4, одобрение ${appr}/100.`;
   }
   const err = spend(10000);
   if (err) return err;
   r.wealth = clamp(r.wealth + 4);
   p.stats.influence = clamp(p.stats.influence + 5);
   p.stats.reputation = clamp(p.stats.reputation + 6);
+  const appr = shiftApproval(w, regionId, 12);
   r.history.push(`${w.year}: правитель помог бедным.`);
-  return `❤️ Помощь бедным: −$10000, влияние +5, репутация +6, богатство +4.`;
+  return `❤️ Помощь бедным: −$10000, влияние +5, репутация +6, богатство +4, одобрение ${appr}/100.`;
 }
 
 // ─── Своё дело: пассивный доход с эпохами и вложениями ──────────────────────

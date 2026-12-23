@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2223,6 +2223,60 @@ console.log('SIM: усталость на работе и гейты энерг�
   const collector = PLAYER_EVENTS.find((e) => e.id === 'debt_collector');
   const flee = collector?.options.find((o) => o.label === 'Сбежать');
   ok(flee?.needs?.energy === 15, `«Сбежать» требует 15 энергии: ${flee?.needs?.energy}`);
+}
+
+console.log('SIM: одобрение жителей и бунт');
+{
+  const w = makeWorld(1919);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1175 });
+  w.playerId = p.id;
+  w.year = 1200;
+  const rg = w.regions[0];
+
+  ok(approvalOf(w, rg.id) === 50, 'по умолчанию одобрение 50');
+
+  // указы двигают одобрение
+  w.flags[`gov_${rg.id}`] = p.id;
+  p.money = 1000000;
+  let m = governorAction(w, p, rg.id, 'tax');
+  ok(approvalOf(w, rg.id) === 38 && m.includes('38/100'), `дань: одобрение ${approvalOf(w, rg.id)}, в ответе есть цифра`);
+  m = governorAction(w, p, rg.id, 'charity');
+  ok(approvalOf(w, rg.id) === 50 && m.includes('50/100'), `благотворительность: одобрение ${approvalOf(w, rg.id)}`);
+
+  // довольные: +богатство, +влияние, дрейф к норме
+  w.flags[`appr_${rg.id}`] = 75;
+  const wth = rg.wealth;
+  const inf = p.stats.influence;
+  applyApproval(w, rg, p);
+  ok(rg.wealth === wth + 1 && p.stats.influence === inf + 1, `довольные: богатство ${wth}→${rg.wealth}, влияние ${Math.round(inf)}→${Math.round(p.stats.influence)}`);
+  ok(approvalOf(w, rg.id) === 73, `дрейф к норме: ${approvalOf(w, rg.id)}`);
+
+  // недовольные: регион беднеет и опаснеет, народ уходит
+  w.flags[`appr_${rg.id}`] = 20;
+  const w2 = rg.wealth;
+  const d2 = rg.danger;
+  const pop2 = rg.population;
+  applyApproval(w, rg, p);
+  ok(rg.wealth === w2 - 1 && rg.danger === d2 + 2, `недовольные: богатство ${w2}→${rg.wealth}, опасность ${d2}→${rg.danger}`);
+  ok(rg.population === pop2 - 2, `народ уходит: ${pop2}→${rg.population}`);
+
+  // бунт при одобрении ≤20 (шанс 15% — ищем сид)
+  w.flags[`appr_${rg.id}`] = 15;
+  const inf0 = p.stats.influence;
+  let revolt = false;
+  for (let k = 1; k <= 120 && !revolt; k++) revolt = tryUnrest(w, makeRng(k), rg, p);
+  ok(revolt, 'бунт случается при одобрении ≤20');
+  ok(governorOf(w, rg.id) === null, 'после бунта пост свободен');
+  ok(approvalOf(w, rg.id) === 40, `после бунта одобрение ${approvalOf(w, rg.id)}`);
+  ok(p.stats.influence === inf0 - 5, `влияние −5: ${Math.round(p.stats.influence)}`);
+
+  // при нормальном одобрении бунта нет
+  w.flags[`gov_${rg.id}`] = p.id;
+  w.flags[`appr_${rg.id}`] = 50;
+  let falseRevolt = false;
+  for (let k = 1; k <= 30; k++) if (tryUnrest(w, makeRng(k), rg, p)) falseRevolt = true;
+  ok(!falseRevolt, 'при одобрении 50 бунта нет');
 }
 
 if (failed) {

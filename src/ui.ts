@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  bizIncome, canRunForOffice, careForRelative, craftArtifact, creditLimit, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
+  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, creditLimit, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -1811,7 +1811,10 @@ export class Game {
           const gid = governorOf(w, regionId);
           const gov = gid != null ? w.people.get(gid) : null;
           const label = gid == null ? 'не избран' : gid === p.id ? `${esc(p.name)} ${esc(p.surname)} (ты)` : gov ? `${esc(gov.name)} ${esc(gov.surname)}` : 'не избран';
-          return `<div class="kv"><span>Правитель</span><b>${label}</b></div>`;
+          const appr = approvalOf(w, regionId);
+          const apprLabel = appr >= 70 ? 'довольны' : appr <= 25 ? 'недовольны' : 'спокойны';
+          return `<div class="kv"><span>Правитель</span><b>${label}</b></div>
+          <div class="kv"><span>Одобрение жителей</span><b>${appr}/100 · ${apprLabel}</b></div>`;
         })()}
         <div class="boxtitle" style="margin-top:8px">Фракция региона</div>
         ${(() => {
