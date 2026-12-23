@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2366,6 +2366,97 @@ console.log('SIM: миграция между регионами');
   migratePopulation(w4);
   const migLine = w4.log.find((l) => l.includes('Миграция') && l.includes(b4.name)) ?? '';
   ok(migLine !== '', `лог для правителя: ${migLine.slice(0, 70)}`);
+}
+
+console.log('SIM: жизнь фракций');
+{
+  const mkFaction = (id: number, name: string): Faction => ({
+    id, key: `f${id}`, name, type: 'order', ideology: 'порядок', leaderId: null,
+    members: [], power: 50, rep: 0, founded: 1100, history: [],
+    ranks: ['Новичок', 'Страж', 'Советник', 'Владыка', 'Легенда'], atWarWith: [],
+  });
+
+  // ранги игрока: повышение за влияние, кулдаун, исключение за подозрение
+  const w = makeWorld(5555);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1175 });
+  w.playerId = p.id;
+  w.year = 1200;
+  const f = mkFaction(1, 'Орден Ворона');
+  f.members.push(p.id);
+  w.factions.set(1, f);
+  p.factionId = 1;
+  p.factionRank = 0;
+  p.stats.influence = 40;
+  p.stats.suspicion = 0;
+
+  factionWorldTick(w);
+  ok(p.factionRank === 1, `повышение за влияние40: ранг ${p.factionRank}`);
+  ok(w.log.some((l) => l.includes('повысила')), 'лог о повышении');
+  ok(p.bio?.some((b) => b.text.includes('Новый ранг')), 'запись в биографии');
+
+  // кулдаун3 года — сразу повторного повышения нет
+  p.stats.influence = 60;
+  factionWorldTick(w);
+  ok(p.factionRank === 1, `кулдаун: ранг ${p.factionRank}`);
+
+  // исключение при подозрении ≥90
+  p.stats.suspicion = 95;
+  w.year = 1204;
+  factionWorldTick(w);
+  ok(p.factionId == null && !f.members.includes(p.id), 'исключён из фракции');
+  ok(w.log.some((l) => l.includes('исключила')), 'лог об исключении');
+  ok(f.history.some((h) => h.includes('исключили')), 'история фракции пополнилась');
+
+  // понижение за подозрение60+ (отдельный сценарий)
+  const w2 = makeWorld(5556);
+  const rng2 = worldRng(w2);
+  const p2 = makePerson(w2, rng2, { race: 'human', gender: 'f', isPlayer: true, born: 1175 });
+  w2.playerId = p2.id;
+  w2.year = 1200;
+  const f2 = mkFaction(2, 'Совет Теней');
+  f2.members.push(p2.id);
+  w2.factions.set(2, f2);
+  p2.factionId = 2;
+  p2.factionRank = 2;
+  p2.stats.influence = 50;
+  p2.stats.suspicion = 70;
+  factionWorldTick(w2);
+  ok(p2.factionRank === 1, `понижение за подозрение: ранг ${p2.factionRank}`);
+  ok(w2.log.some((l) => l.includes('понизила')), 'лог о понижении');
+
+  // войны и мир
+  const w3 = makeWorld(5557);
+  w3.year = 1200;
+  const fa = mkFaction(3, 'Алые');
+  const fb = mkFaction(4, 'Серые');
+  fa.members.push(111, 112, 113, 114, 115, 116, 117, 118);
+  w3.factions.set(3, fa);
+  w3.factions.set(4, fb);
+  factionWorldTick(w3);
+  ok(fa.power === 51, `мощь при8 участниках: ${fa.power} (50+1)`);
+
+  // принудительная война старше5 лет → мир
+  fa.atWarWith.push(4);
+  fb.atWarWith.push(3);
+  w3.flags['war_3_4'] = 1194;
+  factionWorldTick(w3);
+  ok(fa.atWarWith.length === 0 && fb.atWarWith.length === 0, 'через5 лет войны — мир');
+  ok(fa.history.some((h) => h.includes('мир')), 'мир в истории фракции');
+
+  // новые войны реально случаются (отдельный RNG,120 лет)
+  const w4 = makeWorld(5558);
+  const fc = mkFaction(5, 'Клинки');
+  const fd = mkFaction(6, 'Щиты');
+  w4.factions.set(5, fc);
+  w4.factions.set(6, fd);
+  let anyWar = false;
+  for (let k = 1; k <= 120 && !anyWar; k++) {
+    w4.year = 1100 + k;
+    factionWorldTick(w4);
+    anyWar = fc.atWarWith.length > 0 || fd.atWarWith.length > 0;
+  }
+  ok(anyWar, 'за120 лет война хотя бы одна случилась');
 }
 
 if (failed) {

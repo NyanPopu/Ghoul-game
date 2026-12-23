@@ -1078,6 +1078,8 @@ export function yearTick(w: W): YearResult {
 
   // миграция: народ едет из бедных и опасных регионов в благополучные
   migratePopulation(w);
+  // фракции: ранги, мощь, войны
+  factionWorldTick(w);
 
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
   if (player && player.died == null) checkSecretForm(w, player);
@@ -1729,6 +1731,89 @@ export function applyApproval(w: W, rg: RegionObj, gov: Person): void {
   // память толпы дрейфует к норме
   const drift = appr > 50 ? -2 : appr < 50 ? 2 : 0;
   w.flags[`appr_${rg.id}`] = clamp(appr + drift, 0, 100);
+}
+
+/** Годовая жизнь фракций: ранги игрока за заслуги/подозрения, мощь фракций, войны и мир. */
+export function factionWorldTick(w: W): void {
+  const year = w.year;
+  const player = w.playerId != null ? w.people.get(w.playerId) : null;
+
+  // — ранги игрока: исключение → понижение → повышение —
+  if (player && player.died == null && player.factionId != null) {
+    const f = w.factions.get(player.factionId);
+    if (f) {
+      const susp = player.stats.suspicion;
+      if (susp >= 90) {
+        f.members = f.members.filter((id) => id !== player.id);
+        f.history.push(`${year}: исключили ${player.name} ${player.surname}.`);
+        player.factionId = null;
+        player.factionRank = 0;
+        recordHistory(w, 'Фракция', `Исключён: ${f.name}`, 'Фракция отвергла тебя из-за подозрений.', [player.id]);
+        bioLine(w, player, `Исключён(а) из фракции «${f.name}».`);
+        logLine(w, `🚫 Фракция «${f.name}» исключила тебя (подозрение ${Math.round(susp)}).`);
+      } else {
+        const dKey = `fdemote_${f.id}`;
+        const pKey = `fpromo_${f.id}`;
+        const cd = (key: string) => ((w.flags[key] as number) ?? -99999) <= year - 3;
+        if (susp >= 60 || (player.stats.influence < 10 && player.factionRank >= 2)) {
+          if (player.factionRank > 0 && cd(dKey)) {
+            player.factionRank -= 1;
+            w.flags[dKey] = year;
+            f.history.push(`${year}: ${player.name} понижен(а) в ранге.`);
+            logLine(w, `⬇️ Фракция «${f.name}» понизила тебя: ${f.ranks[player.factionRank]}.`);
+          }
+        } else if (player.factionRank < 4 && player.stats.influence >= 30 + player.factionRank * 15 && cd(pKey)) {
+          player.factionRank += 1;
+          w.flags[pKey] = year;
+          f.history.push(`${year}: ${player.name} произведён(а) в «${f.ranks[player.factionRank]}».`);
+          bioLine(w, player, `Новый ранг во фракции «${f.name}»: ${f.ranks[player.factionRank]}.`);
+          logLine(w, `⬆️ Фракция «${f.name}» повысила тебя: ${f.ranks[player.factionRank]}.`);
+        }
+      }
+    }
+  }
+
+  // — жизнь фракций: мощь, репутация, войны —
+  for (const f of w.factions.values()) {
+    f.power = clamp(f.power + (f.members.length >= 8 ? 1 : f.members.length <= 2 ? -1 : 0));
+    if (f.rep > 0) f.rep -= 1;
+    else if (f.rep < 0) f.rep += 1;
+
+    // мир через5 лет войны (флаг начала войны)
+    for (const otherId of [...f.atWarWith]) {
+      const a = Math.min(f.id, otherId);
+      const b = Math.max(f.id, otherId);
+      const started = (w.flags[`war_${a}_${b}`] as number) ?? year;
+      if (year - started >= 5) {
+        const other = w.factions.get(otherId);
+        f.atWarWith = f.atWarWith.filter((x) => x !== otherId);
+        if (other) other.atWarWith = other.atWarWith.filter((x) => x !== f.id);
+        f.history.push(`${year}: мир с ${other?.name ?? '?'}.`);
+        if (other) other.history.push(`${year}: мир с ${f.name}.`);
+        delete w.flags[`war_${a}_${b}`];
+        if (player && (player.factionId === f.id || player.factionId === otherId)) {
+          logLine(w, `🕊 Мир: ${f.name} и ${other?.name} заключили мир.`);
+        }
+      }
+    }
+
+    // новая война — отдельный поток RNG (не двигает основную последовательность)
+    if (f.atWarWith.length === 0) {
+      const frng = makeRng((w.seed + year * 733 + f.id * 131) >>> 0);
+      const targets = [...w.factions.values()].filter((o) => o.id !== f.id && o.atWarWith.length === 0);
+      if (targets.length && frng.chance(0.06)) {
+        const other = frng.pick(targets);
+        f.atWarWith.push(other.id);
+        other.atWarWith.push(f.id);
+        w.flags[`war_${Math.min(f.id, other.id)}_${Math.max(f.id, other.id)}`] = year;
+        f.history.push(`${year}: война с ${other.name}.`);
+        other.history.push(`${year}: война с ${f.name}.`);
+        if (player && (player.factionId === f.id || player.factionId === other.id)) {
+          logLine(w, `⚔️ Война: ${f.name} против ${other.name}!`);
+        }
+      }
+    }
+  }
 }
 
 /** Миграция: народ уходит из бедных и опасных регионов в богатые и безопасные. */
