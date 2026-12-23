@@ -911,6 +911,9 @@ export function yearTick(w: W): YearResult {
   // мировые события
   worldEvent(w, rng, lines);
 
+  // стихийные бедствия — отдельный поток RNG, чтобы не сдвигать основную последовательность
+  disasterTick(w, makeRng((w.seed + w.year * 613 + 17) >>> 0), lines);
+
   // рост населения регионов
   for (const r of w.regions) {
     r.population = Math.max(20, r.population + rng.range(-4, 9));
@@ -1254,6 +1257,96 @@ export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; mileston
   }
   void rng;
   return { msg, milestone };
+}
+
+// ─── Стихийные бедствия: голод, пожары, эпидемии, бури ──────────────────────
+
+interface DisasterDef {
+  kind: string;
+  icon: string;
+  name: string;
+  applyRegion: (r: { wealth: number; danger: number; population: number }) => void;
+}
+
+const DISASTERS: DisasterDef[] = [
+  { kind: 'famine', icon: '🌾', name: 'Голод', applyRegion: (r) => { r.wealth -= 12; r.danger += 4; } },
+  { kind: 'fire', icon: '🔥', name: 'Пожар', applyRegion: (r) => { r.wealth -= 8; r.population = Math.max(20, r.population - 15); } },
+  { kind: 'plague', icon: '☠️', name: 'Эпидемия', applyRegion: (r) => { r.wealth -= 6; r.danger += 8; r.population = Math.max(20, r.population - 20); } },
+  { kind: 'storm', icon: '⛈️', name: 'Сильная буря', applyRegion: (r) => { r.wealth -= 5; r.danger += 5; } },
+  { kind: 'bandits', icon: '🗡️', name: 'Налёт бандитов', applyRegion: (r) => { r.danger += 10; r.wealth -= 5; } },
+  { kind: 'boom', icon: '💎', name: 'Жила руды', applyRegion: (r) => { r.wealth += 10; } },
+];
+
+/** Применить конкретное бедствие к региону (и игроку, если он там). */
+export function applyDisaster(w: W, rng: Rng, lines: string[], kind: string, regionId: string): void {
+  const d = DISASTERS.find((x) => x.kind === kind);
+  const r = w.regions.find((x) => x.id === regionId);
+  if (!d || !r) return;
+  d.applyRegion(r);
+  r.wealth = clamp(r.wealth, 0, 100);
+  r.danger = clamp(r.danger, 0, 100);
+  r.history.push(`${w.year}: ${d.icon} ${d.name}.`);
+  const player = w.playerId != null ? w.people.get(w.playerId) : null;
+  const here = player && player.died == null && player.location === regionId;
+  let tail = '';
+  if (here) {
+    switch (d.kind) {
+      case 'famine':
+        player.needs.mood = clamp(player.needs.mood - 12);
+        player.money = Math.max(0, player.money - Math.min(player.money, 1000));
+        tail = ' Ты пострадал(а): настроение −12, −$1000.';
+        break;
+      case 'fire':
+        player.money = Math.max(0, player.money - Math.min(player.money, 2000));
+        player.stats.health = clamp(player.stats.health - 5, 1, 100);
+        tail = ' Ты пострадал(а): −$2000, здоровье −5.';
+        break;
+      case 'plague':
+        player.stats.health = clamp(player.stats.health - 12, 1, 100);
+        player.needs.mood = clamp(player.needs.mood - 8);
+        tail = ' Ты заболел(а): здоровье −12, настроение −8.';
+        break;
+      case 'storm':
+        player.stats.health = clamp(player.stats.health - 6, 1, 100);
+        player.money = Math.max(0, player.money - Math.min(player.money, 800));
+        tail = ' Ты пострадал(а): здоровье −6, −$800.';
+        break;
+      case 'bandits':
+        player.money = Math.max(0, player.money - Math.min(player.money, 1500));
+        player.stats.health = clamp(player.stats.health - 6, 1, 100);
+        tail = ' Ты ограблен(а): −$1500, здоровье −6.';
+        break;
+      case 'boom':
+        player.money += 1500;
+        tail = ' Ты подобрал(а) кусок руды: +$1500.';
+        break;
+    }
+    bioLine(w, player, `Пережил(а) бедствие: ${d.name} в ${r.name}.`);
+  }
+  // эпидемия забирает жителей региона
+  if (d.kind === 'plague') {
+    const victims = [...w.people.values()].filter((x) => x.died == null && !x.isPlayer && x.location === regionId).slice(0, 2);
+    for (const v of victims) killPerson(w, rng, v, `Эпидемия: ${r.name}`);
+  }
+  const msg = `${d.icon} Бедствие: ${d.name} в ${r.name}.${tail}`;
+  r.history.push(`${w.year}: ${msg}`);
+  lines.push(msg);
+  logLine(w, msg);
+}
+
+/** Шанс бедствия в этом году (отдельный поток RNG). Возвращает, было ли бедствие. */
+export function disasterTick(w: W, rng: Rng, lines: string[]): boolean {
+  if (!rng.chance(0.18)) return false;
+  const total = DISASTERS.reduce((s, d) => s + (d.kind === 'boom' ? 1 : 2), 0);
+  let roll = rng.range(1, total);
+  let picked = DISASTERS[0];
+  for (const d of DISASTERS) {
+    roll -= d.kind === 'boom' ? 1 : 2;
+    if (roll <= 0) { picked = d; break; }
+  }
+  const r = w.regions[rng.range(0, w.regions.length - 1)];
+  applyDisaster(w, rng, lines, picked.kind, r.id);
+  return true;
 }
 
 // ─── Власть: выборы и управление регионом ───────────────────────────────────

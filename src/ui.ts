@@ -1745,6 +1745,7 @@ export class Game {
             ? `<div class="mini">◆ ${esc(sec)}</div>`
             : `<div class="mini muted">🔒 Тайна не изучена</div>`;
         }).filter((_, i) => true).join('')}
+        ${r.history.length ? `<div class="boxtitle" style="margin-top:8px">Хроника региона</div>` + r.history.slice(-4).reverse().map((h) => `<div class="mini">${esc(h)}</div>`).join('') : ''}
         <div class="boxtitle" style="margin-top:8px">Власть</div>
         ${(() => {
           const gid = governorOf(w, regionId);

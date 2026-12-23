@@ -231,10 +231,12 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   ok(!html.includes('data-act="date_app"'), 'сеть в средневековье недоступна');
   ok(html.includes('бесплатно'), 'есть бесплатный способ');
 
-  // ориентация переключается
+  // ориентация переключается (стартовая случайна: мир создаётся со случайным сидом)
+  const orBefore = (html.match(/Гетеро|Гомо|Би(?![а-яё])/) ?? [''])[0];
   (app.querySelector('[data-act="orient"]') as HTMLElement).click();
   html = app.querySelector('#g-content')?.innerHTML ?? '';
-  ok(html.includes('Би'), `ориентация сменилась: ${html.includes('Би')}`);
+  const orAfter = (html.match(/Гетеро|Гомо|Би(?![а-яё])/) ?? [''])[0];
+  ok(!!orBefore && !!orAfter && orAfter !== orBefore, `ориентация сменилась: ${orBefore} → ${orAfter}`);
 
   // бесплатная попытка: деньги не меняются, кулдаун работает
   const moneyBefore = (app.querySelector('.money-val') as HTMLElement)?.textContent;

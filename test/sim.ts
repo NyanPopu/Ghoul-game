@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -1849,6 +1849,65 @@ console.log('SIM: выборы и власть');
   ok(p.money > 0, `деньги после года: ${p.money}`);
   // регион под властью процветает
   ok(r0.wealth > wealth0 + 7, `богатство региона растёт: ${wealth0} → ${r0.wealth}`);
+}
+
+console.log('SIM: стихийные бедствия');
+{
+  const w = makeWorld(616);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  w.year = 1200;
+  const r = w.regions[0];
+  p.location = r.id;
+
+  // жители региона для эпидемии
+  const npc1 = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: 1160 });
+  npc1.location = r.id;
+  const npc2 = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: false, born: 1165 });
+  npc2.location = r.id;
+
+  const lines: string[] = [];
+
+  // голод: регион беднеет, игрок в регионе теряет
+  p.money = 5000;
+  p.needs.mood = 80;
+  const w0 = r.wealth;
+  const d0 = r.danger;
+  applyDisaster(w, makeRng(3), lines, 'famine', r.id);
+  ok(r.wealth === clamp(w0 - 12, 0, 100) && r.danger === clamp(d0 + 4, 0, 100), `голод: богатство ${w0}→${r.wealth}, опасность ${d0}→${r.danger}`);
+  ok(p.needs.mood === 68 && p.money === 4000, `игрок пострадал: настроение ${Math.round(p.needs.mood)}, деньги ${p.money}`);
+  ok(lines.some((l) => l.includes('Голод')), 'строка бедствия ушла в лог года');
+  ok(r.history.some((h) => h.includes('Голод')), 'запись в хронике региона');
+
+  // эпидемия забирает жителей региона (до 2)
+  applyDisaster(w, makeRng(7), lines, 'plague', r.id);
+  ok(npc1.died != null && npc2.died != null, 'эпидемия унесла жителей региона');
+
+  // игрок вне региона не страдает
+  const other = w.regions[1];
+  p.location = other.id;
+  p.money = 100;
+  p.needs.mood = 50;
+  const hp = p.stats.health;
+  applyDisaster(w, makeRng(2), lines, 'storm', r.id);
+  ok(p.money === 100 && p.needs.mood === 50 && p.stats.health === hp, 'вне региона бедствие не задело');
+
+  // жила руды: игрок в регионе зарабатывает
+  p.location = r.id;
+  p.money = 0;
+  applyDisaster(w, makeRng(1), lines, 'boom', r.id);
+  ok(p.money === 1500, `находка руды: +$${p.money}`);
+
+  // со временем бедствия случаятся (отдельный поток, как в yearTick)
+  let hits = 0;
+  const allLines: string[] = [];
+  for (let y = 1201; y <= 1350; y++) {
+    w.year = y;
+    if (disasterTick(w, makeRng((w.seed + y * 613 + 17) >>> 0), allLines)) hits++;
+  }
+  ok(hits >= 5, `за 150 лет бедствий: ${hits}`);
+  ok(allLines.some((l) => l.includes('Бедствие')), 'строки бедствий формируются');
 }
 
 if (failed) {
