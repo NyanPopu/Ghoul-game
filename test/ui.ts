@@ -376,6 +376,13 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   const carToast = lastToast();
   ok(/Караван|Обоз|Нужно/.test(carToast), `ответ каравана: ${carToast.slice(0, 60)}`);
 
+  // вакцинация в Занятиях
+  const vaxRow = app.querySelector('[data-act="vax"]') as HTMLElement | null;
+  ok(!!vaxRow, 'вакцинация в Занятиях');
+  if (vaxRow) vaxRow.click();
+  const vaxToast = lastToast();
+  ok(/Вакцинация|Нужно|Иммунитет/.test(vaxToast), `ответ вакцинации: ${vaxToast.slice(0, 60)}`);
+
   // региональная цена в магазине
   (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
   const priceHtml = app.querySelector('#g-content')?.innerHTML ?? '';

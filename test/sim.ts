@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor, caravanOdds, runCaravan, tradeWorldTick, useArtifact, relicWorldTick, legendWorldTick, propertyPrice, propertyYear } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor, caravanOdds, runCaravan, tradeWorldTick, useArtifact, relicWorldTick, legendWorldTick, propertyPrice, propertyYear, infectFromEpidemic, epidemicWorldTick } from '../src/sim';
 import { BUSINESS_BY_ID, eraOfYear, PROPERTY_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2731,6 +2731,59 @@ console.log('SIM: недвижимость и регион');
   w.year = 1210;
   propertyYear(w, p);
   ok(countUp() === 2, `в безопасном краю тихо: ${countUp()}`);
+}
+
+console.log('SIM: эпидемии');
+{
+  const w = makeWorld(4141);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1080 });
+  w.playerId = p.id;
+  const rg = w.regions.find((r) => r.id === 'northwood')!;
+  p.location = rg.id;
+
+  // вспышка случается за400 лет
+  let startYear = -1;
+  for (let k = 1; k <= 400 && startYear < 0; k++) {
+    w.year = 1100 + k;
+    epidemicWorldTick(w);
+    if (((w.flags[`epi_${rg.id}`] as number) ?? -1) >= w.year) startYear = w.year;
+  }
+  ok(startYear > 0, `эпидемия началась в ${startYear}`);
+  ok((w.flags[`epi_${rg.id}`] as number) === startYear + 2, `длительность3 года: до ${w.flags[`epi_${rg.id}`]}`);
+
+  // в активный год регион беднеет и пустеет
+  const wealth0 = rg.wealth;
+  const pop0 = rg.population;
+  w.year = startYear + 1;
+  epidemicWorldTick(w);
+  ok(rg.wealth === wealth0 - 1 && rg.population === pop0 - 2, `ущерб: богатство ${wealth0}→${rg.wealth}, народ ${pop0}→${rg.population}`);
+
+  // заражение жителя (поиск рабочего сида)
+  p.illnesses = [];
+  let hit = false;
+  for (let k = 1; k <= 100 && !hit; k++) hit = infectFromEpidemic(w, p, makeRng(k));
+  ok(hit && p.illnesses.length === 1, `заражение: ${p.illnesses.map((x) => x.id).join(',')}`);
+
+  // вакцина — полный иммунитет
+  p.illnesses = [];
+  w.flags[`vax_${p.id}`] = w.year + 3;
+  let anyInfect = false;
+  for (let k = 1; k <= 150; k++) if (infectFromEpidemic(w, p, makeRng(k))) anyInfect = true;
+  ok(!anyInfect, 'вакцина защищает полностью');
+
+  // при3 болезнях не заражается
+  delete w.flags[`vax_${p.id}`];
+  p.illnesses = [{ id: 'flu', sev: 8 }, { id: 'fever', sev: 16 }, { id: 'anemia', sev: 11 }];
+  let infect3 = false;
+  for (let k = 1; k <= 150; k++) if (infectFromEpidemic(w, p, makeRng(k))) infect3 = true;
+  ok(!infect3, 'при3 болезнях не заражается');
+
+  // окончание в последний год
+  p.illnesses = [];
+  w.year = startYear + 2;
+  epidemicWorldTick(w);
+  ok(w.log.some((l) => l.includes(`Эпидемия в ${rg.name} закончилась`)), 'лог об окончании');
 }
 
 if (failed) {

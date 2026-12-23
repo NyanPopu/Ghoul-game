@@ -157,6 +157,66 @@ export function cultWorldTick(w: W): void {
 }
 
 // ─── Караваны и торговые пути ──────────────────────────────────────────────
+// ─── Эпидемии: региональные вспышки заражают жителей ───────────────────────
+function epiRng(w: W, salt: string): Rng {
+  let h = (w.seed ^ 0x9e3779b9) >>> 0;
+  for (let i = 0; i < salt.length; i++) h = (Math.imul(h, 31) + salt.charCodeAt(i)) >>> 0;
+  return makeRng((h ^ w.year) >>> 0);
+}
+
+/** Заражение от эпидемии (отдельный поток). Вакцина даёт полный иммунитет. */
+export function infectFromEpidemic(w: W, p: Person, rng: Rng): boolean {
+  if (((w.flags[`vax_${p.id}`] as number) ?? -99999) >= w.year) return false; // вакцина
+  if (p.illnesses.length >= 3) return false;
+  if (!rng.chance(0.15)) return false;
+  const age = ageOf(w, p);
+  const pool = ILLNESSES.filter((x) => !x.magical && (x.minAge == null || age >= x.minAge));
+  if (!pool.length) return false;
+  const total = pool.reduce((sum, x) => sum + x.freq, 0);
+  let roll = rng.range(1, total);
+  let picked = pool[0];
+  for (const x of pool) {
+    roll -= x.freq;
+    if (roll <= 0) { picked = x; break; }
+  }
+  p.illnesses.push({ id: picked.id, sev: picked.sev });
+  if (p.isPlayer) {
+    w.flags[`sick_${p.id}`] = w.year;
+    logLine(w, `🦠 Заразился(ась) (${picked.name}) во время эпидемии.`);
+  } else bioLine(w, p, `Эпидемия: ${picked.name}.`);
+  return true;
+}
+
+/** Годовая жизнь эпидемий: вспышка в3 года, ущерб региону и жителям. */
+export function epidemicWorldTick(w: W): void {
+  for (const r of w.regions) {
+    const key = `epi_${r.id}`;
+    const end = (w.flags[key] as number) ?? -1;
+    const active = end >= w.year;
+    if (!active) {
+      const erg = epiRng(w, `start_${r.id}`);
+      let chance = 0.05 + (r.danger >= 60 ? 0.04 : 0) - (r.wealth >= 70 ? 0.03 : 0);
+      chance = clamp(chance, 0.01, 0.12);
+      if (erg.chance(chance)) {
+        w.flags[key] = w.year + 2;
+        r.history.push(`${w.year}: эпидемия свирепствовала.`);
+        logLine(w, `🦠 В регионе ${r.name} свирепствует эпидемия (3 года).`);
+      }
+      continue;
+    }
+    // активна: регион беднеет и пустеет
+    r.wealth = clamp(r.wealth - 1);
+    r.population = Math.max(20, r.population - 2);
+    if (end === w.year) logLine(w, `🌱 Эпидемия в ${r.name} закончилась.`);
+    // жители заражаются
+    for (const p of w.people.values()) {
+      if (p.died != null || p.location !== r.id) continue;
+      const prng = epiRng(w, `infect_${r.id}_${p.id}`);
+      infectFromEpidemic(w, p, prng);
+    }
+  }
+}
+
 // ─── Недвижимость: цена, доход и ветшание от состояния региона ─────────────
 /** Цена недвижимости: цена региона со скидкой за опасность края. */
 export function propertyPrice(w: W, regionId: string, base: number): number {
@@ -1313,6 +1373,8 @@ export function yearTick(w: W): YearResult {
   // реликвии и легенды
   relicWorldTick(w);
   legendWorldTick(w);
+  // эпидемии
+  epidemicWorldTick(w);
 
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
   if (player && player.died == null) checkSecretForm(w, player);

@@ -717,7 +717,9 @@ export class Game {
       ${age >= 16 ? `<div class="cardrow" data-act="cult_donate"><div class="cicon">🕯</div>
         <div class="cbody"><div class="ctitle">Пожертвовать культу</div><div class="csub">$500 · власть +3, благосклонность +8</div></div><div class="chev">›</div></div>` : ''}
       ${age >= 16 ? `<div class="cardrow" data-act="cult_ritual"><div class="cicon">🗡</div>
-        <div class="cbody"><div class="ctitle">Ночной обряд</div><div class="csub">−15 энергии · благосклонность +12, подозрение +8</div></div><div class="chev">›</div></div>` : ''}`;
+        <div class="cbody"><div class="ctitle">Ночной обряд</div><div class="csub">−15 энергии · благосклонность +12, подозрение +8</div></div><div class="chev">›</div></div>` : ''}
+      ${age >= 16 ? `<div class="cardrow" data-act="vax"><div class="cicon">💉</div>
+        <div class="cbody"><div class="ctitle">Вакцинация</div><div class="csub">$800 · полный иммунитет от эпидемий на5 лет</div></div><div class="chev">›</div></div>` : ''}`;
 
     const kidActs = `
       ${age >= 1 ? '<div class="cardrow" data-act="cling"><div class="cicon">👶</div><div class="cbody"><div class="ctitle">Обнимать родителей</div><div class="csub">Настроение, семья, стабильность</div></div><div class="chev">›</div></div>' : ''}
@@ -2368,6 +2370,14 @@ export class Game {
         p.stats.health = clamp(p.stats.health + 2, 1, 100);
         msg = '😴 Выспался(ась): +45 энергии, +6 настроения, +2 здоровья.';
         break;
+      case 'vax': {
+        if (p.money < 800) { this.toast('Нужно $800'); return; }
+        if (((w.flags[`vax_${p.id}`] as number) ?? -99999) >= w.year) { this.toast('Иммунитет ещё действует'); return; }
+        p.money -= 800;
+        w.flags[`vax_${p.id}`] = w.year + 5;
+        msg = '💉 Вакцинация: полный иммунитет от эпидемий на5 лет.';
+        break;
+      }
       case 'cult_donate':
       case 'cult_ritual': {
         msg = cultAction(w, p, act === 'cult_donate' ? 'donate' : 'ritual');
