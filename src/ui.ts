@@ -1,12 +1,12 @@
 // ─── Интерфейс в стиле BitLife-скриншотов: синяя шапка, серые секции, карточки
 import { clamp, fmtMoney, type Rng } from './core';
-import { BUSINESSES, BUSINESS_BY_ID, CALLINGS, DATE_METHODS, ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES, type DateMethod } from './data';
+import { BUSINESSES, BUSINESS_BY_ID, CALLINGS, DATE_METHODS, ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES, illnessById, type DateMethod } from './data';
 import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  bizIncome, canRunForOffice, craftArtifact, governorAction, governorOf, openBusiness, priceInRegion, runForOffice, sellBusiness, travelArrival, updateGoals, upgradeBusiness, vocationWork, yearTick, type World,
+  bizIncome, canRunForOffice, careForRelative, craftArtifact, governorAction, governorOf, openBusiness, priceInRegion, runForOffice, sellBusiness, travelArrival, updateGoals, upgradeBusiness, visitFamily, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -578,6 +578,23 @@ export class Game {
       ${section('Дети', children)}
       ${section('Братья и сёстры', siblings)}
       ${section('Друзья', friends)}
+      ${(() => {
+        if (ageOf(w, p) < 16) return '';
+        const sick = [...parents, ...children, ...spouses, ...siblings, ...friends].filter((x) => x.died == null && x.illnesses.length > 0);
+        const kinAlive = [...parents, ...children, ...spouses, ...siblings].some((x) => x.died == null);
+        if (!sick.length && !kinAlive) return '';
+        return `
+      <div class="sectionbar sub">🩺 Забота</div>
+      ${sick.map((x) => {
+        const worst = [...x.illnesses].sort((a, b) => b.sev - a.sev)[0];
+        const d = illnessById(worst.id);
+        return `<div class="cardrow"><div class="cicon">🤒</div>
+          <div class="cbody"><div class="ctitle">${esc(x.name)} ${esc(x.surname)}</div>
+          <div class="csub">${esc(d?.name ?? 'болезнь')} · тяжесть ${worst.sev} · лечение ${fmtMoney(d?.price ?? 1500)}</div></div>
+          <button class="mbtn small" data-cure="${x.id}">Лечить</button></div>`;
+      }).join('')}
+      ${kinAlive ? '<div class="row-actions"><button class="mbtn small" data-visit>🏠 Навестить близких (−$100, −10 энергии)</button></div>' : ''}`;
+      })()}
       ${section('Бывшие', exes)}
       ${section('Покинувшие мир', dead)}
       ${this.willHtml(w, p)}
@@ -1248,6 +1265,21 @@ export class Game {
           this.renderGame();
         }
       }
+    }));
+
+    // забота о близких
+    this.root.querySelectorAll('[data-cure]').forEach((el) => el.addEventListener('click', () => {
+      const id = parseInt((el as HTMLElement).dataset.cure!, 10);
+      const msg = careForRelative(w, this.rng, p, id);
+      this.toast(msg);
+      this.beep(msg.includes('вылечен') ? 'event' : 'click');
+      this.renderGame();
+    }));
+    this.root.querySelectorAll('[data-visit]').forEach((el) => el.addEventListener('click', () => {
+      const msg = visitFamily(w, p);
+      this.toast(msg);
+      this.beep();
+      this.renderGame();
     }));
 
     // имущество

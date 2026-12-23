@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -1973,6 +1973,48 @@ console.log('SIM: кузница чудес и региональные цены
   r.wealth = 50;
   const mid = priceInRegion(w, r.id, 10000);
   ok(poor < 10000 && rich > 10000 && poor < mid && mid < rich, `цены: бедный ${poor} < средний ${mid} < богатый ${rich}`);
+}
+
+console.log('SIM: забота о близких');
+{
+  const w = makeWorld(555);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  w.year = 1200;
+  const sibling = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: 1182 });
+  sibling.illnesses.push({ id: 'flu', sev: 8 });
+
+  // нет денег
+  p.money = 0;
+  let m = careForRelative(w, makeRng(1), p, sibling.id);
+  ok(m.includes('не хватает'), `без денег: ${m}`);
+
+  // лечение списывает цену гриппа (500) и либо вылечивает, либо снижает тяжесть
+  p.money = 100000;
+  m = careForRelative(w, makeRng(2), p, sibling.id);
+  ok(p.money === 100000 - 500, `цена лечения списана: ${p.money}`);
+  const still = sibling.illnesses[0];
+  ok(!still || still.sev < 8, `болезнь вылечена или ослаблена: ${still ? `тяжесть ${still.sev}` : 'вылечен'}`);
+  ok(m.includes('🩺'), `ответ: ${m.slice(0, 60)}`);
+
+  // здоровому — нечего лечить
+  sibling.illnesses = [];
+  m = careForRelative(w, makeRng(1), p, sibling.id);
+  ok(m.includes('не болеет'), `здоров: ${m}`);
+
+  // визит: деньги, энергия, настроение, кулдаун года
+  p.parents.push(sibling.id); // делаем сестру «близким» для визита
+  sibling.needs.mood = 40;
+  p.money = 1000;
+  p.needs.energy = 60;
+  const mood0 = sibling.needs.mood;
+  m = visitFamily(w, p);
+  ok(p.money === 900 && p.needs.energy === 50, `визит стоил: деньги ${p.money}, энергия ${Math.round(p.needs.energy)}`);
+  ok(sibling.needs.mood === mood0 + 8, `настроение близкого: ${mood0} → ${Math.round(sibling.needs.mood)}`);
+  ok(m.includes('Навестил'), `ответ: ${m}`);
+  m = visitFamily(w, p);
+  ok(m.includes('уже навещал'), `кулдаун года: ${m}`);
 }
 
 if (failed) {

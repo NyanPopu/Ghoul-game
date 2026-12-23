@@ -1259,6 +1259,49 @@ export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; mileston
   return { msg, milestone };
 }
 
+// ─── Забота о близких: лечение родных и визиты ──────────────────────────────
+
+/** Оплатить лечение болезни близкого. */
+export function careForRelative(w: W, rng: Rng, p: Person, targetId: number): string {
+  const t = w.people.get(targetId);
+  if (!t || t.died != null) return 'Этого человека больше нет.';
+  if (!t.illnesses.length) return `${t.name} ${t.surname} не болеет.`;
+  const worst = [...t.illnesses].sort((a, b) => b.sev - a.sev)[0];
+  const def = illnessById(worst.id);
+  const price = def?.price ?? 1500;
+  if (p.money < price) return `Лечение «${def?.name ?? 'болезни'}» стоит ${fmtMoney(price)} — не хватает.`;
+  p.money -= price;
+  const res = cureIllness(t, rng, 0.15);
+  if (res.cured) {
+    bioLine(w, p, `Оплатил(а) лечение ${t.name} ${t.surname}: ${res.cured}.`);
+    return `🩺 ${t.name} ${t.surname} вылечен(а) от «${res.cured}» — ${fmtMoney(price)}.`;
+  }
+  bioLine(w, p, `Оплатил(а) лечение ${t.name} ${t.surname}, но лучше не стало.`);
+  return `🩺 Лечение ${t.name} не помогло (тяжесть спала) — ${fmtMoney(price)}.`;
+}
+
+/** Навестить близких раз в год: всем живым родным +8 настроения, тебе +4. */
+export function visitFamily(w: W, p: Person): string {
+  if (((w.flags[`visit_${p.id}`] as number) ?? -1) > w.year) return 'В этом году ты уже навещал(а) близких.';
+  const kinIds = new Set([...p.parents, ...p.children, ...p.spouseIds]);
+  for (const par of p.parents) {
+    const parent = w.people.get(par);
+    if (parent) for (const s of parent.children) kinIds.add(s);
+  }
+  const alive = [...kinIds].map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null && x.id !== p.id);
+  if (!alive.length) return 'Близкие не найдены.';
+  if (p.money < 100) return 'Нужно $100 на угощение.';
+  if (p.needs.energy < 10) return 'Нужно 10 энергии.';
+  p.money -= 100;
+  p.needs.energy = clamp(p.needs.energy - 10);
+  p.needs.mood = clamp(p.needs.mood + 4);
+  p.stats.xp += 5;
+  for (const x of alive) x.needs.mood = clamp(x.needs.mood + 8);
+  w.flags[`visit_${p.id}`] = w.year + 1;
+  bioLine(w, p, `Навестил(а) близких (${alive.length} чел.).`);
+  return `🏠 Навестил(а) ${alive.length} близких: их настроение +8, твоё +4.`;
+}
+
 // ─── Кузница чудес: рукотворные артефакты ───────────────────────────────────
 
 const CRAFT_TIERS = {

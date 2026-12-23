@@ -312,6 +312,19 @@ console.log('UI: знакомства — эпоха, ориентация, сп
     ok(/Не хватает|открыто/.test(bizToast), `попытка открыть дело: ${bizToast.slice(0, 70)}`);
   }
 
+  // семья: забота — визит близких кликабелен с 16
+  (app.querySelector('[data-tab="family"]') as HTMLElement).click();
+  const famHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(famHtml.includes('Родители'), 'семья: родители на месте');
+  const visitBtn = app.querySelector('[data-visit]') as HTMLElement | null;
+  if (visitBtn) {
+    visitBtn.click();
+    const visitToast = lastToast();
+    ok(/Навестил|Нужно|уже навещал/.test(visitToast), `визит: ${visitToast.slice(0, 60)}`);
+  } else {
+    ok(famHtml.includes('Семья ещё не создана') || famHtml.includes('Покинувшие'), 'семья есть, кнопки визита нет — допустимо');
+  }
+
   // кузница: секция и гейт по магии
   (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
   const actHtml2 = app.querySelector('#g-content')?.innerHTML ?? '';
