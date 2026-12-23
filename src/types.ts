@@ -282,6 +282,8 @@ export interface OptionNeeds {
   min?: number;
   rep?: keyof RepAxes;
   repMin?: number;
+  /** Требуемый уровень энергии (блокируется при вымотанности). */
+  energy?: number;
 }
 
 export interface EventOption {

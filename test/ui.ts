@@ -351,6 +351,8 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   ok(restToast.includes('Выспался'), `тост отдыха: ${restToast.slice(0, 60)}`);
   const e1 = readEnergy();
   ok(e0 >= 0 && e1 >= e0 && e1 <= 100, `энергия ${e0} → ${e1}`);
+  const lifeAfter = app.querySelector('#g-content')?.textContent ?? '';
+  ok(!lifeAfter.includes('Вымотан:'), 'после отдыха предупреждения о вымотанности нет');
 
   // региональная цена в магазине
   (app.querySelector('[data-tab="assets"]') as HTMLElement).click();

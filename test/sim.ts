@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2198,6 +2198,31 @@ console.log('SIM: сон, усталость и бодрость');
   ok(p2.needs.energy >= 85, `выспался: энергия ${Math.round(p2.needs.energy)} (90 − расход + 14)`);
   ok(p2.stats.health === 63, `бодрость: здоровье 60 → ${p2.stats.health} (+3)`);
   ok(p2.needs.mood === 55, `бодрость: настроение 50 → ${Math.round(p2.needs.mood)} (еда +2, бодрость +3)`);
+}
+
+console.log('SIM: усталость на работе и гейты энергии');
+{
+  const w = makeWorld(3131);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+
+  p.needs.energy = 10;
+  let out = workOutput(p);
+  ok(out.payMult === 0.85 && out.xp === 8 && out.promoBonus === -0.04, `вымотан: зарплата×${out.payMult}, опыт ${out.xp}, повышение ${out.promoBonus}`);
+  p.needs.energy = 50;
+  out = workOutput(p);
+  ok(out.payMult === 1 && out.xp === 15 && out.promoBonus === 0, 'норма: без штрафов и бонусов');
+  p.needs.energy = 90;
+  out = workOutput(p);
+  ok(out.promoBonus === 0.07 && out.xp === 15, 'бодрый: шанс повышения +0.07');
+
+  // физические варианты событий требуют энергию
+  const danger = PLAYER_EVENTS.find((e) => e.id === 'local_danger');
+  const fight = danger?.options.find((o) => o.label === 'Дать отпор');
+  ok(fight?.needs?.energy === 15, `«Дать отпор» требует 15 энергии: ${fight?.needs?.energy}`);
+  const collector = PLAYER_EVENTS.find((e) => e.id === 'debt_collector');
+  const flee = collector?.options.find((o) => o.label === 'Сбежать');
+  ok(flee?.needs?.energy === 15, `«Сбежать» требует 15 энергии: ${flee?.needs?.energy}`);
 }
 
 if (failed) {

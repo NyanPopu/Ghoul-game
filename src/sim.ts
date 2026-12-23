@@ -29,6 +29,13 @@ export function bioLine(w: W, p: Person, text: string): void {
   if (p.isPlayer) w.playerChronicle.push(`${w.year}: ${text}`);
 }
 
+/** Выход на работе по уровню энергии: вымотан платит меньше и растёт медленнее, бодрый — шанс повышения выше. */
+export function workOutput(p: Person): { payMult: number; xp: number; promoBonus: number } {
+  if (p.needs.energy < 15) return { payMult: 0.85, xp: 8, promoBonus: -0.04 };
+  if (p.needs.energy >= 80) return { payMult: 1, xp: 15, promoBonus: 0.07 };
+  return { payMult: 1, xp: 15, promoBonus: 0 };
+}
+
 // ─── Потребности ────────────────────────────────────────────────────────────
 function tickNeeds(w: W, rng: Rng, p: Person): void {
   const age = ageOf(w, p);
@@ -261,10 +268,12 @@ function tickJob(w: W, rng: Rng, p: Person): void {
     if (job) {
       const statVal = (p.stats as unknown as Record<string, number>)[job.stat] ?? 30;
       const era = eraOfYear(w.year);
+      const out = workOutput(p);
       const mult = (1 + p.careerLevel * 0.4 + statVal / 200) * era.tech;
-      p.money += Math.round(job.pay * mult);
-      p.stats.xp += 15;
-      if (p.careerLevel < 5 && rng.chance(0.08 + statVal / 800)) {
+      p.money += Math.round(job.pay * mult * out.payMult);
+      p.stats.xp += out.xp;
+      // один rng.chance — та же последовательность, но вероятность зависит от бодрости
+      if (p.careerLevel < 5 && rng.chance(0.08 + statVal / 800 + out.promoBonus)) {
         p.careerLevel++;
         bioLine(w, p, `Повышение на работе: ${job.name}.`);
         if (p.isPlayer) logLine(w, `Повышение! Теперь ты ${job.name} (ур.${p.careerLevel}).`);

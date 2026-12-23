@@ -510,6 +510,7 @@ export class Game {
         <div class="traits">${p.traits.map((t) => `<span class="tag">${esc(TRAITS[t]?.name ?? t)}</span>`).join('')}</div>
       </div>
       ${this.statsBars(p)}
+      ${p.needs.energy < 15 ? '<div class="mini" style="color:#d93025;margin:2px 12px 6px">😴 Вымотан: физические варианты в событиях заблокированы — поможет «Выспаться» в Занятиях.</div>' : ''}
       ${this.gaugesHtml(p)}
       <div class="box">
         <div class="boxtitle">Сезон · ${SEASONS[w.year % 4]}</div>
@@ -1516,8 +1517,9 @@ export class Game {
   }
 
   /** null = можно; иначе текст требования. */
-  private gateLabel(p: Person, needs?: { trait?: string; stat?: string; min?: number; rep?: keyof Person['rep']; repMin?: number }): string | null {
+  private gateLabel(p: Person, needs?: { trait?: string; stat?: string; min?: number; rep?: keyof Person['rep']; repMin?: number; energy?: number }): string | null {
     if (!needs) return null;
+    if (needs.energy != null && p.needs.energy < needs.energy) return `ты вымотан: нужно ${needs.energy} энергии (сейчас ${Math.round(p.needs.energy)})`;
     if (needs.trait && !p.traits.includes(needs.trait)) return `нужна черта: ${TRAITS[needs.trait]?.name ?? needs.trait}`;
     if (needs.stat && needs.min != null) {
       const v = (p.stats as unknown as Record<string, number>)[needs.stat] ?? 0;

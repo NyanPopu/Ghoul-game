@@ -472,7 +472,7 @@ export const PLAYER_EVENTS: Ev[] = [
           p.stats.suspicion = clamp(p.stats.suspicion - 5);
           return [`Отдал(а) $${loss} — отпустили. Настроение −5.`];
         } },
-      { label: 'Дать отпор', apply: (w, rng, p) => {
+      { label: 'Дать отпор', needs: { energy: 15 }, apply: (w, rng, p) => {
           if (rng.chance(0.3 + p.stats.strength / 250)) {
             const loot = rng.range(50, 300);
             p.money += loot;
@@ -582,7 +582,7 @@ export const PLAYER_EVENTS: Ev[] = [
           p.needs.mood = clamp(p.needs.mood - 4);
           return [`Отдал(а) ${fmtMoney(pay)}${p.debt === 0 ? ' — долг закрыт' : `, осталось ${fmtMoney(p.debt)}`}. Настроение −4.`];
         } },
-      { label: 'Сбежать', hint: 'ловкость 60+ и удача', apply: (w, rng, p) => {
+      { label: 'Сбежать', hint: 'ловкость 60+ и удача', needs: { energy: 15 }, apply: (w, rng, p) => {
           if (p.stats.agility >= 60 && rng.chance(0.6)) {
             p.debt = Math.round((p.debt ?? 0) * 1.2);
             p.stats.suspicion = clamp(p.stats.suspicion + 8);
@@ -795,7 +795,7 @@ export const PLAYER_EVENTS: Ev[] = [
           return [`Штраф $${fine} ушёл в казну. Подозрение упало.`];
         } },
       { label: 'Отсидеть срок', apply: (w, rng, p) => jailTime(w, p, rng.range(1, 3)) },
-      { label: 'Сбежать', needs: { stat: 'agility', min: 60 }, apply: (w, rng, p) => {
+      { label: 'Сбежать', needs: { stat: 'agility', min: 60, energy: 15 }, apply: (w, rng, p) => {
           if (rng.chance(0.45 + p.stats.agility / 400)) {
             p.stats.suspicion = clamp(p.stats.suspicion + 10);
             const region = rng.pick(w.regions);
