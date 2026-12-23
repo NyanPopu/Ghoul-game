@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  bizIncome, canRunForOffice, governorAction, governorOf, openBusiness, runForOffice, sellBusiness, travelArrival, updateGoals, upgradeBusiness, vocationWork, yearTick, type World,
+  bizIncome, canRunForOffice, craftArtifact, governorAction, governorOf, openBusiness, priceInRegion, runForOffice, sellBusiness, travelArrival, updateGoals, upgradeBusiness, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -714,10 +714,24 @@ export class Game {
           <div class="csub">Прогресс ${prog}/45 · талант ${statVal} ${statVal >= 70 ? '(+2/год)' : '(+1/год)'} · −15 энергии · раз в год</div></div><div class="chev">›</div></div>`;
         })()}` : '';
 
+    const forge = age >= 16 ? `
+      <div class="sectionbar sub">✨ Кузница чудес</div>
+      <div class="mini" style="margin:4px 12px">Магия ${Math.round(p.stats.magic)} · сжигает 20 энергии и материалы — шанс растёт с магией и интеллектом.</div>
+      <div class="cardrow" data-act="craft_simple"><div class="cicon">🕯️</div>
+        <div class="cbody"><div class="ctitle">Простой оберег</div>
+        <div class="csub">Магия 30+ · $2000 · сила 2</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="craft_art"><div class="cicon">🔮</div>
+        <div class="cbody"><div class="ctitle">Мастерский артефакт</div>
+        <div class="csub">Магия 50+ · $10 000 · сила 4</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="craft_grand"><div class="cicon">🌟</div>
+        <div class="cbody"><div class="ctitle">Великое творение</div>
+        <div class="csub">Магия 70+ · $40 000 · сила 7</div></div><div class="chev">›</div></div>` : '';
+
     return `
       <div class="sectionbar sub">${def.icon} Способности (${def.name})</div>
       ${abilityRows || '<div class="empty">У твоей природы пока нет открытых способностей.</div>'}
       ${vocation}
+      ${forge}
       <div class="sectionbar sub">Занятия</div>
       ${age < 6 ? kidActs : selfImprove}`;
   }
@@ -915,7 +929,7 @@ export class Game {
         <div class="cardrow" data-buy="${pr.id}">
           <div class="cicon">🏗️</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
-            <div class="csub">${fmtMoney(pr.price)}${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
+            <div class="csub">${fmtMoney(priceInRegion(w, p.location, pr.price))} · цена региона${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
           <div class="chev">›</div>
         </div>`).join('') || '<div class="empty">В этом регионе нет предложений.</div>'}
       <div class="sectionbar sub">Всегда в продаже</div>
@@ -1243,11 +1257,12 @@ export class Game {
       if (!pr) return;
       const eIdx = ERAS.indexOf(eraOfYear(w.year));
       if (eIdx < (pr.eraFrom ?? 0) || (pr.eraTo != null && eIdx > pr.eraTo)) { this.toast('Недоступно в эту эпоху'); return; }
-      if (p.money < pr.price) { this.toast('Не хватает денег'); return; }
-      p.money -= pr.price;
+      const price = pr.region === '__global__' ? pr.price : priceInRegion(w, p.location, pr.price);
+      if (p.money < price) { this.toast(`Не хватает ${fmtMoney(price - p.money)}`); return; }
+      p.money -= price;
       p.properties.push(pr.id);
-      p.bio.push({ year: w.year, text: `Купил(а) «${pr.name}».` });
-      this.toast(`Куплено: ${pr.name}`);
+      p.bio.push({ year: w.year, text: `Купил(а) «${pr.name}» за ${fmtMoney(price)}.` });
+      this.toast(`Куплено: ${pr.name} — ${fmtMoney(price)}`);
       this.beep();
       this.renderGame();
     }));
@@ -2255,6 +2270,12 @@ export class Game {
         p.stats.intelligence = clamp(p.stats.intelligence + 2);
         p.needs.mood = clamp(p.needs.mood + 3);
         msg = 'Сказки перед сном: интеллект +2, настроение +3.';
+        break;
+      }
+      case 'craft_simple':
+      case 'craft_art':
+      case 'craft_grand': {
+        msg = craftArtifact(w, this.rng, p, act.slice(6) as 'simple' | 'art' | 'grand');
         break;
       }
       case 'biz_upgrade': {

@@ -1,12 +1,12 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, fmtMoney, makeRng, type Rng } from './core';
-import { BUSINESS_BY_ID, CALLINGS, CRESTS, ERAS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG, type BusinessDef } from './data';
+import { ARTIFACT_CATALOG, BUSINESS_BY_ID, CALLINGS, CRESTS, ERAS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG, type BusinessDef } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   addRel, ageOf, ensureRel, lifespanOf, personAlive,
   spawnChild, worldRng, type World,
 } from './model';
-import type { GameEvent, Person, World as W, Faction } from './types';
+import type { Artifact, GameEvent, Person, World as W, Faction } from './types';
 import { RACE_STORIES } from './events';
 
 export { ageOf, addRel, ensureRel, getRel, personAlive } from './model';
@@ -1257,6 +1257,59 @@ export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; mileston
   }
   void rng;
   return { msg, milestone };
+}
+
+// ─── Кузница чудес: рукотворные артефакты ───────────────────────────────────
+
+const CRAFT_TIERS = {
+  simple: { magic: 30, cost: 2000, power: 2, base: 0.55, label: 'Простой оберег' },
+  art: { magic: 50, cost: 10000, power: 4, base: 0.45, label: 'Мастерский артефакт' },
+  grand: { magic: 70, cost: 40000, power: 7, base: 0.35, label: 'Великое творение' },
+} as const;
+export type CraftTier = keyof typeof CRAFT_TIERS;
+
+export function craftArtifact(w: W, rng: Rng, p: Person, tier: CraftTier): string {
+  const t = CRAFT_TIERS[tier];
+  if (ageOf(w, p) < 16) return 'Кузница — с 16 лет.';
+  if (p.stats.magic < t.magic) return `Нужна магия ${t.magic} (сейчас ${Math.round(p.stats.magic)}).`;
+  if (p.money < t.cost) return `Материалы стоят ${fmtMoney(t.cost)} — не хватает.`;
+  p.money -= t.cost;
+  p.needs.energy = clamp(p.needs.energy - 20);
+  const chance = clamp(t.base + (p.stats.magic - t.magic) / 200 + p.stats.intelligence / 500, 0.15, 0.9);
+  if (!rng.chance(chance)) {
+    p.stats.xp += 5;
+    bioLine(w, p, 'Кузница: работа пошла в брак.');
+    return `🛠️ Работа пошла в брак (шанс был ${Math.round(chance * 100)}%) — −${fmtMoney(t.cost)}, −20 энергии.`;
+  }
+  const kind = rng.pick(Object.keys(ARTIFACT_EFFECTS));
+  const pool = ARTIFACT_CATALOG.filter((x) => x.kind === kind);
+  const tpl = pool.length ? rng.pick(pool) : null;
+  const id = (w.flags['crafted_seq'] as number) ?? 500000;
+  w.flags['crafted_seq'] = id + 1;
+  const art: Artifact = {
+    id,
+    name: tpl ? `${tpl.name} Мастера` : 'Изделие кузницы',
+    kind,
+    power: t.power,
+    origin: `Создано руками ${p.name} ${p.surname} (${w.year})`,
+    ownerId: p.id,
+    region: null,
+    history: [{ year: w.year, text: `Создано в кузнице: ${t.label}.` }],
+  };
+  w.artifacts.set(id, art);
+  p.artifacts.push(id);
+  w.flags[`crafted_${p.id}`] = ((w.flags[`crafted_${p.id}`] as number) ?? 0) + 1;
+  p.stats.xp += 30;
+  recordHistory(w, 'Кузница', `Создан артефакт: ${art.name}`, `${p.name} ${p.surname} — ${t.label}.`, [p.id]);
+  bioLine(w, p, `Создал(а) артефакт «${art.name}».`);
+  return `✨ ${t.label} удался: «${art.name}» (сила ${t.power}). +30 опыта.`;
+}
+
+/** Цена имущества зависит от богатства региона: бедно — дёшево, богато — дорого. */
+export function priceInRegion(w: W, regionId: string, base: number): number {
+  const r = w.regions.find((x) => x.id === regionId);
+  const wealth = r?.wealth ?? 50;
+  return Math.round(base * (0.7 + wealth / 150));
 }
 
 // ─── Стихийные бедствия: голод, пожары, эпидемии, бури ──────────────────────

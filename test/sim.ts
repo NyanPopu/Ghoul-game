@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -1908,6 +1908,71 @@ console.log('SIM: стихийные бедствия');
   }
   ok(hits >= 5, `за 150 лет бедствий: ${hits}`);
   ok(allLines.some((l) => l.includes('Бедствие')), 'строки бедствий формируются');
+}
+
+console.log('SIM: кузница чудес и региональные цены');
+{
+  const w = makeWorld(778);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  w.year = 1200;
+
+  // гейты: магия и деньги
+  p.stats.magic = 10;
+  p.money = 999999;
+  let m = craftArtifact(w, makeRng(1), p, 'simple');
+  ok(m.includes('магия 30'), `мало магии: ${m}`);
+  p.stats.magic = 40;
+  p.money = 100;
+  m = craftArtifact(w, makeRng(1), p, 'simple');
+  ok(m.includes('не хватает'), `нет денег: ${m}`);
+
+  // ребёнок не работает в кузнице
+  const kid = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: w.year - 10 });
+  kid.stats.magic = 100;
+  kid.money = 999999;
+  m = craftArtifact(w, makeRng(1), kid, 'simple');
+  ok(m.includes('16'), `с 16 лет: ${m}`);
+
+  // брак: при магии ровно 30 и интеллекте 30 шанс ~61% — найдём сид с провалом
+  p.stats.magic = 30;
+  p.stats.intelligence = 30;
+  p.money = 1000000;
+  let sawFail = false;
+  for (let k = 1; k <= 60 && !sawFail; k++) {
+    m = craftArtifact(w, makeRng(k), p, 'simple');
+    if (m.includes('брак')) sawFail = true;
+  }
+  ok(sawFail, 'брак работы случается');
+
+  // успех: магия 100 — шанс ~0.9 на великое творение
+  p.stats.magic = 100;
+  const arts0 = p.artifacts.length;
+  let sawOk = false;
+  for (let k = 1; k <= 30 && !sawOk; k++) {
+    m = craftArtifact(w, makeRng(k * 13 + 5), p, 'grand');
+    if (m.includes('удался')) sawOk = true;
+  }
+  ok(sawOk, `крафт успешен: ${m.slice(0, 70)}`);
+  ok(p.artifacts.length === arts0 + 1, 'артефакт добавлен игроку');
+  const newId = p.artifacts[p.artifacts.length - 1];
+  const art = w.artifacts.get(newId);
+  ok(!!art && art.ownerId === p.id && art.origin.includes(p.surname), `артефакт в мире: ${art?.name} / ${art?.origin}`);
+  ok(art!.power === 7, `великое творение — сила 7: ${art?.power}`);
+  ok(((w.flags[`crafted_${p.id}`] as number) ?? 0) >= 1, 'счётчик крафта растёт');
+  ok(w.flags['crafted_seq'] === 500001, `id не конфликтует с каталогом: ${w.flags['crafted_seq']}`);
+  ok(p.money < 1000000, 'деньги за материалы списаны');
+
+  // региональные цены: бедный регион дешевле богатого
+  const r = w.regions[0];
+  r.wealth = 10;
+  const poor = priceInRegion(w, r.id, 10000);
+  r.wealth = 90;
+  const rich = priceInRegion(w, r.id, 10000);
+  r.wealth = 50;
+  const mid = priceInRegion(w, r.id, 10000);
+  ok(poor < 10000 && rich > 10000 && poor < mid && mid < rich, `цены: бедный ${poor} < средний ${mid} < богатый ${rich}`);
 }
 
 if (failed) {

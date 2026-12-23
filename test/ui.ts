@@ -312,6 +312,21 @@ console.log('UI: знакомства — эпоха, ориентация, сп
     ok(/Не хватает|открыто/.test(bizToast), `попытка открыть дело: ${bizToast.slice(0, 70)}`);
   }
 
+  // кузница: секция и гейт по магии
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  const actHtml2 = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(actHtml2.includes('Кузница чудес'), 'секция «Кузница чудес» в 18 лет');
+  ok(!!app.querySelector('[data-act="craft_simple"]'), 'строка простого оберега');
+  ok(!!app.querySelector('[data-act="craft_grand"]'), 'строка великого творения');
+  (app.querySelector('[data-act="craft_simple"]') as HTMLElement).click();
+  const craftToast = lastToast();
+  ok(/магия 30|не хватает|брак|удался|энерг/.test(craftToast), `ответ кузницы: ${craftToast.slice(0, 70)}`);
+
+  // региональная цена в магазине
+  (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
+  const priceHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(priceHtml.includes('цена региона'), 'цены регионов подписаны');
+
   // регион: власть и выборы (в 18 нет влияния — показана причина)
   (app.querySelector('[data-tab="world"]') as HTMLElement).click();
   const regRow = app.querySelector('[data-region]') as HTMLElement | null;
