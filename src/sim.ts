@@ -832,6 +832,11 @@ export function yearTick(w: W): YearResult {
         }
       }
     }
+    // рост долга по кредиту (~10% в год)
+    if (p.debt != null && p.debt > 0) {
+      p.debt = Math.round(p.debt * 1.1);
+      if (p.isPlayer) logLine(w, `Кредит: долг вырос до ${fmtMoney(p.debt)}`);
+    }
     // жалованье правителя
     if (p.isPlayer) {
       const eraIdx0 = ERAS.indexOf(eraOfYear(w.year));
@@ -1257,6 +1262,43 @@ export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; mileston
   }
   void rng;
   return { msg, milestone };
+}
+
+// ─── Кредиты: лимит, долг, переплата, погашение ──────────────────────────────
+
+export function creditLimit(w: W, p: Person): number {
+  const eraIdx = ERAS.indexOf(eraOfYear(w.year));
+  return Math.round((10000 + p.stats.influence * 100 + p.careerLevel * 5000) * (1 + eraIdx * 0.5));
+}
+
+export function takeCredit(w: W, p: Person): string {
+  const limit = creditLimit(w, p);
+  const debt = p.debt ?? 0;
+  const room = Math.floor((limit - debt) / 1000) * 1000;
+  if (room < 1000) return `Лимит кредита исчерпан: ${fmtMoney(limit)}.`;
+  p.money += room;
+  p.debt = Math.round(debt + room * 1.15);
+  w.flags[`credit_${p.id}`] = 'taken';
+  bioLine(w, p, `Взял(а) кредит ${fmtMoney(room)} (долг ${fmtMoney(p.debt)}).`);
+  recordHistory(w, 'Банк', `Кредит: ${fmtMoney(room)}`, `Долг ${fmtMoney(p.debt)} с переплатой 15%.`, [p.id]);
+  return `💳 Кредит ${fmtMoney(room)} получен. Долг: ${fmtMoney(p.debt)} (переплата 15%).`;
+}
+
+export function repayCredit(w: W, p: Person): string {
+  const debt = p.debt ?? 0;
+  if (debt <= 0) return 'Кредита нет.';
+  const pay = Math.min(p.money, debt);
+  if (pay < 1) return 'Нечем платить — денег нет.';
+  p.money -= pay;
+  p.debt = Math.round(debt - pay);
+  if (p.debt <= 0) {
+    p.debt = 0;
+    w.flags[`creditrepaid_${p.id}`] = true;
+    bioLine(w, p, 'Полностью погасил(а) кредит.');
+    return `💳 Долг погашен полностью — ${fmtMoney(pay)}. Чисто перед банком!`;
+  }
+  bioLine(w, p, `Внёс(ла) ${fmtMoney(pay)} по кредиту.`);
+  return `💳 Внесено ${fmtMoney(pay)}. Остаток долга: ${fmtMoney(p.debt)}.`;
 }
 
 // ─── Забота о близких: лечение родных и визиты ──────────────────────────────

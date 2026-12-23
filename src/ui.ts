@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  bizIncome, canRunForOffice, careForRelative, craftArtifact, governorAction, governorOf, openBusiness, priceInRegion, runForOffice, sellBusiness, travelArrival, updateGoals, upgradeBusiness, visitFamily, vocationWork, yearTick, type World,
+  bizIncome, canRunForOffice, careForRelative, craftArtifact, creditLimit, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -904,6 +904,7 @@ export class Game {
         <div class="kv"><span>Вклад</span><b>${fmtMoney(p.bank)}</b></div>
         <div class="kv"><span>Ставка банка</span><b>${(eraOfYear(w.year).bankRate * 100).toFixed(1)}% в год</b></div>
         <div class="kv"><span>Доход с имущества</span><b>${fmtMoney(income)}/год</b></div>
+        ${(p.debt ?? 0) > 0 ? `<div class="kv"><span>💳 Долг по кредиту</span><b>${fmtMoney(p.debt!)} (≈10%/год)</b></div>` : ''}
         <div class="kv"><span>Расходы на жизнь</span><b>${fmtMoney(lifeCost)}/год${hasHome ? ' (свой кров)' : ''}</b></div>
         <div class="row-actions">
           <button class="mbtn small" data-act="deposit">Положить в банк</button>
@@ -2147,8 +2148,15 @@ export class Game {
         <div class="kv"><span>Вклад</span><b>${fmtMoney(p.bank)}</b></div>
         <div class="kv"><span>Ставка банка</span><b>${(eraOfYear(w.year).bankRate * 100).toFixed(1)}% в год</b></div>
         <div class="kv"><span>Ставка</span><b>${rate}% в год (эпоха)</b></div>
-        <div class="mini muted">Раз в год банк начисляет проценты. Раз в ~80 лет возможен кризис: −35% вклада.</div>
+        <div class="kv"><span>💳 Лимит кредита</span><b>${fmtMoney(creditLimit(w, p))}</b></div>
+        ${(p.debt ?? 0) > 0 ? `<div class="kv"><span>💳 Долг</span><b>${fmtMoney(p.debt!)} (≈10%/год)</b></div>` : ''}
+        <div class="mini muted">Раз в год банк начисляет проценты. Раз в ~80 лет возможен кризис: −35% вклада. Кредит: переплата 15%, долг растёт ~10% в год.</div>
         <div class="modal-opts">
+          ${(() => {
+            const room = Math.floor((creditLimit(w, p) - (p.debt ?? 0)) / 1000) * 1000;
+            return room >= 1000 ? `<button class="btn" data-credit>💳 Взять кредит (${fmtMoney(room)})</button>` : '';
+          })()}
+          ${(p.debt ?? 0) > 0 ? `<button class="btn primary" data-repay>Погасить долг${p.money > 0 ? ` (внести ${fmtMoney(Math.min(p.money, p.debt!))})` : ''}</button>` : ''}
           <button class="btn primary" data-dep="0.25">Положить 25%</button>
           <button class="btn" data-dep="0.5">Положить 50%</button>
           <button class="btn" data-dep="1">Положить всё</button>
@@ -2157,6 +2165,22 @@ export class Game {
           <button class="btn ghost" data-close>Закрыть</button>
         </div>
       </div>`;
+    root.querySelector('[data-credit]')?.addEventListener('click', () => {
+      const msg = takeCredit(w, p);
+      this.toast(msg);
+      this.beep(msg.includes('получен') ? 'event' : 'click');
+      this.closeModal();
+      this.renderGame();
+      this.bankModal();
+    });
+    root.querySelector('[data-repay]')?.addEventListener('click', () => {
+      const msg = repayCredit(w, p);
+      this.toast(msg);
+      this.beep();
+      this.closeModal();
+      this.renderGame();
+      this.bankModal();
+    });
     root.querySelectorAll('[data-dep]').forEach((b) => b.addEventListener('click', () => {
       const frac = parseFloat((b as HTMLElement).dataset.dep!);
       const amount = Math.floor(p.money * frac);

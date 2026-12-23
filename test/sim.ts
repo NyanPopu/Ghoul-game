@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2015,6 +2015,57 @@ console.log('SIM: забота о близких');
   ok(m.includes('Навестил'), `ответ: ${m}`);
   m = visitFamily(w, p);
   ok(m.includes('уже навещал'), `кулдаун года: ${m}`);
+}
+
+console.log('SIM: кредиты');
+{
+  const w = makeWorld(444);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1170 });
+  w.playerId = p.id;
+  w.year = 1200;
+  p.stats.influence = 50;
+  p.careerLevel = 2;
+
+  const limit = creditLimit(w, p);
+  ok(limit === 25000, `лимит (эпоха0): ${limit}`);
+
+  p.money = 0;
+  let m = takeCredit(w, p);
+  ok(p.money === 25000 && (p.debt ?? 0) === Math.round(25000 * 1.15), `кредит: наличные ${p.money}, долг ${p.debt}`);
+  ok(m.includes('получен'), `ответ: ${m.slice(0, 60)}`);
+
+  m = takeCredit(w, p);
+  ok(m.includes('исчерпан'), `повторно нельзя: ${m}`);
+
+  // частичное погашение
+  p.money = 10000;
+  m = repayCredit(w, p);
+  ok((p.debt ?? 0) === Math.round(25000 * 1.15) - 10000 && m.includes('Остаток'), `частичное: долг ${p.debt}`);
+
+  // полное погашение + флаг достижения
+  p.money = 100000;
+  m = repayCredit(w, p);
+  ok(p.debt === 0 && m.includes('погашен полностью'), `полное: ${m}`);
+  ok(w.flags[`creditrepaid_${p.id}`] === true, 'флаг погашения');
+
+  // годовые проценты
+  p.debt = 10000;
+  p.money = 0;
+  const before = p.debt!;
+  yearTick(w);
+  ok(p.debt === Math.round(before * 1.1), `долг вырос ~10%: ${before} → ${p.debt}`);
+  p.debt = 0;
+  yearTick(w);
+  ok((p.debt ?? 0) === 0, 'без долга роста нет');
+
+  // событие коллекторов
+  const ev = PLAYER_EVENTS.find((e) => e.id === 'debt_collector');
+  ok(!!ev && !!ev.when, 'событие «Коллекторы» зарегистрировано');
+  p.debt = 5000;
+  ok(!ev!.when!(w, p), 'при долге $5000 не срабатывает');
+  p.debt = 40000;
+  ok(ev!.when!(w, p), 'при долге $40000 срабатывает');
 }
 
 if (failed) {

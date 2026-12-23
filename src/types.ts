@@ -154,6 +154,8 @@ export interface Person {
   goals: LifeGoal[];
   /** Своё дело: id + уровень вложений (0..10). */
   biz?: { id: string; level: number };
+  /** Долг по кредиту (растёт ~10%/год). */
+  debt?: number;
   secrets: string[];
   illnesses: { id: string; sev: number }[];
   visited: string[];

@@ -340,6 +340,22 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   const priceHtml = app.querySelector('#g-content')?.innerHTML ?? '';
   ok(priceHtml.includes('цена региона'), 'цены регионов подписаны');
 
+  // банк: кредит
+  (app.querySelector('[data-act="deposit"]') as HTMLElement).click();
+  const bankHtml = app.querySelector('#modal')?.innerHTML ?? '';
+  ok(bankHtml.includes('Лимит кредита'), 'лимит кредита в банке');
+  const creditBtn = app.querySelector('#modal [data-credit]') as HTMLElement | null;
+  ok(!!creditBtn, 'кнопка «Взять кредит»');
+  if (creditBtn) {
+    creditBtn.click();
+    const cToast = lastToast();
+    ok(/получен|исчерпан/.test(cToast), `взятие кредита: ${cToast.slice(0, 60)}`);
+    const bm2 = app.querySelector('#modal')?.innerHTML ?? '';
+    ok(bm2.includes('Долг'), 'долг виден после взятия');
+    ok(!!app.querySelector('#modal [data-repay]'), 'кнопка погашения');
+    (app.querySelector('#modal [data-close]') as HTMLElement | null)?.click();
+  }
+
   // регион: власть и выборы (в 18 нет влияния — показана причина)
   (app.querySelector('[data-tab="world"]') as HTMLElement).click();
   const regRow = app.querySelector('[data-region]') as HTMLElement | null;

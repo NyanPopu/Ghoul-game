@@ -1,5 +1,5 @@
 // ─── События игрока: выбор с последствиями ──────────────────────────────────
-import { clamp } from './core';
+import { clamp, fmtMoney } from './core';
 import { FEARS, JOBS, TRAITS, illnessById } from './data';
 import { RACES } from './races';
 import { addRel, ageOf, bioLine, orientationOk, personAlive, recordHistory } from './sim';
@@ -559,6 +559,42 @@ export const PLAYER_EVENTS: Ev[] = [
         } },
     ],
   },
+  // ── долги ──
+  {
+    id: 'debt_collector', title: 'Коллекторы', minAge: 18,
+    when: (w, p) => ((p.debt ?? 0) >= 30000),
+    text: () => 'Долг перевалил за $30 000 — чужие люди стоят у двери и напоминают о тебе.',
+    options: [
+      { label: 'Заплатить всё', apply: (w, rng, p) => {
+          const pay = Math.min(p.money, p.debt ?? 0);
+          p.money -= pay;
+          p.debt = Math.max(0, (p.debt ?? 0) - pay);
+          if (p.debt === 0) w.flags[`creditrepaid_${p.id}`] = true;
+          p.needs.mood = clamp(p.needs.mood - 4);
+          return [`Отдал(а) ${fmtMoney(pay)}${p.debt === 0 ? ' — долг закрыт' : `, осталось ${fmtMoney(p.debt)}`}. Настроение −4.`];
+        } },
+      { label: 'Сбежать', hint: 'ловкость 60+ и удача', apply: (w, rng, p) => {
+          if (p.stats.agility >= 60 && rng.chance(0.6)) {
+            p.debt = Math.round((p.debt ?? 0) * 1.2);
+            p.stats.suspicion = clamp(p.stats.suspicion + 8);
+            return [`Сбежал(а)! Но долг вырос: ${fmtMoney(p.debt)}, подозрение +8.`];
+          }
+          p.jailedUntil = w.year + 1;
+          p.debt = Math.round((p.debt ?? 0) * 1.1);
+          return [`Поймали. Срок до ${w.year + 1}, долг вырос: ${fmtMoney(p.debt)}.`];
+        } },
+      { label: 'Уговорить', hint: 'влияние 40+', apply: (w, rng, p) => {
+          if (p.stats.influence >= 40 && rng.chance(0.5)) {
+            p.debt = Math.round((p.debt ?? 0) * 0.7);
+            p.stats.influence = clamp(p.stats.influence - 2);
+            return [`Договорился(ась): списали 30%, осталось ${fmtMoney(p.debt)}. Влияние −2.`];
+          }
+          p.debt = Math.round((p.debt ?? 0) * 1.1);
+          return [`Не вышло: проценты капнули, долг ${fmtMoney(p.debt)}.`];
+        } },
+    ],
+  },
+
   // ── сезоны: праздники с последствиями ──
   {
     id: 'festival_winter', title: 'Зимний фестиваль', minAge: 8,
