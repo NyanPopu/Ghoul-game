@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor, caravanOdds, runCaravan, tradeWorldTick } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2514,6 +2514,67 @@ console.log('SIM: культ Немой Звезды');
     hit = p.needs.mood < mood0 || p.stats.suspicion > susp0;
   }
   ok(hit, 'фанатики вышли хотя бы раз за150 лет');
+}
+
+console.log('SIM: караваны и торговые пути');
+{
+  const w = makeWorld(8888);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1175 });
+  w.playerId = p.id;
+  w.year = 1200;
+  const rich = w.regions[0];
+  p.location = rich.id;
+
+  // шанс: богатство помогает, опасность вредит
+  rich.wealth = 90; rich.danger = 5;
+  const oddsRich = caravanOdds(w, p);
+  ok(Math.abs(oddsRich - (0.65 + 0.18 - 5 / 300)) < 0.001, `шанс богатого региона: ${oddsRich.toFixed(3)}`);
+  rich.wealth = 5; rich.danger = 90;
+  const oddsPoor = caravanOdds(w, p);
+  ok(Math.abs(oddsPoor - (0.65 + 0.01 - 0.3)) < 0.001, `шанс опасного региона: ${oddsPoor.toFixed(3)}`);
+  ok(oddsRich > oddsPoor, 'богатый безопасный регион выгоднее опасного бедного');
+
+  // гейты
+  rich.wealth = 90; rich.danger = 5;
+  p.money = 700;
+  let m = runCaravan(w, makeRng(5), p);
+  ok(m.startsWith('Нужно $800'), `гейт денег: ${m}`);
+  p.money = 10000;
+  p.needs.energy = 10;
+  m = runCaravan(w, makeRng(5), p);
+  ok(m.startsWith('Нужно 15 энергии') && p.needs.energy === 10 && p.money === 10000, 'гейт энергии без изменений');
+
+  // рейд: ставка, энергия, био
+  p.needs.energy = 50;
+  const money0 = p.money;
+  m = runCaravan(w, makeRng(7), p);
+  ok(p.needs.energy === 35, `энергия −15: ${p.needs.energy}`);
+  ok(p.money !== money0, `ставка сыграла: ${money0} → ${p.money}`);
+  ok(p.bio?.some((b) => b.text.includes('Караван')), 'био-запись о рейде');
+  ok(/Караван дошёл|Обоз перехвачен/.test(m), `итог рейда: ${m.slice(0, 55)}`);
+
+  // торговые пути года
+  const rA = w.regions[0]; rA.wealth = 80; rA.danger = 10;
+  const rB = w.regions[1]; rB.wealth = 10; rB.danger = 90;
+  const rC = w.regions[2];
+  if (rC) { rC.wealth = 50; rC.danger = 30; }
+  tradeWorldTick(w);
+  ok(rA.wealth === 81, `богатый кормится: ${rA.wealth}`);
+  ok(rB.wealth === 9, `опасный беднеет: ${rB.wealth}`);
+  if (rC) ok(rC.wealth === 50, `средний без изменений: ${rC.wealth}`);
+
+  // предупреждение игроку с кулдауном5 лет
+  p.location = rB.id;
+  w.year = 1200;
+  const countWarn = () => w.log.filter((l) => l.includes('Разбой на торговых путях')).length;
+  tradeWorldTick(w);
+  ok(countWarn() === 1, `первое предупреждение: ${countWarn()}`);
+  tradeWorldTick(w);
+  ok(countWarn() === 1, `кулдаун в том же году: ${countWarn()}`);
+  w.year = 1205;
+  tradeWorldTick(w);
+  ok(countWarn() === 2, `через5 лет снова: ${countWarn()}`);
 }
 
 if (failed) {

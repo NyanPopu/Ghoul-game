@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, cultAction, cultFavor, cultPower, creditLimit, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
+  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, cultAction, cultFavor, cultPower, creditLimit, runCaravan, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -684,6 +684,8 @@ export class Game {
         <div class="cbody"><div class="ctitle">Медитация</div><div class="csub">Самоконтроль и стабильность</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="trade"><div class="cicon">📦</div>
         <div class="cbody"><div class="ctitle">Торговля</div><div class="csub">−$500 · прибыль зависит от богатства региона</div></div><div class="chev">›</div></div>
+      <div class="cardrow" data-act="caravan"><div class="cicon">🐫</div>
+        <div class="cbody"><div class="ctitle">Караван</div><div class="csub">$800 ставка · прибыль от богатства, риск от опасности региона</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="duel"><div class="cicon">⚔️</div>
         <div class="cbody"><div class="ctitle">Поединки</div><div class="csub">Сила решает · деньги и репутация</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="hunt"><div class="cicon">🏹</div>
@@ -2401,6 +2403,11 @@ export class Game {
         p.needs.energy = clamp(p.needs.energy - 10);
         msg = 'Самообразование: знания прибывают.';
         break;
+      case 'caravan': {
+        msg = runCaravan(w, this.rng, p);
+        if (msg.startsWith('Нужно')) { this.toast(msg); return; }
+        break;
+      }
       case 'trade': {
         if (p.money < 500) { this.toast('Нужно $500'); return; }
         const region = w.regions.find((r) => r.id === p.location);

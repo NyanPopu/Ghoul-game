@@ -368,6 +368,14 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   ok(worldText.includes('Культ Немой Звезды'), 'культ в «Мире»');
   ok(worldText.includes('благосклонность'), 'показатели культа в «Мире»');
 
+  // караван в Занятиях
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  const carRow = app.querySelector('[data-act="caravan"]') as HTMLElement | null;
+  ok(!!carRow, 'караван в Занятиях');
+  if (carRow) carRow.click();
+  const carToast = lastToast();
+  ok(/Караван|Обоз|Нужно/.test(carToast), `ответ каравана: ${carToast.slice(0, 60)}`);
+
   // региональная цена в магазине
   (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
   const priceHtml = app.querySelector('#g-content')?.innerHTML ?? '';

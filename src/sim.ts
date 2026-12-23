@@ -156,6 +156,57 @@ export function cultWorldTick(w: W): void {
   }
 }
 
+// ─── Караваны и торговые пути ──────────────────────────────────────────────
+/** Шанс успешного каравана: богатство региона помогает, опасность — вредит. */
+export function caravanOdds(w: W, p: Person): number {
+  const region = w.regions.find((r) => r.id === p.location);
+  return clamp(0.65 + (region?.wealth ?? 40) / 500 - (region?.danger ?? 40) / 300, 0.15, 0.95);
+}
+
+/** Рейд каравана: ставка $800, прибыль от богатства, потеря от опасности. */
+export function runCaravan(w: W, rng: Rng, p: Person): string {
+  if (ageOf(w, p) < 16) return 'Нужно 16 лет для каравана.';
+  if (p.money < 800) return 'Нужно $800 на обоз.';
+  if (p.needs.energy < 15) return 'Нужно 15 энергии — ты вымотан(а).';
+  const region = w.regions.find((r) => r.id === p.location);
+  const wealth = region?.wealth ?? 40;
+  const danger = region?.danger ?? 40;
+  p.money -= 800;
+  p.needs.energy = clamp(p.needs.energy - 15);
+  if (rng.chance(caravanOdds(w, p))) {
+    const profit = Math.round(800 * rng.range(2, 4) * (0.5 + wealth / 100));
+    p.money += profit;
+    p.rep.people = clamp(p.rep.people + 2);
+    p.stats.xp += 12;
+    bioLine(w, p, `Караван: +${fmtMoney(profit)}.`);
+    return `🐫 Караван дошёл: +${fmtMoney(profit)} (шанс ${Math.round(caravanOdds(w, p) * 100)}%).`;
+  }
+  const loss = Math.round(rng.range(200, 900) * (0.5 + danger / 100));
+  p.money = Math.max(0, p.money - loss);
+  p.needs.mood = clamp(p.needs.mood - 3);
+  if (danger >= 60 && rng.chance(0.3)) {
+    p.stats.health = clamp(p.stats.health - rng.range(3, 8), 1, 100);
+  }
+  bioLine(w, p, 'Караван разграблен бандитами.');
+  return `🐫 Обоз перехвачен: −${fmtMoney(loss)} (опасность региона ${danger}).`;
+}
+
+/** Годовая жизнь торговых путей: богатые и безопасные кормятся, опасные беднеют. */
+export function tradeWorldTick(w: W): void {
+  for (const r of w.regions) {
+    const score = r.wealth - r.danger;
+    if (score >= 50) r.wealth = clamp(r.wealth + 1);
+    else if (score <= -40) {
+      r.wealth = clamp(r.wealth - 1);
+      const p = w.playerId != null ? w.people.get(w.playerId) : null;
+      if (p && p.location === r.id && ((w.flags[`trade_${r.id}`] as number) ?? -99999) <= w.year - 5) {
+        w.flags[`trade_${r.id}`] = w.year;
+        logLine(w, `⚠️ Разбой на торговых путях: ${r.name} беднеет, караваны рискованнее.`);
+      }
+    }
+  }
+}
+
 /** Годовая реакция близких на твои поступки: криминал пугает, слава и власть радуют, долг тревожит. */
 export function familyReact(w: W, p: Person): void {
   if (!p.isPlayer) return;
@@ -1138,6 +1189,8 @@ export function yearTick(w: W): YearResult {
   factionWorldTick(w);
   // культ: дрейф, благословение, гонения
   cultWorldTick(w);
+  // торговые пути: богатство от богатства и безопасности
+  tradeWorldTick(w);
 
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
   if (player && player.died == null) checkSecretForm(w, player);
