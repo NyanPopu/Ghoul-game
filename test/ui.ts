@@ -310,6 +310,21 @@ console.log('UI: знакомства — эпоха, ориентация, сп
     ok(/Не хватает|открыто/.test(bizToast), `попытка открыть дело: ${bizToast.slice(0, 70)}`);
   }
 
+  // регион: власть и выборы (в 18 нет влияния — показана причина)
+  (app.querySelector('[data-tab="world"]') as HTMLElement).click();
+  const regRow = app.querySelector('[data-region]') as HTMLElement | null;
+  ok(!!regRow, 'регион кликабелен в «Мире»');
+  if (regRow) {
+    regRow.click();
+    const modal = app.querySelector('#modal');
+    const mHtml = modal?.innerHTML ?? '';
+    ok(mHtml.includes('Власть') && mHtml.includes('Правитель'), 'блок власти в карточке региона');
+    ok(mHtml.includes('не избран'), 'место правителя свободно');
+    ok(mHtml.includes('Выборы:'), `причина отказа в выборах: ${(mHtml.match(/Выборы: [^<]*/) ?? [''])[0]}`);
+    ok(!modal?.querySelector('[data-run]'), 'без условий кнопки выборов нет');
+    (modal?.querySelector('[data-close]') as HTMLElement | null)?.click();
+  }
+
   // прогулка по городу (с 16)
   (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
   const walk = app.querySelector('[data-act="walk"]') as HTMLElement | null;

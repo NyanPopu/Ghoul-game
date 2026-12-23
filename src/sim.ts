@@ -832,6 +832,17 @@ export function yearTick(w: W): YearResult {
         }
       }
     }
+    // жалованье правителя
+    if (p.isPlayer) {
+      const eraIdx0 = ERAS.indexOf(eraOfYear(w.year));
+      for (const rg of w.regions) {
+        if (governorOf(w, rg.id) === p.id) {
+          const sal = Math.round(4000 * (1 + eraIdx0 * 0.75));
+          p.money += sal;
+          logLine(w, `Жалованье правителя (${rg.name}): +${fmtMoney(sal)}`);
+        }
+      }
+    }
     // доход и события своего дела
     if (p.biz) {
       const bd = BUSINESS_BY_ID[p.biz.id];
@@ -903,6 +914,24 @@ export function yearTick(w: W): YearResult {
   // рост населения регионов
   for (const r of w.regions) {
     r.population = Math.max(20, r.population + rng.range(-4, 9));
+  }
+
+  // правители: регионы под их властью процветают; отставка игрока за скандал
+  for (const rg of w.regions) {
+    const gid = governorOf(w, rg.id);
+    if (gid == null) continue;
+    rg.wealth = clamp(rg.wealth + 2);
+    rg.danger = clamp(rg.danger - 1);
+    const gov = w.people.get(gid);
+    if (gov && gov.isPlayer) {
+      const grng = makeRng((w.seed + w.year * 977 + rg.id.length * 31) >>> 0);
+      if (grng.chance(0.04)) {
+        delete w.flags[govKey(rg.id)];
+        logLine(w, `Отставка: тебя вынудили уйти с поста правителя ${rg.name}.`);
+        recordHistory(w, 'Власть', `Отставка: ${rg.name}`, 'Скандал на посту правителя.', [gov.id]);
+        bioLine(w, gov, `Ушёл(ла) с поста правителя ${rg.name}.`);
+      }
+    }
   }
 
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
@@ -1225,6 +1254,97 @@ export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; mileston
   }
   void rng;
   return { msg, milestone };
+}
+
+// ─── Власть: выборы и управление регионом ───────────────────────────────────
+
+function govKey(regionId: string): string {
+  return `gov_${regionId}`;
+}
+
+/** ID живого правителя региона или null. */
+export function governorOf(w: W, regionId: string): number | null {
+  const id = w.flags[govKey(regionId)] as number | undefined;
+  if (id == null) return null;
+  const person = w.people.get(id);
+  return person && person.died == null ? id : null;
+}
+
+/** Причина, по которой нельзя баллотироваться, или null — можно. */
+export function canRunForOffice(w: W, p: Person, regionId: string): string | null {
+  if (ageOf(w, p) < 18) return 'Нужно быть старше 18';
+  if (governorOf(w, regionId) != null) return 'Место правителя уже занято';
+  if (p.stats.influence < 30) return 'Нужно влияние 30';
+  if (p.stats.reputation < 30) return 'Нужно репутацию 30';
+  if (p.money < 15000) return 'Кампания стоит $15 000';
+  return null;
+}
+
+export function runForOffice(w: W, rng: Rng, p: Person, regionId: string): { won: boolean; msg: string } {
+  const blocked = canRunForOffice(w, p, regionId);
+  if (blocked) return { won: false, msg: blocked };
+  p.money -= 15000;
+  const r = w.regions.find((x) => x.id === regionId);
+  const name = r?.name ?? regionId;
+  const chance = clamp(0.35 + p.stats.influence / 250 + p.stats.reputation / 400, 0.1, 1);
+  if (rng.chance(chance)) {
+    w.flags[govKey(regionId)] = p.id;
+    p.stats.xp += 50;
+    recordHistory(w, 'Власть', `Избран правителем: ${name}`, `${p.name} ${p.surname} выиграл(а) выборы.`, [p.id]);
+    bioLine(w, p, `Избран(а) правителем региона ${name}.`);
+    if (r) r.history.push(`${w.year}: ${p.name} ${p.surname} избран(а) правителем.`);
+    return { won: true, msg: `👑 Ты избран(а) правителем ${name}! Жалованье ежегодно, +50 опыта.` };
+  }
+  p.stats.influence = clamp(p.stats.influence - 3);
+  recordHistory(w, 'Власть', `Выборы проиграны: ${name}`, 'Кампания не удалась.', [p.id]);
+  if (r) r.history.push(`${w.year}: ${p.name} ${p.surname} проиграл(а) выборы.`);
+  return { won: false, msg: `Выборы проиграны: ${name}. Влияние −3.` };
+}
+
+/** Указы правителя: раз в год проверяется в интерфейсе. */
+export type GovAction = 'tax' | 'guard' | 'fair' | 'charity';
+
+export function governorAction(w: W, p: Person, regionId: string, kind: GovAction): string {
+  if (governorOf(w, regionId) !== p.id) return 'Ты не правитель этого региона.';
+  const r = w.regions.find((x) => x.id === regionId);
+  if (!r) return 'Регион не найден.';
+  const spend = (cost: number): string | null => {
+    if (p.money < cost) return `Не хватает ${fmtMoney(cost - p.money)}.`;
+    p.money -= cost;
+    return null;
+  };
+  if (kind === 'tax') {
+    const gain = 10000;
+    p.money += gain;
+    r.danger = clamp(r.danger + 6);
+    p.stats.reputation = clamp(p.stats.reputation - 5);
+    p.stats.influence = clamp(p.stats.influence - 3);
+    r.history.push(`${w.year}: правитель собрал(а) тяжёлую дань.`);
+    return `💰 Дань: +${fmtMoney(gain)}, но народ недоволен (опасность +6, репутация −5).`;
+  }
+  if (kind === 'guard') {
+    const err = spend(8000);
+    if (err) return err;
+    r.danger = clamp(r.danger - 10);
+    p.stats.reputation = clamp(p.stats.reputation + 3);
+    r.history.push(`${w.year}: стражу усилили.`);
+    return `🛡️ Страж усилен: −$8000, опасность −10, репутация +3.`;
+  }
+  if (kind === 'fair') {
+    const err = spend(6000);
+    if (err) return err;
+    r.wealth = clamp(r.wealth + 7);
+    p.stats.reputation = clamp(p.stats.reputation + 4);
+    r.history.push(`${w.year}: устроили ярмарку.`);
+    return `🎡 Ярмарка: −$6000, богатство +7, репутация +4.`;
+  }
+  const err = spend(10000);
+  if (err) return err;
+  r.wealth = clamp(r.wealth + 4);
+  p.stats.influence = clamp(p.stats.influence + 5);
+  p.stats.reputation = clamp(p.stats.reputation + 6);
+  r.history.push(`${w.year}: правитель помог бедным.`);
+  return `❤️ Помощь бедным: −$10000, влияние +5, репутация +6, богатство +4.`;
 }
 
 // ─── Своё дело: пассивный доход с эпохами и вложениями ──────────────────────

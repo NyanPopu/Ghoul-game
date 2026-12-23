@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  bizIncome, openBusiness, sellBusiness, travelArrival, updateGoals, upgradeBusiness, vocationWork, yearTick, type World,
+  bizIncome, canRunForOffice, governorAction, governorOf, openBusiness, runForOffice, sellBusiness, travelArrival, updateGoals, upgradeBusiness, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -969,7 +969,7 @@ export class Game {
         <div class="cardrow" data-region="${r.id}">
           <div class="cicon">📍</div>
           <div class="cbody">
-            <div class="ctitle">${esc(r.name)}${p.location === r.id ? ' <span class="reltag">ты здесь</span>' : ''}</div>
+            <div class="ctitle">${esc(r.name)}${p.location === r.id ? ' <span class="reltag">ты здесь</span>' : ''}${governorOf(w, r.id) === p.id ? ' <span class="reltag">👑 правитель</span>' : ''}</div>
             <div class="csub">${esc(r.desc)}</div>
             <div class="mini">Население ${r.population} · опасность ${r.danger} · богатство ${r.wealth}</div>
           </div>
@@ -1745,6 +1745,13 @@ export class Game {
             ? `<div class="mini">◆ ${esc(sec)}</div>`
             : `<div class="mini muted">🔒 Тайна не изучена</div>`;
         }).filter((_, i) => true).join('')}
+        <div class="boxtitle" style="margin-top:8px">Власть</div>
+        ${(() => {
+          const gid = governorOf(w, regionId);
+          const gov = gid != null ? w.people.get(gid) : null;
+          const label = gid == null ? 'не избран' : gid === p.id ? `${esc(p.name)} ${esc(p.surname)} (ты)` : gov ? `${esc(gov.name)} ${esc(gov.surname)}` : 'не избран';
+          return `<div class="kv"><span>Правитель</span><b>${label}</b></div>`;
+        })()}
         <div class="boxtitle" style="margin-top:8px">Фракция региона</div>
         ${(() => {
           const f = r.factionKey ? [...w.factions.values()].find((x) => x.key === r.factionKey) : null;
@@ -1753,6 +1760,15 @@ export class Game {
           return `<div class="kv"><span>${esc(f.name)}</span><b>${wars.length ? '⚔️ война: ' + wars.map(esc).join(', ') : 'мир'}</b></div>`;
         })()}
         <div class="modal-opts">
+          ${governorOf(w, regionId) === p.id ? `
+            <div class="mini" style="text-align:center;margin-bottom:4px">Указы — один в год</div>
+            <button class="btn" data-gov="tax">💰 Собрать дань (+$10 000)</button>
+            <button class="btn" data-gov="guard">🛡️ Усилить стражу (−$8 000)</button>
+            <button class="btn" data-gov="fair">🎡 Ярмарка (−$6 000)</button>
+            <button class="btn" data-gov="charity">❤️ Помощь бедным (−$10 000)</button>`
+          : canRunForOffice(w, p, regionId) === null
+            ? '<button class="btn primary" data-run>👑 Баллотироваться (−$15 000)</button>'
+            : `<div class="mini muted" style="text-align:center">Выборы: ${esc(canRunForOffice(w, p, regionId) ?? '')}</div>`}
           ${r.knownSecrets.length < r.secrets.length ? '<button class="btn primary" data-study>Изучить тайны (−$300, −20 энергии)</button>' : ''}
           ${canMove ? '<button class="btn" data-move>Переехать (−$500)</button>' : ''}
           <button class="btn ghost" data-close>Закрыть</button>
@@ -1789,6 +1805,28 @@ export class Game {
       this.renderRegionCard(regionId);
       return;
     });
+    root.querySelector('[data-run]')?.addEventListener('click', () => {
+      const res = runForOffice(w, this.rng, p, regionId);
+      this.toast(res.msg);
+      this.beep(res.won ? 'event' : 'click');
+      this.closeModal();
+      this.renderGame();
+      if (res.won) this.renderRegionCard(regionId);
+      return;
+    });
+    root.querySelectorAll('[data-gov]').forEach((b) => b.addEventListener('click', () => {
+      const kind = (b as HTMLElement).dataset.gov as 'tax' | 'guard' | 'fair' | 'charity';
+      const cdKey = `govact_${p.id}`;
+      if (((w.flags[cdKey] as number) ?? -1) > w.year) { this.toast('В этом году указ уже был'); return; }
+      const msg = governorAction(w, p, regionId, kind);
+      if (msg.startsWith('Не хватает')) { this.toast(msg); return; }
+      w.flags[cdKey] = w.year + 1;
+      this.toast(msg);
+      this.beep('event');
+      this.closeModal();
+      this.renderGame();
+      this.renderRegionCard(regionId);
+    }));
     root.querySelector('[data-move]')?.addEventListener('click', () => {
       if (p.jailedUntil != null && p.jailedUntil > w.year) { this.toast('Из тюрьмы не переезжают'); return; }
       p.money -= 500;

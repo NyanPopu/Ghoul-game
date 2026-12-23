@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -1787,6 +1787,68 @@ console.log('SIM: своё дело');
   kid.money = 999999;
   m = openBusiness(w, kid, 'b_alchemy');
   ok(m.includes('18'), `ребёнок не открывает дело: ${m}`);
+}
+
+console.log('SIM: выборы и власть');
+{
+  const w = makeWorld(909);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  w.year = 1200;
+  const rid = w.regions[0].id;
+  const r0 = w.regions[0];
+
+  // гейты кампании
+  p.stats.influence = 5;
+  p.stats.reputation = 20;
+  p.money = 100;
+  let reason = canRunForOffice(w, p, rid) ?? '';
+  ok(reason.includes('влияние 30'), `слабое влияние: ${reason}`);
+  p.stats.influence = 40;
+  reason = canRunForOffice(w, p, rid) ?? '';
+  ok(reason.includes('репутацию'), `мало репутации: ${reason}`);
+  p.stats.reputation = 40;
+  reason = canRunForOffice(w, p, rid) ?? '';
+  ok(reason.includes('$15'), `нет денег на кампанию: ${reason}`);
+  p.money = 50000;
+  ok(canRunForOffice(w, p, rid) === null, 'все условия выполнены');
+
+  // при статах 100/100 шанс 1.0 — победа гарантирована
+  p.stats.influence = 100;
+  p.stats.reputation = 100;
+  const res = runForOffice(w, makeRng(5), p, rid);
+  ok(res.won && governorOf(w, rid) === p.id, `избран: ${res.msg.slice(0, 60)}`);
+  ok(p.money === 50000 - 15000, `кампания оплачена: ${p.money}`);
+
+  // место занято
+  const other = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: 1179 });
+  reason = canRunForOffice(w, other, rid) ?? '';
+  ok(reason.includes('занято'), `место занято: ${reason}`);
+  ok(governorOf(w, rid) === p.id, 'правитель на месте');
+
+  // указы: чужой не может, свой может
+  let m = governorAction(w, other, rid, 'tax');
+  ok(m.includes('не правитель'), `чужой: ${m}`);
+  const danger0 = r0.danger;
+  const money0 = p.money;
+  m = governorAction(w, p, rid, 'tax');
+  ok(p.money === money0 + 10000 && r0.danger === danger0 + 6, `дань: ${m.slice(0, 60)}`);
+  p.money = 100;
+  m = governorAction(w, p, rid, 'guard');
+  ok(m.includes('Не хватает'), `стража без денег: ${m}`);
+  p.money = 100000;
+  const wealth0 = r0.wealth;
+  m = governorAction(w, p, rid, 'fair');
+  ok(r0.wealth === wealth0 + 7, `ярмарка: ${m.slice(0, 50)}`);
+
+  // жалованье в годовом цикле (лог мира)
+  p.money = 0;
+  yearTick(w);
+  ok(w.log.some((l) => l.includes('Жалованье правителя')), 'жалованье попало в лог мира');
+  ok(p.money > 0, `деньги после года: ${p.money}`);
+  // регион под властью процветает
+  ok(r0.wealth > wealth0 + 7, `богатство региона растёт: ${wealth0} → ${r0.wealth}`);
 }
 
 if (failed) {
