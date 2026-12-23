@@ -3,8 +3,8 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor, caravanOdds, runCaravan, tradeWorldTick, useArtifact, relicWorldTick, legendWorldTick } from '../src/sim';
-import { BUSINESS_BY_ID } from '../src/data';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor, caravanOdds, runCaravan, tradeWorldTick, useArtifact, relicWorldTick, legendWorldTick, propertyPrice, propertyYear } from '../src/sim';
+import { BUSINESS_BY_ID, eraOfYear, PROPERTY_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
 import type { Faction, Person, World } from '../src/types';
@@ -2666,6 +2666,71 @@ console.log('SIM: реликвии и легенды');
   const mood1 = p.needs.mood;
   legendWorldTick(w);
   ok(p.needs.mood === mood1, 'использованная легенда не действует');
+}
+
+console.log('SIM: недвижимость и регион');
+{
+  const w = makeWorld(2121);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1175 });
+  w.playerId = p.id;
+  w.year = 1200;
+
+  // цена: опасность даёт скидку
+  const safe = w.regions.find((r) => r.id === 'northwood')!;
+  const oldT = w.regions.find((r) => r.id === 'oldtown')!;
+  safe.danger = 0;
+  const priceSafe = propertyPrice(w, 'northwood', 10000);
+  safe.danger = 80;
+  const priceDanger = propertyPrice(w, 'northwood', 10000);
+  ok(priceDanger < priceSafe, `опасный регион дешевле: ${priceDanger} < ${priceSafe}`);
+  ok(priceDanger === Math.round(priceInRegion(w, 'northwood', 10000) * 0.8), `формула скидки20%: ${priceDanger}`);
+  safe.danger = 5;
+
+  // доход зависит от богатства региона
+  p.properties.push('n_flat'); // доход300, регион northwood
+  const def = PROPERTY_BY_ID.get('n_flat')!;
+  const era = eraOfYear(w.year);
+  p.money = 100000;
+  safe.wealth = 90;
+  safe.danger = 5;
+  let delta = propertyYear(w, p);
+  const factorRich = 0.6 + 90 / 125 - 5 / 250;
+  const expectRich = Math.round(def.income * era.tech * factorRich);
+  ok(delta === expectRich, `доход в богатом: ${delta} (ожидал ${expectRich})`);
+
+  safe.wealth = 10;
+  safe.danger = 90;
+  p.money = 100000;
+  delta = propertyYear(w, p);
+  const expectPoor = Math.round(def.income * era.tech * 0.4); // кламп0.4
+  ok(delta === expectPoor, `доход в опасном (кламп0.4): ${delta} (ожидал ${expectPoor})`);
+
+  // ветшание: дом в опасном краю стоит1% цены в год
+  p.properties.push('o_house'); // oldtown, цена60000, kind house
+  safe.wealth = 50;
+  safe.danger = 10;
+  oldT.danger = 70;
+  p.money = 100000;
+  delta = propertyYear(w, p);
+  const inc = Math.round(def.income * era.tech * (0.6 + 50 / 125 - 10 / 250));
+  ok(delta === inc - 600, `доход минус обслуживание: ${delta} (доход ${inc}, −600)`);
+  ok(p.money === 100000 + inc - 600, `деньги: ${p.money}`);
+
+  // предупреждение об обслуживании раз в5 лет
+  const countUp = () => w.log.filter((l) => l.includes('Обслуживание «Каменный дом»')).length;
+  ok(countUp() === 1, `первое предупреждение: ${countUp()}`);
+  propertyYear(w, p);
+  ok(countUp() === 1, `кулдаун в том же году: ${countUp()}`);
+  w.year = 1205;
+  propertyYear(w, p);
+  ok(countUp() === 2, `через5 лет снова: ${countUp()}`);
+
+  // мирное место — обслуживания нет
+  oldT.danger = 10;
+  w.year = 1210;
+  propertyYear(w, p);
+  ok(countUp() === 2, `в безопасном краю тихо: ${countUp()}`);
 }
 
 if (failed) {

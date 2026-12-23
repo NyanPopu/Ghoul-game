@@ -157,6 +157,50 @@ export function cultWorldTick(w: W): void {
 }
 
 // ─── Караваны и торговые пути ──────────────────────────────────────────────
+// ─── Недвижимость: цена, доход и ветшание от состояния региона ─────────────
+/** Цена недвижимости: цена региона со скидкой за опасность края. */
+export function propertyPrice(w: W, regionId: string, base: number): number {
+  const r = w.regions.find((x) => x.id === regionId);
+  const dangerDisc = r ? clamp(1 - r.danger / 400, 0.6, 1) : 1;
+  return Math.round(priceInRegion(w, regionId, base) * dangerDisc);
+}
+
+/** Годовой доход имущества и обслуживание в опасных краях. Возвращает изменение денег. */
+export function propertyYear(w: W, p: Person): number {
+  if (!p.properties.length) return 0;
+  let delta = 0;
+  const era = eraOfYear(w.year);
+  for (const propId of p.properties) {
+    const def = PROPERTY_BY_ID.get(propId);
+    if (!def) continue;
+    const reg = def.region === '__global__' ? null : w.regions.find((x) => x.id === def.region);
+    if (def.income > 0) {
+      const regFactor = reg ? clamp(0.6 + reg.wealth / 125 - reg.danger / 250, 0.4, 1.5) : 1;
+      const inc = Math.round(def.income * era.tech * regFactor);
+      p.money += inc;
+      delta += inc;
+    }
+    if (def.effect) {
+      const key = def.effect.stat as keyof typeof p.stats;
+      p.stats[key] = clamp(p.stats[key] + def.effect.per, 0, 100);
+    }
+    // ветшание в опасных краях: содержание стоит1% цены в год
+    if (reg && reg.danger >= 55 && ['house', 'estate', 'lair', 'tower', 'lab', 'shrine'].includes(def.kind)) {
+      const upkeep = Math.round(def.price * 0.01);
+      p.money = Math.max(0, p.money - upkeep);
+      delta -= upkeep;
+      if (p.isPlayer) {
+        const uk = `upkeep_${propId}`;
+        if (((w.flags[uk] as number) ?? -99999) <= w.year - 5) {
+          w.flags[uk] = w.year;
+          logLine(w, `🔧 Обслуживание «${def.name}» в опасном краю: −${fmtMoney(upkeep)}/год.`);
+        }
+      }
+    }
+  }
+  return delta;
+}
+
 // ─── Живые реликвии: использование и годовая жизнь артефактов ──────────────
 const RELIC_USE: Record<string, (p: Person) => string> = {
   weapon: (p) => {
@@ -1143,18 +1187,7 @@ export function yearTick(w: W): YearResult {
     }
 
     // доход и эффекты имущества
-    if (p.properties.length) {
-      const era = eraOfYear(w.year);
-      for (const propId of p.properties) {
-        const def = PROPERTY_BY_ID.get(propId);
-        if (!def) continue;
-        if (def.income > 0) p.money += Math.round(def.income * era.tech);
-        if (def.effect) {
-          const key = def.effect.stat as keyof typeof p.stats;
-          p.stats[key] = clamp(p.stats[key] + def.effect.per, 0, 100);
-        }
-      }
-    }
+    propertyYear(w, p);
     // рост долга по кредиту (~10% в год)
     if (p.debt != null && p.debt > 0) {
       p.debt = Math.round(p.debt * 1.1);

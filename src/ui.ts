@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, cultAction, cultFavor, cultPower, creditLimit, runCaravan, useArtifact, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
+  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, cultAction, cultFavor, cultPower, creditLimit, propertyPrice, runCaravan, useArtifact, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -958,7 +958,7 @@ export class Game {
         <div class="cardrow" data-buy="${pr.id}">
           <div class="cicon">🏗️</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
-            <div class="csub">${fmtMoney(priceInRegion(w, p.location, pr.price))} · цена региона${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
+            <div class="csub">${fmtMoney(propertyPrice(w, p.location, pr.price))} · цена региона${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
           <div class="chev">›</div>
         </div>`).join('') || '<div class="empty">В этом регионе нет предложений.</div>'}
       <div class="sectionbar sub">Всегда в продаже</div>
@@ -1307,7 +1307,7 @@ export class Game {
       if (!pr) return;
       const eIdx = ERAS.indexOf(eraOfYear(w.year));
       if (eIdx < (pr.eraFrom ?? 0) || (pr.eraTo != null && eIdx > pr.eraTo)) { this.toast('Недоступно в эту эпоху'); return; }
-      const price = pr.region === '__global__' ? pr.price : priceInRegion(w, p.location, pr.price);
+      const price = pr.region === '__global__' ? pr.price : propertyPrice(w, p.location, pr.price);
       if (p.money < price) { this.toast(`Не хватает ${fmtMoney(price - p.money)}`); return; }
       p.money -= price;
       p.properties.push(pr.id);
