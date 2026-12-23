@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2322,6 +2322,50 @@ console.log('SIM: семья реагирует на поступки');
   w.year = 1205;
   familyReact(w, p); // flag=1204 > 1205−3=1202 → пропуск
   ok(mom.needs.mood === 50, `вторая реакция в кулдауне не сработала: ${mom.needs.mood}`);
+}
+
+console.log('SIM: миграция между регионами');
+{
+  // благополучный A принимает, бедный и опасный B теряет
+  const w = makeWorld(4747);
+  const a = w.regions[0];
+  const b = w.regions[1];
+  a.wealth = 85; a.danger = 5; a.population = 100;
+  b.wealth = 10; b.danger = 90; b.population = 100;
+  migratePopulation(w);
+  ok(b.population === 96 && a.population === 104, `поток4 чел.: A ${a.population}, B ${b.population}`);
+
+  // разница между регионами мала — никто не едет
+  const w2 = makeWorld(4748);
+  const a2 = w2.regions[0];
+  const b2 = w2.regions[1];
+  a2.wealth = 50; a2.danger = 40; a2.population = 100;
+  b2.wealth = 45; b2.danger = 42; b2.population = 100;
+  migratePopulation(w2);
+  ok(a2.population === 100 && b2.population === 100, `малая разница — без миграции: A ${a2.population}, B ${b2.population}`);
+
+  // пол и потолок населения
+  const w3 = makeWorld(4749);
+  const a3 = w3.regions[0];
+  const b3 = w3.regions[1];
+  a3.wealth = 90; a3.danger = 0; a3.population = 300;
+  b3.wealth = 0; b3.danger = 95; b3.population = 21;
+  migratePopulation(w3);
+  ok(b3.population === 20 && a3.population === 300, `пол20 и потолок300: A ${a3.population}, B ${b3.population}`);
+
+  // правитель получает лог о миграции из своего региона
+  const w4 = makeWorld(4750);
+  const rng4 = worldRng(w4);
+  const p4 = makePerson(w4, rng4, { race: 'human', gender: 'f', isPlayer: true, born: 1175 });
+  w4.playerId = p4.id;
+  const a4 = w4.regions[0];
+  const b4 = w4.regions[1];
+  w4.flags[`gov_${b4.id}`] = p4.id;
+  a4.wealth = 90; a4.danger = 0; a4.population = 100;
+  b4.wealth = 0; b4.danger = 95; b4.population = 100;
+  migratePopulation(w4);
+  const migLine = w4.log.find((l) => l.includes('Миграция') && l.includes(b4.name)) ?? '';
+  ok(migLine !== '', `лог для правителя: ${migLine.slice(0, 70)}`);
 }
 
 if (failed) {

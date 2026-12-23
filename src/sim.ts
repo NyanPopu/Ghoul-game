@@ -1076,6 +1076,9 @@ export function yearTick(w: W): YearResult {
     }
   }
 
+  // миграция: народ едет из бедных и опасных регионов в благополучные
+  migratePopulation(w);
+
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
   if (player && player.died == null) checkSecretForm(w, player);
   const playerEvent = player && player.died == null ? pickPlayerEvent(w, rng, player) : null;
@@ -1726,6 +1729,29 @@ export function applyApproval(w: W, rg: RegionObj, gov: Person): void {
   // память толпы дрейфует к норме
   const drift = appr > 50 ? -2 : appr < 50 ? 2 : 0;
   w.flags[`appr_${rg.id}`] = clamp(appr + drift, 0, 100);
+}
+
+/** Миграция: народ уходит из бедных и опасных регионов в богатые и безопасные. */
+export function migratePopulation(w: W): void {
+  const scored = w.regions.map((r) => ({ r, score: r.wealth - r.danger * 2 }));
+  if (scored.length < 2) return;
+  scored.sort((a, b) => b.score - a.score);
+  const best = scored[0];
+  const worst = scored[scored.length - 1];
+  if (!best || !worst || best.r === worst.r) return;
+  const diff = best.score - worst.score;
+  if (diff < 15) return; // региональные различия малы — никто не едет
+  const flow = Math.min(4, Math.max(1, Math.round(diff / 10)));
+  worst.r.population = Math.max(20, worst.r.population - flow);
+  best.r.population = Math.min(300, best.r.population + flow);
+  const govWorst = w.flags[`gov_${worst.r.id}`];
+  const govBest = w.flags[`gov_${best.r.id}`];
+  if (govWorst != null || govBest != null) {
+    const playerGovHere = govWorst === w.playerId || govBest === w.playerId;
+    if (playerGovHere) {
+      logLine(w, `🚶 Миграция: ${flow} чел. переехало: ${worst.r.name} → ${best.r.name}.`);
+    }
+  }
 }
 
 /** Бунт при крайне низком одобрении (отдельный поток RNG). */
