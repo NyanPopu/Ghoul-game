@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2277,6 +2277,51 @@ console.log('SIM: одобрение жителей и бунт');
   let falseRevolt = false;
   for (let k = 1; k <= 30; k++) if (tryUnrest(w, makeRng(k), rg, p)) falseRevolt = true;
   ok(!falseRevolt, 'при одобрении 50 бунта нет');
+}
+
+console.log('SIM: семья реагирует на поступки');
+{
+  const w = makeWorld(2525);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  w.year = 1200;
+  p.money = 5000;
+
+  // мама с высокой привязанностью
+  const mom = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: 1160 });
+  mom.rels.push({ with: p.id, type: 'stranger', trust: 60, affection: 70, respect: 40, jealousy: 0, grudge: 0, fear: 0, loyalty: 30, attraction: 0, since: 1180, knowledge: 'personal', met: true });
+  p.parents.push(mom.id);
+  mom.needs.mood = 50;
+  mom.needs.hunger = 25;
+  mom.needs.energy = 40;
+  mom.money = 10000;
+
+  // криминал пугает родных (вызов напрямую — без шума годового цикла)
+  w.year = 1201;
+  p.rep.criminal = 70;
+  familyReact(w, p);
+  ok(mom.needs.mood === 47, `мама встревожена: ${mom.needs.mood} (50−3)`);
+  const aff0 = mom.rels.find((r) => r.with === p.id)?.affection ?? 0;
+  ok(aff0 === 66, `привязанность падает: ${aff0} (70−4)`);
+  ok(w.log.some((l) => l.includes('береги себя')), 'реплика о криминале в логе');
+  ok(mom.bio?.some((b) => b.text.includes('Тревожится')), 'запись в биографии мамы');
+
+  // слава радует (кулдаун 3 года прошёл: flag=1201, год 1204 → 1201 > 1201 ложно)
+  p.rep.criminal = 0;
+  p.rep.people = 75;
+  w.year = 1204;
+  familyReact(w, p);
+  ok(mom.needs.mood === 50, `мама гордится: ${mom.needs.mood} (47+3)`);
+  const aff1 = mom.rels.find((r) => r.with === p.id)?.affection ?? 0;
+  ok(aff1 === 68, `привязанность растёт: ${aff1} (66+2)`);
+  ok(w.log.some((l) => l.includes('гордимся')), 'реплика о славе в логе');
+
+  // кулдаун: в следующем году второй реакции нет
+  p.rep.criminal = 70;
+  w.year = 1205;
+  familyReact(w, p); // flag=1204 > 1205−3=1202 → пропуск
+  ok(mom.needs.mood === 50, `вторая реакция в кулдауне не сработала: ${mom.needs.mood}`);
 }
 
 if (failed) {

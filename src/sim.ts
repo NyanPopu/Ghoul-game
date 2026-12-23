@@ -97,6 +97,57 @@ function tickNeeds(w: W, rng: Rng, p: Person): void {
     p.needs.mood = clamp(p.needs.mood + 3);
     if (p.isPlayer) logLine(w, 'Высыпался(ась): бодрость года (здоровье +3, настроение +3).');
   }
+  familyReact(w, p);
+}
+
+/** Годовая реакция близких на твои поступки: криминал пугает, слава и власть радуют, долг тревожит. */
+export function familyReact(w: W, p: Person): void {
+  if (!p.isPlayer) return;
+  // близкие: родители, супруги, дети и братья/сёстры (дети родителей)
+  const kinIds = new Set<number>([...p.parents, ...p.spouseIds, ...p.children]);
+  for (const par of p.parents) {
+    const P = w.people.get(par);
+    if (P) for (const c of P.children) kinIds.add(c);
+  }
+  kinIds.delete(p.id);
+  const close = [...kinIds].map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null);
+  if (!close.length) return;
+  const crime = p.rep.criminal ?? 0;
+  const fame = p.rep.people ?? 0;
+  const inDebt = (p.debt ?? 0) >= 30000;
+  const ruler = w.regions.some((r) => w.flags[`gov_${r.id}`] === p.id);
+  for (const rel of close) {
+    const key = `famreact_${rel.id}`;
+    if (((w.flags[key] as number) ?? -99999) > w.year - 3) continue; // кулдаун 3 года
+    const rr = rel.rels.find((x) => x.with === p.id);
+    const bond = rr ? (rr.affection + rr.trust) / 2 : 30;
+    if (bond < 30) continue; // отчуждённые — не реагируют
+    let line = '';
+    let phrase = '';
+    if (crime >= 60) {
+      rel.needs.mood = clamp(rel.needs.mood - 3);
+      if (rr) rr.affection = clamp(rr.affection - 4);
+      line = 'Тревожится за тебя: криминал слышно в доме';
+      phrase = 'Слышали, что творишь — береги себя…';
+    } else if (fame >= 70) {
+      rel.needs.mood = clamp(rel.needs.mood + 3);
+      if (rr) rr.affection = clamp(rr.affection + 2);
+      line = 'Гордится тобой: твоя слава гремит';
+      phrase = 'Мы так гордимся тобой!';
+    } else if (inDebt) {
+      rel.needs.mood = clamp(rel.needs.mood - 2);
+      line = 'Тревожится из-за твоего долга';
+      phrase = 'Все ли в порядке с деньгами?';
+    } else if (ruler) {
+      rel.needs.mood = clamp(rel.needs.mood + 2);
+      if (rr) rr.affection = clamp(rr.affection + 1);
+      line = 'Гордится: в семье правитель региона';
+      phrase = 'Правитель в нашей семье!';
+    } else continue;
+    w.flags[key] = w.year;
+    bioLine(w, rel, `${line}.`);
+    logLine(w, `${rel.name}: «${phrase}»`);
+  }
 }
 
 // ─── Расовые механики ───────────────────────────────────────────────────────
