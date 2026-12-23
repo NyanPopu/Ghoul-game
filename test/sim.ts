@@ -2832,6 +2832,61 @@ console.log('SIM: прогресс эпохи');
   ok(countMile() === 1, `повторного лога нет: ${countMile()}`);
 }
 
+console.log('SIM: наследие смертей');
+{
+  const w = makeWorld(6161);
+  const rng = worldRng(w);
+  w.year = 1200;
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: false, born: 1120 });
+  p.stats.influence = 90;
+  p.location = w.regions[1].id;
+  w.flags[`gov_${p.location}`] = p.id;
+
+  killPerson(w, makeRng(3), p, 'Старость');
+  ok(p.died === 1200, 'смерть зафиксирована');
+  ok(governorOf(w, p.location) === null, 'пост правителя свободен');
+  ok(w.flags[`gov_${p.location}`] == null, 'флаг правителя снят');
+  ok(w.log.some((l) => l.includes('пост свободен')), 'лог о вакансии власти');
+  ok(w.history.some((h) => h.type === 'Власть' && h.text.includes('выборы')), 'запись о вакансии в Летописи');
+
+  ok(w.history.some((h) => h.type === 'Памятник' && h.title.includes(p.name)), 'памятник поставлен');
+  ok(w.regions[1].history.some((h) => h.includes('памятник')), 'памятник в истории региона');
+  ok(w.history.some((h) => h.type === 'Памятник' && h.text.includes('Правитель региона')), 'роль умершего на памятнике');
+
+  // великий может стать легендой (35% — ищем сид)
+  let legendMade = false;
+  for (let k = 1; k <= 60 && !legendMade; k++) {
+    const wk = makeWorld(7000 + k);
+    wk.year = 1200;
+    const pk = makePerson(wk, worldRng(wk), { race: 'human', gender: 'f', isPlayer: false, born: 1120 });
+    pk.stats.influence = 90;
+    killPerson(wk, makeRng(k), pk, 'Старость');
+    legendMade = wk.legends.some((l) => l.title.includes(pk.name));
+  }
+  ok(legendMade, 'великий умерший становится легендой');
+
+  // наследие вдохновляет прогресс:5 памятников → +1
+  const w2 = makeWorld(6162);
+  w2.year = 1200;
+  for (const r of w2.regions) { r.wealth = 50; r.danger = 20; }
+  progressWorldTick(w2);
+  const base = worldProgress(w2);
+  for (let i = 0; i < 5; i++) {
+    w2.history.push({ year: 1100 + i, type: 'Памятник', title: `Памятник: X${i}`, text: 'x', people: [] });
+  }
+  progressWorldTick(w2);
+  ok(worldProgress(w2) === base + 2, `наследие вдохновляет (+1 к приросту): ${base} → ${worldProgress(w2)}`);
+
+  // обычный смертный без влияния — без памятника
+  const w3 = makeWorld(6163);
+  w3.year = 1200;
+  const p3 = makePerson(w3, worldRng(w3), { race: 'human', gender: 'm', isPlayer: false, born: 1170 });
+  p3.stats.influence = 5;
+  p3.rep.people = 10;
+  killPerson(w3, makeRng(5), p3, 'Несчастный случай');
+  ok(!w3.history.some((h) => h.type === 'Памятник'), 'обычный человек — без памятника');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

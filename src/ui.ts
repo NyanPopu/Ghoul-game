@@ -997,6 +997,7 @@ export class Game {
       .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
       .slice(0, 8);
     const raceName = (id: string) => RACES[id as keyof typeof RACES]?.name ?? id;
+    const memorials = w.history.filter((h) => h.type === 'Памятник').slice(-5).reverse();
     return `
       <div class="box"><div class="boxtitle">⏳ ${esc(era.name)}${nextEra ? ` · до ${nextEra.start}` : ''}</div>
         <div class="mini">${esc(era.desc)}</div>
@@ -1005,6 +1006,9 @@ export class Game {
         <div class="mini">⏳ Прогресс мира: ${worldProgress(w)}/100 · итоговая экономика ×${techOf(w).toFixed(2)}</div>
         <div class="mini muted">Процветание ускоряет эпоху, войны и бедствия — тормозят.</div>
       </div>
+      ${memorials.length ? `<div class="box"><div class="boxtitle">🕯 Мемориал</div>
+        ${memorials.map((m) => `<div class="mini">${m.year} · ${esc(m.title)}</div>`).join('')}
+      </div>` : ''}
       <div class="box"><div class="boxtitle">🌙 Культ Немой Звезды</div>
         <div class="mini">Власть культа: ${cultPower(w)}/100 · твоя благосклонность: ${cultFavor(w)}/100</div>
         <div class="mini muted">${cultFavor(w) >= 80 && cultPower(w) >= 60 ? 'Культ благоволит тебе — жди благословения.' : cultPower(w) >= 70 && cultFavor(w) <= 25 ? 'Фанатики могут выйти на тебя…' : 'Культ наблюдает и запоминает.'}</div>

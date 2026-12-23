@@ -173,6 +173,8 @@ export function progressWorldTick(w: W): void {
   const avgDanger = w.regions.reduce((s, r) => s + r.danger, 0) / Math.max(1, w.regions.length);
   const wars = [...w.factions.values()].filter((f) => f.atWarWith.length > 0).length;
   let gain = 1;
+  const monuments = w.history.filter((h) => h.type === 'Памятник').length;
+  if (monuments >= 5) gain += 1; // наследие вдохновляет
   if (avgWealth >= 60) gain += 1;
   else if (avgWealth <= 30) gain -= 1;
   if (wars >= 2) gain -= 1;
@@ -847,6 +849,41 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
 
   recordHistory(w, 'Смерть', `${p.name} ${p.surname} умер(ла)`, `${cause}. Возраст: ${ageOf(w, p)}.`, [p.id]);
   bioLine(w, p, `Смерть: ${cause}.`);
+
+  // власть: смерть правителя освобождает пост
+  let wasGov: string | null = null;
+  for (const rg of w.regions) {
+    if (w.flags[`gov_${rg.id}`] === p.id) {
+      wasGov = rg.id;
+      delete w.flags[`gov_${rg.id}`];
+      recordHistory(w, 'Власть', `Правитель ${rg.name} умер`, 'Пост свободен — нужны выборы.', [p.id]);
+      logLine(w, `⚰️ Правитель региона ${rg.name} умер — пост свободен.`);
+      break;
+    }
+  }
+
+  // наследие: памятник заметной личности
+  const notable = p.stats.influence >= 50 || (p.rep.people ?? 0) >= 70 || wasGov != null || ageOf(w, p) >= 75;
+  if (notable) {
+    const reg = w.regions.find((r) => r.id === p.location);
+    const role = wasGov ? 'Правитель региона' : p.stats.influence >= 50 ? 'Влиятельная фигура' : ageOf(w, p) >= 75 ? 'Долгожитель' : 'Гордость народа';
+    recordHistory(w, 'Памятник', `Памятник: ${p.name} ${p.surname}`, `${role} · ${reg?.name ?? p.location}.`, [p.id]);
+    if (reg) reg.history.push(`${w.year}: памятник ${p.name} ${p.surname}.`);
+  }
+
+  // великий умерший может стать легендой (отдельный поток RNG)
+  if (p.stats.influence >= 85) {
+    const lrng = makeRng((w.seed ^ Math.imul(w.year + 1, 2654435761) ^ Math.imul(p.id + 1, 40503)) >>> 0);
+    if (lrng.chance(0.35)) {
+      const reg = w.regions.find((r) => r.id === p.location);
+      w.legends.push({
+        id: w.nextId++, year: w.year, title: `Легенда: ${p.name} ${p.surname}`,
+        text: `${cause}. Говорят, дух ${p.name} всё ещё блуждает у ${reg?.name ?? 'родных мест'}.`,
+        distortion: 0, region: p.location, used: false,
+      });
+      recordHistory(w, 'Секрет', `Легенда о ${p.name} ${p.surname}`, 'Смерть великого стала легендой.', [p.id]);
+    }
+  }
 
   // фракция: лидерство
   if (p.factionId != null) {
