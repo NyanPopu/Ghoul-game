@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor, caravanOdds, runCaravan, tradeWorldTick } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor, caravanOdds, runCaravan, tradeWorldTick, useArtifact, relicWorldTick, legendWorldTick } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2575,6 +2575,97 @@ console.log('SIM: караваны и торговые пути');
   w.year = 1205;
   tradeWorldTick(w);
   ok(countWarn() === 2, `через5 лет снова: ${countWarn()}`);
+}
+
+console.log('SIM: реликвии и легенды');
+{
+  const w = makeWorld(9999);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1175 });
+  w.playerId = p.id;
+  w.year = 1200;
+
+  // пробуждение оружия (100000 — Клинок Полночи, weapon, power7)
+  const aid = 100000;
+  const a = w.artifacts.get(aid)!;
+  a.ownerId = p.id;
+  p.artifacts.push(aid);
+  a.power = 7;
+  const str0 = p.stats.strength;
+  const susp0 = p.stats.suspicion;
+  let m = useArtifact(w, p, aid);
+  ok(p.stats.strength === str0 + 3 && p.stats.suspicion === susp0 + 4, `оружие: сила ${p.stats.strength}, подозрение ${p.stats.suspicion}`);
+  ok(a.power === 1, `сила упала до ${a.power}`);
+  ok(m.includes('сила +3'), `ответ: ${m.slice(0, 60)}`);
+
+  // кулдаун: второй раз в том же году нельзя
+  m = useArtifact(w, p, aid);
+  ok(m.includes('уже пробуждался') && a.power === 1, `кулдаун: ${m.slice(0, 50)}`);
+
+  // чужой артефакт не пробудить
+  const aid2 = 100001;
+  const a2 = w.artifacts.get(aid2)!;
+  a2.ownerId = 999999;
+  m = useArtifact(w, p, aid2);
+  ok(m === 'Артефакт не твой.', `чужой: ${m}`);
+
+  // исчерпание
+  w.year = 1201;
+  a.power = 3;
+  m = useArtifact(w, p, aid);
+  ok(a.power === 0 && m.includes('сила 0'), `до нуля: ${m.slice(0, 55)}`);
+  w.year = 1202;
+  m = useArtifact(w, p, aid);
+  ok(m.includes('исчерпан'), `после исчерпания: ${m}`);
+
+  // годовая жизнь: власть питает реликвию
+  const aid3 = 100002;
+  const a3 = w.artifacts.get(aid3)!;
+  a3.ownerId = p.id;
+  p.artifacts.push(aid3);
+  a3.power = 5;
+  const rg = w.regions[0];
+  w.flags[`gov_${rg.id}`] = p.id;
+  relicWorldTick(w);
+  ok(a3.power === 6, `власть питает: ${a3.power}`);
+
+  // тьма питает
+  delete w.flags[`gov_${rg.id}`];
+  p.rep.criminal = 70;
+  relicWorldTick(w);
+  ok(a3.power === 7, `тьма питает: ${a3.power}`);
+
+  // без питания тает
+  p.rep.criminal = 0;
+  relicWorldTick(w);
+  ok(a3.power === 6, `без питания тает: ${a3.power}`);
+
+  // свободный артефакт в опасном регионе кормится бедствиями
+  const aid4 = 100003;
+  const a4 = w.artifacts.get(aid4)!;
+  a4.ownerId = null;
+  a4.region = rg.id;
+  a4.power = 5;
+  rg.danger = 80;
+  relicWorldTick(w);
+  ok(a4.power === 6, `место силы: ${a4.power}`);
+
+  // легенда у дома вдохновляет и шумит раз в5 лет
+  const lg = { id: 777, year: 1100, title: 'Легенда: Падение Болотных Топей', text: 'x', distortion: 60, region: p.location, used: false };
+  w.legends.push(lg);
+  const countLegend = () => w.log.filter((l) => l.includes('Падение Болотных Топей')).length;
+  const mood0 = p.needs.mood;
+  legendWorldTick(w);
+  ok(p.needs.mood === mood0 + 1, `вдохновение: ${p.needs.mood}`);
+  ok(countLegend() === 1, 'слух о легенде в логе');
+  legendWorldTick(w);
+  ok(countLegend() === 1, `кулдаун слуха: ${countLegend()}`);
+
+  // использованная легенда молчит
+  lg.used = true;
+  const mood1 = p.needs.mood;
+  legendWorldTick(w);
+  ok(p.needs.mood === mood1, 'использованная легенда не действует');
 }
 
 if (failed) {

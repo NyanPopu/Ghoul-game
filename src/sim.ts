@@ -157,6 +157,92 @@ export function cultWorldTick(w: W): void {
 }
 
 // ─── Караваны и торговые пути ──────────────────────────────────────────────
+// ─── Живые реликвии: использование и годовая жизнь артефактов ──────────────
+const RELIC_USE: Record<string, (p: Person) => string> = {
+  weapon: (p) => {
+    p.stats.strength = clamp(p.stats.strength + 3);
+    p.stats.reputation = clamp(p.stats.reputation + 2);
+    p.stats.suspicion = clamp(p.stats.suspicion + 4);
+    return 'сила +3, слава +2, подозрение +4';
+  },
+  amulet: (p) => {
+    p.needs.mood = clamp(p.needs.mood + 6);
+    p.stats.health = clamp(p.stats.health + 3, 1, 100);
+    p.stats.suspicion = clamp(p.stats.suspicion - 3);
+    return 'настроение +6, здоровье +3, подозрение −3';
+  },
+  book: (p) => {
+    p.stats.intelligence = clamp(p.stats.intelligence + 4);
+    p.stats.magic = clamp(p.stats.magic + 3);
+    return 'интеллект +4, магия +3';
+  },
+  crown: (p) => {
+    p.stats.influence = clamp(p.stats.influence + 4);
+    p.stats.reputation = clamp(p.stats.reputation + 2);
+    return 'влияние +4, репутация +2';
+  },
+  ring: (p) => {
+    p.needs.mood = clamp(p.needs.mood + 4);
+    p.stats.agility = clamp(p.stats.agility + 2);
+    return 'настроение +4, ловкость +2';
+  },
+  mask: (p) => {
+    p.stats.reputation = clamp(p.stats.reputation + 3);
+    p.stats.suspicion = clamp(p.stats.suspicion + 5);
+    p.needs.mood = clamp(p.needs.mood + 3);
+    return 'репутация +3, подозрение +5, настроение +3';
+  },
+};
+
+/** Активное использование артефакта: раз в год, тратит силу реликвии. */
+export function useArtifact(w: W, p: Person, id: number): string {
+  const a = w.artifacts.get(id);
+  if (!a) return 'Артефакт не найден.';
+  if (a.ownerId !== p.id || !p.artifacts.includes(id)) return 'Артефакт не твой.';
+  const key = `artuse_${id}`;
+  if (w.flags[key] === w.year) return 'В этом году артефакт уже пробуждался.';
+  if (a.power <= 0) return 'Артефакт исчерпан — сила ушла.';
+  const fx = RELIC_USE[a.kind];
+  if (!fx) return 'Этот артефакт нельзя пробудить.';
+  const desc = fx(p);
+  a.power = Math.max(0, a.power - 6);
+  w.flags[key] = w.year;
+  a.history.push({ year: w.year, text: `Пробуждён: ${desc}. Сила ${a.power}.` });
+  bioLine(w, p, `Пробудил(а) «${a.name}»: ${desc}.`);
+  return `✨ «${a.name}»: ${desc} · сила ${a.power}/10.`;
+}
+
+/** Годовая жизнь реликвий: власть и тьма питают свои, бедствия — чужие в местах силы. */
+export function relicWorldTick(w: W): void {
+  const p = w.playerId != null ? w.people.get(w.playerId) : null;
+  const rulesRuler = w.regions.some((r) => w.flags[`gov_${r.id}`] === w.playerId);
+  for (const a of w.artifacts.values()) {
+    if (a.ownerId != null && p && a.ownerId === p.id && p.died == null) {
+      if (rulesRuler) a.power = Math.min(10, a.power + 1);
+      else if ((p.rep.criminal ?? 0) >= 60) a.power = Math.min(10, a.power + 1);
+      else a.power = Math.max(0, a.power - 1); // без питания — тает
+    } else if (a.ownerId == null && a.region) {
+      const r = w.regions.find((x) => x.id === a.region);
+      if (r && r.danger >= 70) a.power = Math.min(10, a.power + 1); // бедствия кормят место силы
+    }
+  }
+}
+
+/** Легенды у дома: искажённые небылицы региона вдохновляют или пугают. */
+export function legendWorldTick(w: W): void {
+  const p = w.playerId != null ? w.people.get(w.playerId) : null;
+  if (!p || p.died != null) return;
+  const near = w.legends.filter((l) => !l.used && l.region === p.location && l.distortion >= 50);
+  if (!near.length) return;
+  p.needs.mood = clamp(p.needs.mood + 1);
+  const key = `legendspeak_${p.location}`;
+  if (((w.flags[key] as number) ?? -99999) <= w.year - 5) {
+    w.flags[key] = w.year;
+    const lg = near[near.length - 1];
+    logLine(w, `📖 В твоём краю гласят: «${lg.title}» (искажение ${lg.distortion}%).`);
+  }
+}
+
 /** Шанс успешного каравана: богатство региона помогает, опасность — вредит. */
 export function caravanOdds(w: W, p: Person): number {
   const region = w.regions.find((r) => r.id === p.location);
@@ -1191,6 +1277,9 @@ export function yearTick(w: W): YearResult {
   cultWorldTick(w);
   // торговые пути: богатство от богатства и безопасности
   tradeWorldTick(w);
+  // реликвии и легенды
+  relicWorldTick(w);
+  legendWorldTick(w);
 
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
   if (player && player.died == null) checkSecretForm(w, player);

@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, cultAction, cultFavor, cultPower, creditLimit, runCaravan, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
+  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, cultAction, cultFavor, cultPower, creditLimit, runCaravan, useArtifact, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -1928,9 +1928,18 @@ export class Game {
         <div class="kv"><span>Происхождение</span><b>${esc(a.origin)}</b></div>
         <div class="boxtitle">История владельцев</div>
         <div class="log">${a.history.slice(-8).reverse().map((h) => `<div class="logline"><span>${h.year}</span>${esc(h.text)}</div>`).join('')}</div>
-        <div class="modal-opts"><button class="btn ghost" data-close>Закрыть</button></div>
+        <div class="modal-opts">
+          ${a.ownerId === this.player()?.id && a.power > 0 ? '<button class="btn primary" data-use>✨ Пробудить (раз в год)</button>' : ''}
+          <button class="btn ghost" data-close>Закрыть</button>
+        </div>
       </div>`;
     root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+    root.querySelector('[data-use]')?.addEventListener('click', () => {
+      const msg = useArtifact(w, this.player()!, id);
+      this.toast(msg);
+      this.beep('event');
+      this.renderArtifactCard(id);
+    });
   }
 
   private renderProfile(): void {
