@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  bizIncome, canRunForOffice, careForRelative, craftArtifact, creditLimit, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, vocationWork, yearTick, type World,
+  bizIncome, canRunForOffice, careForRelative, craftArtifact, creditLimit, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -706,7 +706,9 @@ export class Game {
       <div class="cardrow" data-act="pets"><div class="cicon">🐾</div>
         <div class="cbody"><div class="ctitle">Зоомагазин</div><div class="csub">${p.pets.length ? `Питомцы: ${p.pets.length}` : 'Возьми друга'}</div></div><div class="chev">›</div></div>
       ${age >= 16 ? `<div class="cardrow" data-act="walk"><div class="cicon">🚶</div>
-        <div class="cbody"><div class="ctitle">Прогулка по городу</div><div class="csub">Бесплатно · знакомства, находки, риски</div></div><div class="chev">›</div></div>` : ''}`;
+        <div class="cbody"><div class="ctitle">Прогулка по городу</div><div class="csub">Бесплатно · знакомства, находки, риски</div></div><div class="chev">›</div></div>` : ''}
+      ${p.pets.length && age >= 8 ? `<div class="cardrow" data-act="pet_walk"><div class="cicon">🐾</div>
+        <div class="cbody"><div class="ctitle">Прогулка с питомцем</div><div class="csub">−10 энергии · настроение, находки, знакомства</div></div><div class="chev">›</div></div>` : ''}`;
 
     const kidActs = `
       ${age >= 1 ? '<div class="cardrow" data-act="cling"><div class="cicon">👶</div><div class="cbody"><div class="ctitle">Обнимать родителей</div><div class="csub">Настроение, семья, стабильность</div></div><div class="chev">›</div></div>' : ''}
@@ -959,9 +961,11 @@ export class Game {
           <div class="chev">›</div>
         </div>`).join('') || '<div class="empty">Всё куплено.</div>'}
       <div class="sectionbar sub">Питомцы</div>
-      ${p.pets.length ? p.pets.map((id) => {
-        const pet = PETS.find((x) => x.id === id);
-        return `<div class="cardrow"><div class="cicon">🐾</div><div class="cbody"><div class="ctitle">${esc(pet?.name ?? id)}</div><div class="csub">${esc(pet?.desc ?? '')}</div></div><div class="chev"></div></div>`;
+      ${p.pets.length ? p.pets.map((entry) => {
+        const pet = PETS.find((x) => x.id === entry.id);
+        const age = entry.born > 0 ? w.year - entry.born : null;
+        const life = pet && pet.life > 0 ? ` · до ${pet.life} лет` : pet ? ' · бессмертен' : '';
+        return `<div class="cardrow"><div class="cicon">🐾</div><div class="cbody"><div class="ctitle">${esc(pet?.name ?? entry.id)}${age != null ? ` · ${age} лет` : ''}</div><div class="csub">${esc(pet?.desc ?? '')}${life}</div></div><div class="chev"></div></div>`;
       }).join('') : '<div class="empty">Питомцев нет — загляни в зоомагазин.</div>'}
       <div class="sectionbar sub">Артефакты</div>
       ${arts.map((a) => `
@@ -1420,7 +1424,11 @@ export class Game {
         <div class="phead"><div class="picon">🐾</div><div><b>Зоомагазин</b><span>Питомцы поднимают настроение каждый год</span></div></div>
         <div class="modal-opts">
           ${PETS.map((pet) => `<button class="btn" data-pet="${pet.id}" ${p.money < pet.price ? 'disabled' : ''}>${esc(pet.name)} — ${fmtMoney(pet.price)}<span class="hint">${esc(pet.desc)}</span></button>`).join('')}
-          ${p.pets.length ? `<div class="boxtitle" style="margin-top:8px">Твои питомцы</div><div class="mini">${p.pets.map((id) => esc(PETS.find((x) => x.id === id)?.name ?? id)).join(', ')}</div>` : ''}
+          ${p.pets.length ? `<div class="boxtitle" style="margin-top:8px">Твои питомцы</div><div class="mini">${p.pets.map((pet) => {
+            const def = PETS.find((x) => x.id === pet.id);
+            const age = pet.born > 0 ? w.year - pet.born : null;
+            return `${esc(def?.name ?? pet.id)}${age != null ? ` (${age} лет)` : ''}`;
+          }).join(', ')}</div>` : ''}
           <button class="btn ghost" data-close>Закрыть</button>
         </div>
       </div>`;
@@ -1429,7 +1437,7 @@ export class Game {
       const pet = PETS.find((x) => x.id === id);
       if (!pet || p.money < pet.price) { this.toast('Не хватает денег'); return; }
       p.money -= pet.price;
-      p.pets.push(id);
+      p.pets.push({ id, born: w.year });
       p.needs.mood = clamp(p.needs.mood + 10);
       p.bio.push({ year: w.year, text: `Завёл(а) питомца: ${pet.name}.` });
       this.toast(`${pet.name} теперь с тобой`);
@@ -2326,6 +2334,10 @@ export class Game {
         p.stats.intelligence = clamp(p.stats.intelligence + 2);
         p.needs.mood = clamp(p.needs.mood + 3);
         msg = 'Сказки перед сном: интеллект +2, настроение +3.';
+        break;
+      }
+      case 'pet_walk': {
+        msg = walkPet(w, this.rng, p);
         break;
       }
       case 'craft_simple':

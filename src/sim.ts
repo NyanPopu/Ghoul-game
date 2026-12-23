@@ -1,6 +1,6 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, fmtMoney, makeRng, type Rng } from './core';
-import { ARTIFACT_CATALOG, BUSINESS_BY_ID, CALLINGS, CRESTS, ERAS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG, type BusinessDef } from './data';
+import { ARTIFACT_CATALOG, BUSINESS_BY_ID, CALLINGS, CRESTS, ERAS, JOBS, MOTTOES, PETS, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG, type BusinessDef } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   addRel, ageOf, ensureRel, lifespanOf, personAlive,
@@ -39,7 +39,32 @@ function tickNeeds(w: W, rng: Rng, p: Person): void {
   if (p.needs.hunger > 85) p.stats.selfControl = clamp(p.stats.selfControl - rng.range(2, 6));
   if (p.needs.hunger < 30 && p.needs.energy > 50) p.stats.health = clamp(p.stats.health + rng.range(1, 3));
   if (p.needs.mood > 60 && p.needs.hunger < 50) p.stats.stability = clamp(p.stats.stability + 1);
-  if (p.pets.length) p.needs.mood = clamp(p.needs.mood + Math.min(6, p.pets.length * 2));
+  if (p.pets.length) {
+    p.needs.mood = clamp(p.needs.mood + Math.min(6, p.pets.length * 2));
+    // возраст питомцев: смерть по сроку, феникс — возрождение каждые 30 лет
+    const kept: typeof p.pets = [];
+    for (const pet of p.pets) {
+      const def = PETS.find((x) => x.id === pet.id);
+      if (!def) continue;
+      const age = w.year - pet.born;
+      if (def.id === 'phoenix' && pet.born > 0 && age > 30) {
+        pet.born = w.year;
+        p.needs.mood = clamp(p.needs.mood + 15);
+        bioLine(w, p, 'Феникс возродился из пепла.');
+        if (p.isPlayer) logLine(w, 'Феникс возродился — и снова с тобой.');
+        kept.push(pet);
+        continue;
+      }
+      if (def.life > 0 && pet.born > 0 && age > def.life) {
+        p.needs.mood = clamp(p.needs.mood - 15);
+        bioLine(w, p, `Питомец ушёл из жизни: ${def.name}.`);
+        if (p.isPlayer) logLine(w, `Питомец ${def.name} умер(${def.name.endsWith('а') ? 'ла' : ''}) после ${age} лет.`);
+        continue;
+      }
+      kept.push(pet);
+    }
+    p.pets = kept;
+  }
   const season = w.year % 4;
   if (season === 0) p.needs.energy = clamp(p.needs.energy - 3);   // зима
   if (season === 2) p.needs.mood = clamp(p.needs.mood + 2);      // лето
@@ -1262,6 +1287,29 @@ export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; mileston
   }
   void rng;
   return { msg, milestone };
+}
+
+// ─── Питомцы: прогулка с последствиями ──────────────────────────────────────
+
+export function walkPet(w: W, rng: Rng, p: Person): string {
+  if (!p.pets.length) return 'У тебя нет питомца.';
+  if (p.needs.energy < 10) return 'Нужно 10 энергии на прогулку.';
+  const pet = rng.pick(p.pets);
+  const def = PETS.find((x) => x.id === pet.id);
+  p.needs.energy = clamp(p.needs.energy - 10);
+  p.needs.mood = clamp(p.needs.mood + 12);
+  p.stats.xp += 8;
+  const roll = rng.next();
+  if (roll < 0.25) {
+    const find = rng.range(20, 150);
+    p.money += find;
+    return `🐾 Прогулка с ${def?.name ?? 'питомцем'}: нашёл(ла) $${find}, настроение +12.`;
+  }
+  if (roll < 0.45) {
+    p.needs.mood = clamp(p.needs.mood + 6);
+    return `🐾 ${def?.name ?? 'Питомец'} привлёк(ла) внимание: знакомство ближе, настроение +18.`;
+  }
+  return `🐾 Прогулка с ${def?.name ?? 'питомцем'}: −10 энергии, настроение +12.`;
 }
 
 // ─── Кредиты: лимит, долг, переплата, погашение ──────────────────────────────

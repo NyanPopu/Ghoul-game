@@ -167,7 +167,7 @@ export function deserializeWorld(json: string): W {
   const w: W = {
     version: d.version ?? 1,
     year: d.year,
-    people: new Map(d.people.map((p) => [p.id, normalizePerson(p)])),
+    people: new Map(d.people.map((p) => [p.id, normalizePerson(p, d.year)])),
     playerId: d.playerId,
     playerDead: !!d.playerDead,
     pending: null,
@@ -200,7 +200,7 @@ export function deserializeWorld(json: string): W {
   return w;
 }
 
-function normalizePerson(p: Person): Person {
+function normalizePerson(p: Person, worldYear: number): Person {
   const base = emptyStats();
   return {
     ...p,
@@ -215,7 +215,9 @@ function normalizePerson(p: Person): Person {
     exIds: p.exIds ?? [],
     artifacts: p.artifacts ?? [],
     properties: p.properties ?? [],
-    pets: p.pets ?? [],
+    pets: Array.isArray(p.pets)
+      ? p.pets.map((x: unknown) => (typeof x === 'string' ? { id: x, born: worldYear } : x) as Person['pets'][number])
+      : [],
     illnesses: p.illnesses ?? [],
     visited: p.visited ?? [],
     jailedUntil: p.jailedUntil ?? null,

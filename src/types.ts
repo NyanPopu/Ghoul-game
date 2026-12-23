@@ -106,6 +106,12 @@ export interface BioEntry {
   text: string;
 }
 
+export interface PetHome {
+  id: string;
+  /** Год, когда питомец оказался у персонажа (0 — неизвестно, старые сейвы). */
+  born: number;
+}
+
 export interface LifeGoal {
   id: string;
   kind: string;
@@ -144,7 +150,7 @@ export interface Person {
   bank: number;
   artifacts: number[];
   properties: string[];
-  pets: string[];
+  pets: PetHome[];
   factionId: number | null;
   factionRank: number;
   location: string;

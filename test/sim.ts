@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -393,7 +393,7 @@ console.log('SIM: питомцы поднимают настроение');
   const rng = worldRng(w);
   const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true });
   p.money = 100000;
-  p.pets.push('cat', 'dog');
+  p.pets.push({ id: 'cat', born: w.year }, { id: 'dog', born: w.year });
   p.needs.mood = 40;
   yearTick(w);
   ok(p.needs.mood > 40 || p.needs.hunger < 30, `настроение с питомцами: ${p.needs.mood}`);
@@ -1591,7 +1591,9 @@ console.log('SIM: местные события региона — где жив
   p.location = 'blackforest';
   p.money = 5000;
   const m0 = p.money;
-  danger.options[0].apply(w, rng, p);
+  const walletOpt = danger.options.find((o) => o.label === 'Отдать кошелёк');
+  ok(!!walletOpt, 'вариант «Отдать кошелёк» на месте');
+  walletOpt!.apply(w, rng, p);
   ok(p.money < m0 && p.money >= m0 - 600, `кошелёк: −$${m0 - p.money}`);
 
   p.location = 'bloodquarter';
@@ -2066,6 +2068,57 @@ console.log('SIM: кредиты');
   ok(!ev!.when!(w, p), 'при долге $5000 не срабатывает');
   p.debt = 40000;
   ok(ev!.when!(w, p), 'при долге $40000 срабатывает');
+}
+
+console.log('SIM: питомцы — прогулки, возраст, возрождение');
+{
+  const w = makeWorld(881);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  w.year = 1200;
+
+  // прогулка: гейты
+  let m = walkPet(w, makeRng(1), p);
+  ok(m.includes('нет питомца'), `без питомца: ${m}`);
+  p.pets.push({ id: 'cat', born: 1200 });
+  p.needs.energy = 5;
+  m = walkPet(w, makeRng(1), p);
+  ok(m.includes('10 энергии'), `мало энергии: ${m}`);
+  p.needs.energy = 80;
+  const mood0 = p.needs.mood;
+  const money0 = p.money;
+  m = walkPet(w, makeRng(2), p);
+  ok(p.needs.energy === 70, `энергия −10: ${Math.round(p.needs.energy)}`);
+  ok(p.needs.mood >= mood0 + 12, `настроение +12: ${Math.round(p.needs.mood)} (было ${Math.round(mood0)})`);
+  ok(p.money >= money0, `находка не минус: ${p.money - money0}`);
+  ok(p.stats.xp >= 8, 'опыт +8');
+  ok(m.startsWith('🐾'), `ответ: ${m.slice(0, 50)}`);
+
+  // старый кот (life 18) умирает
+  p.pets = [{ id: 'cat', born: 1180 }];
+  yearTick(w);
+  ok(p.pets.length === 0, `старый кот умер: осталось ${p.pets.length}`);
+  ok(p.bio.some((b) => b.text.includes('Питомец ушёл')), 'смерть питомца в биографии');
+
+  // молодой кот выживает
+  p.pets = [{ id: 'cat', born: w.year - 5 }];
+  yearTick(w);
+  ok(p.pets.length === 1, 'молодой кот жив');
+
+  // феникс возрождается каждые 30 лет
+  p.pets = [{ id: 'phoenix', born: w.year - 31 }];
+  yearTick(w);
+  ok(p.pets.length === 1 && p.pets[0].born === w.year, `феникс возрождён: born=${p.pets[0].born}, год=${w.year}`);
+
+  // миграция старого сейва: pets: string[] → объекты
+  const json = exportJson(w);
+  const d = JSON.parse(json) as { playerId: number; year: number; people: Array<{ id: number; pets: unknown }> };
+  const pl = d.people.find((x) => x.id === d.playerId)!;
+  pl.pets = ['cat', 'dog'];
+  const w2 = importJson(JSON.stringify(d));
+  const p2 = w2.people.get(d.playerId)!;
+  ok(p2.pets.length === 2 && p2.pets.every((x) => typeof x === 'object' && x.born === d.year), `миграция pets: ${JSON.stringify(p2.pets)}`);
 }
 
 if (failed) {

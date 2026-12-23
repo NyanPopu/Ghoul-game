@@ -356,6 +356,18 @@ console.log('UI: знакомства — эпоха, ориентация, сп
     (app.querySelector('#modal [data-close]') as HTMLElement | null)?.click();
   }
 
+  // зоомагазин: модалка и ассортимент
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  const zooRow = app.querySelector('[data-act="pets"]') as HTMLElement | null;
+  ok(!!zooRow, 'строка «Зоомагазин» в Занятиях');
+  if (zooRow) {
+    zooRow.click();
+    const zm = app.querySelector('#modal')?.innerHTML ?? '';
+    ok(zm.includes('Зоомагазин'), 'модалка зоомагазина открылась');
+    ok(app.querySelectorAll('#modal [data-pet]').length === 5, `питомцев в продаже: ${app.querySelectorAll('#modal [data-pet]').length}`);
+    (app.querySelector('#modal [data-close]') as HTMLElement | null)?.click();
+  }
+
   // регион: власть и выборы (в 18 нет влияния — показана причина)
   (app.querySelector('[data-tab="world"]') as HTMLElement).click();
   const regRow = app.querySelector('[data-region]') as HTMLElement | null;

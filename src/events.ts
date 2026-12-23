@@ -456,6 +456,15 @@ export const PLAYER_EVENTS: Ev[] = [
       return `${r?.name ?? 'Район'}: на улицах неспокойно — шаги за спиной слышно отчётливо.`;
     },
     options: [
+      { label: 'Пустить питомца наперерез', hint: 'пёс или змей', when: (w, p) => p.pets.some((x) => x.id === 'dog' || x.id === 'serpent'), apply: (w, rng, p) => {
+          if (rng.chance(0.55 + p.stats.agility / 300)) {
+            p.needs.mood = clamp(p.needs.mood + 5);
+            return ['Питомец отпугнул банду. Настроение +5.'];
+          }
+          const loss = Math.min(p.money, rng.range(100, 400));
+          p.money -= loss;
+          return [`Питомец облаял, но банду не остановил: −$${loss}.`];
+        } },
       { label: 'Отдать кошелёк', apply: (w, rng, p) => {
           const loss = Math.min(p.money, rng.range(100, 600));
           p.money -= loss;
