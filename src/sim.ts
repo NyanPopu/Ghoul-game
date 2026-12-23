@@ -495,7 +495,40 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
     p.artifacts = [];
     primary.properties.push(...p.properties);
     p.properties = [];
+    // дело, питомцы и долг — тоже часть наследства
+    if (p.biz) {
+      const bd = BUSINESS_BY_ID[p.biz.id];
+      if (!primary.biz) {
+        primary.biz = p.biz;
+        recordHistory(w, 'Наследство', `Дело «${bd?.name ?? p.biz.id}» → ${primary.name}`, 'Наследник продолжил дело.', [p.id, primary.id]);
+      } else {
+        const sell = Math.round((bd?.cost ?? 10000) * 0.7);
+        primary.money += sell;
+        recordHistory(w, 'Наследство', `Дело «${bd?.name ?? p.biz.id}» продано`, `У наследника уже своё дело — компенсация ${fmtMoney(sell)}.`, [p.id, primary.id]);
+      }
+      p.biz = undefined;
+    }
+    if (p.pets.length) {
+      const n = p.pets.length;
+      primary.pets.push(...p.pets);
+      p.pets = [];
+      recordHistory(w, 'Наследство', `Питомцы → ${primary.name}`, `${n} питомец(ов) теперь у наследника.`, [p.id, primary.id]);
+    }
+    if ((p.debt ?? 0) > 0) {
+      const d = p.debt!;
+      primary.debt = (primary.debt ?? 0) + d;
+      p.debt = 0;
+      recordHistory(w, 'Наследство', `Долг → ${primary.name}`, `${fmtMoney(d)} — наследник продолжает платить.`, [p.id, primary.id]);
+    }
     recordHistory(w, 'Наследство', `${p.name} ${p.surname} оставил(а) наследство`, `Наследник: ${primary.name} ${primary.surname}.`, [p.id, primary.id]);
+  } else {
+    // наследников нет — банк прощает долг, остальное исчезает с умершим
+    if ((p.debt ?? 0) > 0) {
+      recordHistory(w, 'Наследство', `Долг ${p.surname} списан`, 'Наследников нет — банк простил.', [p.id]);
+      p.debt = 0;
+    }
+    p.biz = undefined;
+    p.pets = [];
   }
   // привязанность призрака: игрок всегда получает шанс существовать дальше
   const wasPlayer = w.playerId === p.id;

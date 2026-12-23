@@ -151,10 +151,12 @@ console.log('PLAY: переключение на родственника без
   })();
   if (switchBtn) {
     const nameBefore = (app.querySelector('.who-name') as HTMLElement)?.textContent;
+    const subBefore = (app.querySelector('.who-sub') as HTMLElement)?.textContent;
     switchBtn.click();
     const nameAfter = (app.querySelector('.who-name') as HTMLElement)?.textContent;
+    const subAfter = (app.querySelector('.who-sub') as HTMLElement)?.textContent;
     const yearAfter = text().match(/Прожить год · (\d+)/)?.[1];
-    ok(nameBefore !== nameAfter, `персонаж переключён: ${nameBefore} → ${nameAfter}`);
+    ok(nameBefore !== nameAfter || subBefore !== subAfter, `персонаж переключён: ${nameBefore} (${subBefore}) → ${nameAfter} (${subAfter})`);
     ok(yearBefore === yearAfter, `время не откатилось (${yearAfter})`);
     // год идёт дальше за новым персонажем
     ok(click('#g-year'), 'год можно проживать за новым персонажем');

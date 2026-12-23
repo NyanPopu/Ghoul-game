@@ -2121,6 +2121,50 @@ console.log('SIM: питомцы — прогулки, возраст, возр�
   ok(p2.pets.length === 2 && p2.pets.every((x) => typeof x === 'object' && x.born === d.year), `миграция pets: ${JSON.stringify(p2.pets)}`);
 }
 
+console.log('SIM: наследство — дело, питомцы и долг');
+{
+  const w = makeWorld(246);
+  const rng = worldRng(w);
+  const parent = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: false, born: 1150 });
+  const child = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: 1175 });
+  parent.children.push(child.id);
+  child.parents.push(parent.id);
+
+  parent.money = 10000;
+  parent.biz = { id: 'b_alchemy', level: 2 };
+  parent.pets = [{ id: 'dog', born: 1195 }];
+  parent.debt = 5000;
+  const cMoney0 = child.money;
+
+  killPerson(w, makeRng(1), parent, 'Тест');
+  ok(child.money === cMoney0 + 10000, `деньги полностью (один наследник): ${cMoney0} → ${child.money}`);
+  ok(child.biz?.id === 'b_alchemy' && child.biz.level === 2, `дело перешло: ${JSON.stringify(child.biz)}`);
+  ok(child.pets.length === 1 && parent.pets.length === 0, 'питомец перешёл наследнику');
+  ok(child.debt === 5000 && (parent.debt ?? 0) === 0, `долг перешёл: ${child.debt}`);
+  ok(parent.biz === undefined, 'у умершего дело пусто');
+
+  // у наследника уже своё дело — компенсация деньгами
+  const parent2 = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: 1152 });
+  const child2 = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: false, born: 1178 });
+  parent2.children.push(child2.id);
+  child2.parents.push(parent2.id);
+  parent2.biz = { id: 'b_alchemy', level: 0 };
+  parent2.money = 0;
+  child2.biz = { id: 'b_tavern', level: 1 };
+  child2.money = 0;
+  killPerson(w, makeRng(2), parent2, 'Тест2');
+  ok(child2.biz.id === 'b_tavern' && child2.biz.level === 1, 'своё дело наследника не тронуто');
+  ok(child2.money === Math.round(8000 * 0.7), `компенсация за продажу: ${child2.money}`);
+
+  // без наследников — долг списан, дело и питомцы исчезают
+  const loner = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: false, born: 1140 });
+  loner.biz = { id: 'b_forge', level: 5 };
+  loner.pets = [{ id: 'cat', born: 1190 }];
+  loner.debt = 12000;
+  killPerson(w, makeRng(3), loner, 'Тест3');
+  ok(loner.biz === undefined && loner.pets.length === 0 && (loner.debt ?? 0) === 0, 'без наследников всё清 clears');
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);
