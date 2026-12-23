@@ -78,6 +78,18 @@ function tickNeeds(w: W, rng: Rng, p: Person): void {
   } else {
     p.needs.mood = clamp(p.needs.mood - 5);
   }
+  // сон: годовой восстановительный фон (без RNG — не сдвигает последовательность)
+  p.needs.energy = clamp(p.needs.energy + 14);
+  // итоги года: вымотан или высыпался
+  if (p.needs.energy < 15) {
+    p.stats.health = clamp(p.stats.health - 4, 1, 100);
+    p.needs.mood = clamp(p.needs.mood - 6);
+    if (p.isPlayer) logLine(w, 'Ты вымотан(а): здоровье −4, настроение −6 (нужен отдых).');
+  } else if (p.needs.energy >= 85) {
+    p.stats.health = clamp(p.stats.health + 3, 1, 100);
+    p.needs.mood = clamp(p.needs.mood + 3);
+    if (p.isPlayer) logLine(w, 'Высыпался(ась): бодрость года (здоровье +3, настроение +3).');
+  }
 }
 
 // ─── Расовые механики ───────────────────────────────────────────────────────

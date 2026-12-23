@@ -2165,6 +2165,41 @@ console.log('SIM: наследство — дело, питомцы и долг'
   ok(loner.biz === undefined && loner.pets.length === 0 && (loner.debt ?? 0) === 0, 'без наследников всё清 clears');
 }
 
+console.log('SIM: сон, усталость и бодрость');
+{
+  const w = makeWorld(717);
+  const rng = worldRng(w);
+  w.year = 1200; // тик даст 1201 — сезон нейтральный (1201 % 4 === 1)
+
+  // вымотанный
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  p.needs.energy = 0;
+  p.needs.hunger = 40;
+  p.needs.mood = 50;
+  p.stats.health = 100;
+  p.money = 10000;
+
+  // выспавшийся
+  const p2 = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: 1181 });
+  p2.needs.energy = 90;
+  p2.needs.hunger = 40;
+  p2.needs.mood = 50;
+  p2.stats.health = 60;
+  p2.money = 10000;
+
+  yearTick(w);
+
+  ok(p.needs.energy < 15, `сон добавляет фон, но вымотанный остаётся уставшим: ${Math.round(p.needs.energy)}`);
+  ok(p.stats.health === 96, `усталость: здоровье 100 → ${p.stats.health} (−4)`);
+  ok(p.needs.mood === 46, `усталость: настроение 50 → ${Math.round(p.needs.mood)} (еда +2, усталость −6)`);
+  ok(w.log.some((l) => l.includes('вымотан')), 'предупреждение о вымотанности в логе');
+
+  ok(p2.needs.energy >= 85, `выспался: энергия ${Math.round(p2.needs.energy)} (90 − расход + 14)`);
+  ok(p2.stats.health === 63, `бодрость: здоровье 60 → ${p2.stats.health} (+3)`);
+  ok(p2.needs.mood === 55, `бодрость: настроение 50 → ${Math.round(p2.needs.mood)} (еда +2, бодрость +3)`);
+}
+
 if (failed) {
   console.error(`SIM FAILED: ${failed}`);
   process.exit(1);

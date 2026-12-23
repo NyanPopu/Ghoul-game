@@ -708,7 +708,9 @@ export class Game {
       ${age >= 16 ? `<div class="cardrow" data-act="walk"><div class="cicon">🚶</div>
         <div class="cbody"><div class="ctitle">Прогулка по городу</div><div class="csub">Бесплатно · знакомства, находки, риски</div></div><div class="chev">›</div></div>` : ''}
       ${p.pets.length && age >= 8 ? `<div class="cardrow" data-act="pet_walk"><div class="cicon">🐾</div>
-        <div class="cbody"><div class="ctitle">Прогулка с питомцем</div><div class="csub">−10 энергии · настроение, находки, знакомства</div></div><div class="chev">›</div></div>` : ''}`;
+        <div class="cbody"><div class="ctitle">Прогулка с питомцем</div><div class="csub">−10 энергии · настроение, находки, знакомства</div></div><div class="chev">›</div></div>` : ''}
+      ${age >= 8 ? `<div class="cardrow" data-act="rest"><div class="cicon">😴</div>
+        <div class="cbody"><div class="ctitle">Выспаться</div><div class="csub">+45 энергии · +настроение и здоровье · раз в год</div></div><div class="chev">›</div></div>` : ''}`;
 
     const kidActs = `
       ${age >= 1 ? '<div class="cardrow" data-act="cling"><div class="cicon">👶</div><div class="cbody"><div class="ctitle">Обнимать родителей</div><div class="csub">Настроение, семья, стабильность</div></div><div class="chev">›</div></div>' : ''}
@@ -2336,6 +2338,12 @@ export class Game {
         msg = 'Сказки перед сном: интеллект +2, настроение +3.';
         break;
       }
+      case 'rest':
+        p.needs.energy = clamp(p.needs.energy + 45);
+        p.needs.mood = clamp(p.needs.mood + 6);
+        p.stats.health = clamp(p.stats.health + 2, 1, 100);
+        msg = '😴 Выспался(ась): +45 энергии, +6 настроения, +2 здоровья.';
+        break;
       case 'pet_walk': {
         msg = walkPet(w, this.rng, p);
         break;

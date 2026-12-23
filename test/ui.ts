@@ -335,6 +335,23 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   const craftToast = lastToast();
   ok(/магия 30|не хватает|брак|удался|энерг/.test(craftToast), `ответ кузницы: ${craftToast.slice(0, 70)}`);
 
+  // выспаться: активность восстанавливает энергию (шкала на вкладке «Жизнь»)
+  const readEnergy = (): number => {
+    (app.querySelector('[data-tab="life"]') as HTMLElement).click();
+    const t = app.querySelector('#g-content')?.textContent ?? '';
+    const m = t.match(/Энергия\s*(\d+)/);
+    return m ? parseInt(m[1], 10) : -1;
+  };
+  const e0 = readEnergy();
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  const restRow = app.querySelector('[data-act="rest"]') as HTMLElement | null;
+  ok(!!restRow, 'активность «Выспаться» в Занятиях');
+  if (restRow) restRow.click();
+  const restToast = lastToast();
+  ok(restToast.includes('Выспался'), `тост отдыха: ${restToast.slice(0, 60)}`);
+  const e1 = readEnergy();
+  ok(e0 >= 0 && e1 >= e0 && e1 <= 100, `энергия ${e0} → ${e1}`);
+
   // региональная цена в магазине
   (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
   const priceHtml = app.querySelector('#g-content')?.innerHTML ?? '';
