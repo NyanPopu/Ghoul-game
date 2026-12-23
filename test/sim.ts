@@ -3,7 +3,8 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome } from '../src/sim';
+import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
 import type { Faction, Person, World } from '../src/types';
@@ -1716,6 +1717,76 @@ console.log('SIM: цели жизни');
   for (const g of p.goals) g.done = true;
   updateGoals(w, p);
   ok(p.goals.length === 3 && p.goals.some((g) => !g.done), 'новый набор целей после выполнения старых');
+}
+
+console.log('SIM: своё дело');
+{
+  const w = makeWorld(313);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true, born: 1180 });
+  w.playerId = p.id;
+  w.year = 1200;
+
+  // эпоховая защита: типография (XVIII) в 1200 — нельзя
+  p.money = 500000;
+  let m = openBusiness(w, p, 'b_print');
+  ok(m.includes('эпоху'), `типография в 1200: ${m}`);
+  ok(!p.biz, 'дело не открыто мимо эпохи');
+
+  // не хватает денег
+  p.money = 100;
+  m = openBusiness(w, p, 'b_alchemy');
+  ok(m.includes('Не хватает'), `нет денег: ${m}`);
+  ok(!p.biz, 'без денег дело не открыто');
+
+  // открытие
+  p.money = 500000;
+  m = openBusiness(w, p, 'b_alchemy');
+  ok(p.biz?.id === 'b_alchemy' && p.biz.level === 0, 'лавка зелий открыта');
+  ok(p.money === 500000 - 8000, `цена списана: ${p.money}`);
+  ok(m.includes('открыто'), `сообщение: ${m.slice(0, 60)}`);
+
+  // второе дело нельзя
+  m = openBusiness(w, p, 'b_tavern');
+  ok(m.includes('уже есть'), `одно дело: ${m}`);
+
+  // вложение: уровень и цена растут
+  const before = p.money;
+  m = upgradeBusiness(w, p);
+  ok(p.biz!.level === 1 && p.money === before - 5000, `ур. 1: ${m.slice(0, 60)}`);
+  const before2 = p.money;
+  m = upgradeBusiness(w, p);
+  ok(p.biz!.level === 2 && p.money === before2 - 10000, `ур. 2 (вложение 10000): ${m.slice(0, 60)}`);
+
+  // доход растёт с уровнем
+  const bd = BUSINESS_BY_ID['b_alchemy'];
+  const lvl2 = bizIncome(w, p, bd);
+  p.biz!.level = 0;
+  const lvl0 = bizIncome(w, p, bd);
+  p.biz!.level = 2;
+  ok(lvl2 > lvl0 && lvl0 > 0, `доход ур.0=${lvl0} < ур.2=${lvl2}`);
+
+  // доход зависит от богатства региона
+  const home = w.regions.find((r) => r.id === p.location);
+  const wealth0 = home ? home.wealth : 50;
+  if (home) home.wealth = 90;
+  const rich = bizIncome(w, p, bd);
+  if (home) home.wealth = 10;
+  const poor = bizIncome(w, p, bd);
+  if (home) home.wealth = wealth0;
+  ok(rich > poor, `богатый регион платит больше: ${poor} → ${rich}`);
+
+  // продажа
+  const moneyBefore = p.money;
+  m = sellBusiness(w, p);
+  ok(!p.biz && p.money > moneyBefore, `продажа вернула деньги: ${m.slice(0, 60)}`);
+  ok(p.money === moneyBefore + Math.round(8000 * (1 + 2 * 0.3)), `refund по формуле: ${p.money - moneyBefore}`);
+
+  // возраст: с18
+  const kid = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: false, born: w.year - 10 });
+  kid.money = 999999;
+  m = openBusiness(w, kid, 'b_alchemy');
+  ok(m.includes('18'), `ребёнок не открывает дело: ${m}`);
 }
 
 if (failed) {

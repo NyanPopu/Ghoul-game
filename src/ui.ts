@@ -1,12 +1,12 @@
 // ─── Интерфейс в стиле BitLife-скриншотов: синяя шапка, серые секции, карточки
 import { clamp, fmtMoney, type Rng } from './core';
-import { CALLINGS, DATE_METHODS, ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES, type DateMethod } from './data';
+import { BUSINESSES, BUSINESS_BY_ID, CALLINGS, DATE_METHODS, ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES, type DateMethod } from './data';
 import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  travelArrival, updateGoals, vocationWork, yearTick, type World,
+  bizIncome, openBusiness, sellBusiness, travelArrival, updateGoals, upgradeBusiness, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -883,6 +883,26 @@ export class Game {
           <button class="mbtn small" data-act="lifestyle">Переключить стиль жизни</button>
         </div>
       </div>
+      <div class="sectionbar sub">🏢 Своё дело</div>
+      ${p.biz && BUSINESS_BY_ID[p.biz.id] ? (() => {
+        const bd = BUSINESS_BY_ID[p.biz!.id];
+        return `
+        <div class="cardrow"><div class="cicon">${bd.icon}</div>
+          <div class="cbody"><div class="ctitle">${esc(bd.name)} · уровень ${p.biz!.level}</div>
+          <div class="csub">Доход ~${fmtMoney(bizIncome(w, p, bd))}/год · ${esc(bd.desc)}</div></div>
+          <div class="chev">📈</div></div>
+        <div class="row-actions">
+          <button class="mbtn small" data-act="biz_upgrade">Вложиться (${fmtMoney(5000 + p.biz!.level * 5000)})</button>
+          <button class="mbtn small" data-act="biz_sell">Продать</button>
+        </div>`;
+      })() : `
+        <div class="mini" style="margin:6px 12px 4px">Пассивный доход: эпоха × уровень вложений × богатство региона.</div>
+        ${ageOf(w, p) >= 18 ? BUSINESSES.filter((b) => eraOk(b)).map((b) => `
+          <div class="cardrow" data-act="bizopen_${b.id}"><div class="cicon">${b.icon}</div>
+            <div class="cbody"><div class="ctitle">${esc(b.name)}</div>
+            <div class="csub">${fmtMoney(b.cost)} · доход от ${fmtMoney(b.income)}/год · ${esc(b.desc)}</div></div>
+            <div class="chev">›</div></div>`).join('') || '<div class="empty">Нет дел доступной эпохи.</div>'
+          : '<div class="mini" style="margin:6px 12px">Дело можно открыть с 18 лет.</div>'}`}
       <div class="sectionbar sub">Имущество</div>
       ${props.map((pr) => `
         <div class="cardrow"><div class="cicon">${pr.icon ?? (pr.kind === 'vehicle' ? '🚗' : pr.kind === 'collection' ? '🖼️' : '🏠')}</div>
@@ -2087,6 +2107,21 @@ export class Game {
       this.toast('Ты в тюрьме — выбор делается в событии года');
       return;
     }
+    if (act.startsWith('bizopen_')) {
+      const id = act.slice(8);
+      const msg = openBusiness(w, p, id);
+      this.toast(msg);
+      this.beep(p.biz?.id === id ? 'event' : 'click');
+      this.renderGame();
+      return;
+    }
+    if (act === 'biz_sell') {
+      const msg = sellBusiness(w, p);
+      this.toast(msg);
+      this.beep();
+      this.renderGame();
+      return;
+    }
     if (act.startsWith('call_') && act !== 'call_work') {
       const dir = act.slice(5);
       const c = CALLINGS[dir];
@@ -2181,6 +2216,13 @@ export class Game {
         p.stats.intelligence = clamp(p.stats.intelligence + 2);
         p.needs.mood = clamp(p.needs.mood + 3);
         msg = 'Сказки перед сном: интеллект +2, настроение +3.';
+        break;
+      }
+      case 'biz_upgrade': {
+        if (!p.biz) { this.toast('Нет дела для вложений'); return; }
+        const res = upgradeBusiness(w, p);
+        if (res.includes('Вложение')) w.flags[`act_${p.id}_biz_upgrade`] = w.year + 1;
+        msg = res;
         break;
       }
       case 'call_work': {

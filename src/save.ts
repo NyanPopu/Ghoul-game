@@ -222,6 +222,7 @@ function normalizePerson(p: Person): Person {
     bio: p.bio ?? [],
     memories: p.memories ?? [],
     goals: p.goals ?? [],
+    biz: (p.biz && typeof p.biz === 'object') ? p.biz : undefined,
     secrets: p.secrets ?? [],
     rels: p.rels ?? [],
     careerLevel: p.careerLevel ?? 0,

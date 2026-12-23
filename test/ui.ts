@@ -276,6 +276,40 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   ok(!assetsHtml.includes('Смартфон'), 'в 1200 нет смартфона');
   ok(assetsHtml.includes('Клинок предков'), 'в 1200 есть средневековые реликвии');
 
+  // своё дело: до 18 — заглушка, с 18 — список с эпоховым фильтром
+  ok(assetsHtml.includes('Своё дело'), 'секция «Своё дело»');
+  ok(!assetsHtml.includes('bizopen_'), 'до 18 кнопок открытия нет');
+  ok(assetsHtml.includes('с 18 лет'), 'подсказка про 18 лет');
+  const settleBiz = () => {
+    for (let i = 0; i < 4; i++) {
+      const opt = app.querySelector('#modal.show [data-opt]:not([disabled])') as HTMLElement | null;
+      if (opt) {
+        opt.click();
+        (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+        continue;
+      }
+      (app.querySelector('#modal.show [data-close]') as HTMLElement | null)?.click();
+      break;
+    }
+  };
+  for (let i = 0; i < 2; i++) {
+    (app.querySelector('#g-year') as HTMLElement).click();
+    settleBiz();
+  }
+  (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
+  assetsHtml = app.querySelector('#g-content')?.innerHTML ?? '';
+  ok(assetsHtml.includes('bizopen_b_alchemy'), 'в 18 лет есть «Лавка зелий»');
+  ok(assetsHtml.includes('bizopen_b_tavern') && assetsHtml.includes('bizopen_b_forge'), 'средневековые дела в списке');
+  ok(!assetsHtml.includes('bizopen_b_print'), 'типография (XVIII) в 1200 недоступна');
+  ok(!assetsHtml.includes('bizopen_b_factory'), 'фабрика (XX) в 1200 недоступна');
+  const bizRow = app.querySelector('[data-act="bizopen_b_alchemy"]') as HTMLElement | null;
+  ok(!!bizRow, 'строка открытия кликабельна');
+  if (bizRow) {
+    bizRow.click();
+    const bizToast = lastToast();
+    ok(/Не хватает|открыто/.test(bizToast), `попытка открыть дело: ${bizToast.slice(0, 70)}`);
+  }
+
   // прогулка по городу (с 16)
   (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
   const walk = app.querySelector('[data-act="walk"]') as HTMLElement | null;

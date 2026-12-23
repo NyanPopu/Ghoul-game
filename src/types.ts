@@ -152,6 +152,8 @@ export interface Person {
   bio: BioEntry[];
   memories: string[];
   goals: LifeGoal[];
+  /** Своё дело: id + уровень вложений (0..10). */
+  biz?: { id: string; level: number };
   secrets: string[];
   illnesses: { id: string; sev: number }[];
   visited: string[];

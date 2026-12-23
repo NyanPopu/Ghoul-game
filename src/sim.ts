@@ -1,6 +1,6 @@
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, fmtMoney, makeRng, type Rng } from './core';
-import { CALLINGS, CRESTS, ERAS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
+import { BUSINESS_BY_ID, CALLINGS, CRESTS, ERAS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG, type BusinessDef } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
   addRel, ageOf, ensureRel, lifespanOf, personAlive,
@@ -832,6 +832,34 @@ export function yearTick(w: W): YearResult {
         }
       }
     }
+    // доход и события своего дела
+    if (p.biz) {
+      const bd = BUSINESS_BY_ID[p.biz.id];
+      if (bd) {
+        const inc = bizIncome(w, p, bd);
+        p.money += inc;
+        if (p.isPlayer) logLine(w, `Дело «${bd.name}»: +${fmtMoney(inc)}`);
+        // события дела — отдельный поток RNG, чтобы не сдвигать основную последовательность
+        const brng = makeRng((w.seed + w.year * 131 + p.id * 7) >>> 0);
+        if (brng.chance(0.15)) {
+          const roll = brng.next();
+          if (roll < 0.4) {
+            const bonus = Math.round(inc * 1.5);
+            p.money += bonus;
+            if (p.isPlayer) logLine(w, `У «${bd.name}» встал спрос: +${fmtMoney(bonus)}`);
+          } else if (roll < 0.75) {
+            const loss = Math.min(p.money, Math.round(inc * 2));
+            p.money -= loss;
+            if (p.isPlayer) logLine(w, `Расходы/ограбление «${bd.name}»: −${fmtMoney(loss)}`);
+          } else if (p.biz.level > 0) {
+            p.biz.level -= 1;
+            if (p.isPlayer) logLine(w, `Конкуренция: «${bd.name}» потеснили (ур. ${p.biz.level})`);
+          }
+        }
+      } else {
+        p.biz = undefined;
+      }
+    }
   }
 
   // рождаемость в мире — общий потолок населения
@@ -1197,6 +1225,55 @@ export function vocationWork(w: W, rng: Rng, p: Person): { msg: string; mileston
   }
   void rng;
   return { msg, milestone };
+}
+
+// ─── Своё дело: пассивный доход с эпохами и вложениями ──────────────────────
+
+/** Годовой доход от дела: база × (1 + 0.25·ур.) × эпоха × богатство региона. */
+export function bizIncome(w: W, p: Person, bd: BusinessDef): number {
+  const era = eraOfYear(w.year);
+  const region = w.regions.find((r) => r.id === p.location);
+  const wealthMult = 0.6 + (region?.wealth ?? 50) / 100;
+  return Math.round(bd.income * (1 + (p.biz?.level ?? 0) * 0.25) * era.tech * wealthMult);
+}
+
+export function openBusiness(w: W, p: Person, id: string): string {
+  const bd = BUSINESS_BY_ID[id];
+  if (!bd) return 'Такого дела нет.';
+  if (p.biz) return 'У тебя уже есть дело — сначала продай старое.';
+  if (ageOf(w, p) < 18) return 'Дело можно открыть с 18 лет.';
+  const eraIdx = ERAS.indexOf(eraOfYear(w.year));
+  if (eraIdx < (bd.eraFrom ?? 0)) return 'Недоступно в эту эпоху.';
+  if (p.money < bd.cost) return `Не хватает ${fmtMoney(bd.cost - p.money)}.`;
+  p.money -= bd.cost;
+  p.biz = { id, level: 0 };
+  bioLine(w, p, `Открыл(а) дело «${bd.name}».`);
+  recordHistory(w, 'Дело', `Открыто: ${bd.name}`, `Вложено ${fmtMoney(bd.cost)}.`, [p.id]);
+  return `${bd.icon} Дело «${bd.name}» открыто! Доход ~${fmtMoney(bizIncome(w, p, bd))}/год.`;
+}
+
+export function upgradeBusiness(w: W, p: Person): string {
+  if (!p.biz) return 'Нет дела для вложений.';
+  const bd = BUSINESS_BY_ID[p.biz.id];
+  if (!bd) return 'Такого дела нет.';
+  if (p.biz.level >= 10) return 'Дело доведено до максимума (10 уровень).';
+  const cost = 5000 + p.biz.level * 5000;
+  if (p.money < cost) return `Вложение стоит ${fmtMoney(cost)} — не хватает.`;
+  p.money -= cost;
+  p.biz.level += 1;
+  bioLine(w, p, `Вложился(ась) в «${bd.name}»: уровень ${p.biz.level}.`);
+  return `${bd.icon} Вложение ${fmtMoney(cost)}: уровень ${p.biz.level}, доход ~${fmtMoney(bizIncome(w, p, bd))}/год.`;
+}
+
+export function sellBusiness(w: W, p: Person): string {
+  if (!p.biz) return 'У тебя нет дела.';
+  const bd = BUSINESS_BY_ID[p.biz.id];
+  if (!bd) { p.biz = undefined; return 'Дело распущено.'; }
+  const refund = Math.round(bd.cost * (1 + p.biz.level * 0.3));
+  p.money += refund;
+  p.biz = undefined;
+  bioLine(w, p, `Продал(а) дело «${bd.name}» за ${fmtMoney(refund)}.`);
+  return `${bd.icon} Продал(а) «${bd.name}» за ${fmtMoney(refund)}.`;
 }
 
 // ─── Цели жизни: необязательные вызовы с наградами ──────────────────────────

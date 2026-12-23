@@ -61,6 +61,29 @@ export const FACTION_DEFS: { key: string; name: string; type: string; ideology: 
 export interface PropertyDef extends Property {}
 
 /** Призвания: долгий путь мастерства — 45 лет работы до вершины. */
+export interface BusinessDef {
+  id: string;
+  icon: string;
+  name: string;
+  eraFrom?: number;
+  cost: number;
+  income: number;
+  desc: string;
+}
+
+/** Своё дело: пассивный доход, растущий с вложениями; доступно с эпохи eraFrom. */
+export const BUSINESSES: BusinessDef[] = [
+  { id: 'b_alchemy', icon: '🧪', name: 'Лавка зелий', eraFrom: 0, cost: 8000, income: 450, desc: 'Зелья, травы и мелкие обереги' },
+  { id: 'b_tavern', icon: '🍺', name: 'Трактир', eraFrom: 0, cost: 15000, income: 800, desc: 'Еда, напитки и слухи' },
+  { id: 'b_forge', icon: '🔨', name: 'Мастерская', eraFrom: 0, cost: 22000, income: 1100, desc: 'Ремонт, поделки, оружие на заказ' },
+  { id: 'b_print', icon: '📰', name: 'Типография', eraFrom: 1, cost: 40000, income: 1900, desc: 'Газеты, книги, афиши' },
+  { id: 'b_rail', icon: '🚉', name: 'Грузовые перевозки', eraFrom: 2, cost: 75000, income: 3200, desc: 'Железная дорога и обозы' },
+  { id: 'b_factory', icon: '🏭', name: 'Фабрика', eraFrom: 3, cost: 150000, income: 5600, desc: 'Массовое производство' },
+  { id: 'b_corp', icon: '🌐', name: 'Корпорация', eraFrom: 4, cost: 350000, income: 12500, desc: 'Холдинг, акции, отделы' },
+  { id: 'b_neuro', icon: '🧠', name: 'Нейробизнес', eraFrom: 5, cost: 700000, income: 26000, desc: 'Данные, импланты, сны' },
+];
+export const BUSINESS_BY_ID: Record<string, BusinessDef> = Object.fromEntries(BUSINESSES.map((b) => [b.id, b]));
+
 export const CALLINGS: Record<string, { icon: string; name: string; stat: string; great: string }> = {
   science: { icon: '🔬', name: 'Учёный', stat: 'intelligence', great: 'выдающийся учёный' },
   art: { icon: '🎨', name: 'Художник', stat: 'beauty', great: 'выдающийся художник' },
