@@ -367,6 +367,7 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   const worldText = app.querySelector('#g-content')?.textContent ?? '';
   ok(worldText.includes('Культ Немой Звезды'), 'культ в «Мире»');
   ok(worldText.includes('благосклонность'), 'показатели культа в «Мире»');
+  ok(worldText.includes('Прогресс мира'), 'прогресс эпохи в «Мире»');
 
   // караван в Занятиях
   (app.querySelector('[data-tab="activities"]') as HTMLElement).click();

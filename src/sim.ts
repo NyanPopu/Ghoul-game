@@ -157,6 +157,36 @@ export function cultWorldTick(w: W): void {
 }
 
 // ─── Караваны и торговые пути ──────────────────────────────────────────────
+// ─── Прогресс эпохи: мир ускоряет или тормозит время ───────────────────────
+export function worldProgress(w: W): number {
+  return (w.flags.world_progress as number) ?? 0;
+}
+
+/** Множитель экономики эпохи с поправкой на прогресс мира (0..100 → ×1..1.5). */
+export function techOf(w: W): number {
+  return eraOfYear(w.year).tech * (1 + worldProgress(w) / 200);
+}
+
+/** Годовой прогресс: процветание ускоряет, войны и бедствия тормозят. */
+export function progressWorldTick(w: W): void {
+  const avgWealth = w.regions.reduce((s, r) => s + r.wealth, 0) / Math.max(1, w.regions.length);
+  const avgDanger = w.regions.reduce((s, r) => s + r.danger, 0) / Math.max(1, w.regions.length);
+  const wars = [...w.factions.values()].filter((f) => f.atWarWith.length > 0).length;
+  let gain = 1;
+  if (avgWealth >= 60) gain += 1;
+  else if (avgWealth <= 30) gain -= 1;
+  if (wars >= 2) gain -= 1;
+  if (avgDanger >= 70) gain -= 1;
+  gain = clamp(gain, -1, 3);
+  const before = worldProgress(w);
+  const after = clamp(before + gain, 0, 100);
+  w.flags.world_progress = after;
+  if (before < 80 && after >= 80 && w.flags.prog80 !== true) {
+    w.flags.prog80 = true;
+    logLine(w, '⏳ Прогресс эпохи достиг80: знания и ремёсла расцветают (доходы выше).');
+  }
+}
+
 // ─── Эпидемии: региональные вспышки заражают жителей ───────────────────────
 function epiRng(w: W, salt: string): Rng {
   let h = (w.seed ^ 0x9e3779b9) >>> 0;
@@ -236,7 +266,7 @@ export function propertyYear(w: W, p: Person): number {
     const reg = def.region === '__global__' ? null : w.regions.find((x) => x.id === def.region);
     if (def.income > 0) {
       const regFactor = reg ? clamp(0.6 + reg.wealth / 125 - reg.danger / 250, 0.4, 1.5) : 1;
-      const inc = Math.round(def.income * era.tech * regFactor);
+      const inc = Math.round(def.income * techOf(w) * regFactor);
       p.money += inc;
       delta += inc;
     }
@@ -615,9 +645,8 @@ function tickJob(w: W, rng: Rng, p: Person): void {
     const job = JOBS.find((j) => j.id === p.job);
     if (job) {
       const statVal = (p.stats as unknown as Record<string, number>)[job.stat] ?? 30;
-      const era = eraOfYear(w.year);
       const out = workOutput(p);
-      const mult = (1 + p.careerLevel * 0.4 + statVal / 200) * era.tech;
+      const mult = (1 + p.careerLevel * 0.4 + statVal / 200) * techOf(w);
       p.money += Math.round(job.pay * mult * out.payMult);
       p.stats.xp += out.xp;
       // один rng.chance — та же последовательность, но вероятность зависит от бодрости
@@ -1210,7 +1239,7 @@ export function yearTick(w: W): YearResult {
         return !!d && d.region === p.location && d.kind !== 'vehicle' && d.kind !== 'collection';
       });
       const luxury = w.flags[`life_${p.id}`] === 'luxury';
-      const lifeCost = Math.round((200 + (region?.wealth ?? 50) * 3) * era.tech * (hasHome ? 0.6 : 1) * (luxury ? 2 : 1));
+      const lifeCost = Math.round((200 + (region?.wealth ?? 50) * 3) * techOf(w) * (hasHome ? 0.6 : 1) * (luxury ? 2 : 1));
       if (luxury && p.isPlayer) {
         p.needs.mood = clamp(p.needs.mood + 2);
         p.stats.reputation = clamp(p.stats.reputation + 0.4);
@@ -1375,6 +1404,8 @@ export function yearTick(w: W): YearResult {
   legendWorldTick(w);
   // эпидемии
   epidemicWorldTick(w);
+  // прогресс эпохи
+  progressWorldTick(w);
 
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
   if (player && player.died == null) checkSecretForm(w, player);
@@ -2199,10 +2230,9 @@ export function governorAction(w: W, p: Person, regionId: string, kind: GovActio
 
 /** Годовой доход от дела: база × (1 + 0.25·ур.) × эпоха × богатство региона. */
 export function bizIncome(w: W, p: Person, bd: BusinessDef): number {
-  const era = eraOfYear(w.year);
   const region = w.regions.find((r) => r.id === p.location);
   const wealthMult = 0.6 + (region?.wealth ?? 50) / 100;
-  return Math.round(bd.income * (1 + (p.biz?.level ?? 0) * 0.25) * era.tech * wealthMult);
+  return Math.round(bd.income * (1 + (p.biz?.level ?? 0) * 0.25) * techOf(w) * wealthMult);
 }
 
 export function openBusiness(w: W, p: Person, id: string): string {

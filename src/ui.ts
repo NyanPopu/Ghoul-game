@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, cultAction, cultFavor, cultPower, creditLimit, propertyPrice, runCaravan, useArtifact, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
+  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, cultAction, cultFavor, cultPower, creditLimit, propertyPrice, runCaravan, techOf, useArtifact, worldProgress, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -908,7 +908,7 @@ export class Game {
       eraIdx >= (x.eraFrom ?? 0) && (x.eraTo == null || eraIdx <= x.eraTo);
     const homeRegion = w.regions.find((r) => r.id === p.location);
     const hasHome = props.some((pr) => pr.region === p.location && pr.kind !== 'vehicle' && pr.kind !== 'collection');
-    const lifeCost = Math.round((200 + (homeRegion?.wealth ?? 50) * 3) * eraOfYear(w.year).tech * (hasHome ? 0.6 : 1));
+    const lifeCost = Math.round((200 + (homeRegion?.wealth ?? 50) * 3) * techOf(w) * (hasHome ? 0.6 : 1));
 
     return `
       <div class="box">
@@ -1002,6 +1002,8 @@ export class Game {
         <div class="mini">${esc(era.desc)}</div>
         <div class="mini muted">${esc(era.flavor)}</div>
         <div class="mini">Экономика ×${era.tech} · подозрение к нечеловекам ${era.suspicionBase}/100</div>
+        <div class="mini">⏳ Прогресс мира: ${worldProgress(w)}/100 · итоговая экономика ×${techOf(w).toFixed(2)}</div>
+        <div class="mini muted">Процветание ускоряет эпоху, войны и бедствия — тормозят.</div>
       </div>
       <div class="box"><div class="boxtitle">🌙 Культ Немой Звезды</div>
         <div class="mini">Власть культа: ${cultPower(w)}/100 · твоя благосклонность: ${cultFavor(w)}/100</div>

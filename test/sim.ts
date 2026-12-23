@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor, caravanOdds, runCaravan, tradeWorldTick, useArtifact, relicWorldTick, legendWorldTick, propertyPrice, propertyYear, infectFromEpidemic, epidemicWorldTick } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor, caravanOdds, runCaravan, tradeWorldTick, useArtifact, relicWorldTick, legendWorldTick, propertyPrice, propertyYear, infectFromEpidemic, epidemicWorldTick, worldProgress, techOf, progressWorldTick } from '../src/sim';
 import { BUSINESS_BY_ID, eraOfYear, PROPERTY_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2784,6 +2784,52 @@ console.log('SIM: эпидемии');
   w.year = startYear + 2;
   epidemicWorldTick(w);
   ok(w.log.some((l) => l.includes(`Эпидемия в ${rg.name} закончилась`)), 'лог об окончании');
+}
+
+console.log('SIM: прогресс эпохи');
+{
+  const w = makeWorld(5151);
+  w.year = 1200;
+  ok(worldProgress(w) === 0, 'старт0');
+  ok(Math.abs(techOf(w) - eraOfYear(1200).tech) < 1e-9, 'при прогрессе0 множитель эпохи не меняется');
+
+  // мирное процветание ускоряет (база1 +1 за богатство)
+  for (const r of w.regions) { r.wealth = 70; r.danger = 20; }
+  progressWorldTick(w);
+  ok(worldProgress(w) === 2, `мирное процветание: прогресс ${worldProgress(w)} (ожидал2)`);
+
+  // techOf с прогрессом100 → ×1.5
+  w.flags.world_progress = 100;
+  ok(Math.abs(techOf(w) / eraOfYear(w.year).tech - 1.5) < 1e-9, `прогресс100 → множитель ×${(techOf(w) / eraOfYear(w.year).tech).toFixed(2)}`);
+  w.flags.world_progress = 0;
+
+  // бедность и опасность тормозят (в минус не уходит)
+  const w2 = makeWorld(5152);
+  w2.year = 1200;
+  for (const r of w2.regions) { r.wealth = 25; r.danger = 80; }
+  progressWorldTick(w2);
+  ok(worldProgress(w2) === 0, `бедность+опасность: прогресс ${worldProgress(w2)} (пол0)`);
+
+  // две войны тормозят
+  const w3 = makeWorld(5153);
+  w3.year = 1200;
+  for (const r of w3.regions) { r.wealth = 50; r.danger = 20; }
+  const mkF = (id: number): Faction => ({ id, key: `f${id}`, name: `Ф${id}`, type: 'x', ideology: '', leaderId: null, members: [], power: 50, rep: 0, founded: 1100, history: [], ranks: ['r'], atWarWith: [id === 1 ? 2 : 1] });
+  w3.factions.set(1, mkF(1));
+  w3.factions.set(2, mkF(2));
+  progressWorldTick(w3);
+  ok(worldProgress(w3) === 0, `две войны: прогресс ${worldProgress(w3)} (без роста)`);
+
+  // веха80: лог один раз
+  const w4 = makeWorld(5154);
+  w4.year = 1200;
+  for (const r of w4.regions) { r.wealth = 70; r.danger = 20; }
+  w4.flags.world_progress = 79;
+  progressWorldTick(w4);
+  const countMile = () => w4.log.filter((l) => l.includes('Прогресс эпохи достиг80')).length;
+  ok(worldProgress(w4) === 81 && countMile() === 1, `веха80: прогресс ${worldProgress(w4)}, лог ${countMile()}`);
+  progressWorldTick(w4);
+  ok(countMile() === 1, `повторного лога нет: ${countMile()}`);
 }
 
 if (failed) {
