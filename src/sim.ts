@@ -100,6 +100,62 @@ function tickNeeds(w: W, rng: Rng, p: Person): void {
   familyReact(w, p);
 }
 
+// ─── Культ Немой Звезды ────────────────────────────────────────────────────
+export function cultPower(w: W): number {
+  return (w.flags.cult_power as number) ?? 40;
+}
+export function cultFavor(w: W): number {
+  return (w.flags.cult_favor as number) ?? 50;
+}
+function setCult(w: W, key: 'cult_power' | 'cult_favor', v: number): void {
+  w.flags[key] = clamp(v, 0, 100);
+}
+
+/** Действия культа: пожертвование и ночной обряд. */
+export function cultAction(w: W, p: Person, kind: 'donate' | 'ritual'): string {
+  if (kind === 'donate') {
+    if (p.money < 500) return 'Нужно хотя бы $500 для пожертвования.';
+    p.money -= 500;
+    setCult(w, 'cult_power', cultPower(w) + 3);
+    setCult(w, 'cult_favor', cultFavor(w) + 8);
+    p.stats.reputation = clamp(p.stats.reputation + 2);
+    return `🕯 Пожертвование: −$500 · власть культа ${cultPower(w)}, благосклонность ${cultFavor(w)}.`;
+  }
+  if (p.needs.energy < 15) return 'Нужно 15 энергии для обряда — ты вымотан(а).';
+  p.needs.energy = clamp(p.needs.energy - 15);
+  setCult(w, 'cult_favor', cultFavor(w) + 12);
+  setCult(w, 'cult_power', cultPower(w) + 5);
+  p.stats.suspicion = clamp(p.stats.suspicion + 8);
+  p.needs.mood = clamp(p.needs.mood + 4);
+  return `🗡 Обряд совершён: благосклонность ${cultFavor(w)}, власть ${cultPower(w)}, подозрение +8.`;
+}
+
+/** Годовая жизнь культа: дрейф, благословение своих, гонения на чужих. */
+export function cultWorldTick(w: W): void {
+  const year = w.year;
+  const pw = cultPower(w);
+  w.flags.cult_power = clamp(pw + (pw > 40 ? -2 : pw < 40 ? 2 : 0), 0, 100);
+  const fv = cultFavor(w);
+  w.flags.cult_favor = clamp(fv + (fv > 50 ? -1 : fv < 50 ? 1 : 0), 0, 100); // культ забывает
+
+  const p = w.playerId != null ? w.people.get(w.playerId) : null;
+  if (!p || p.died != null) return;
+  if (fv >= 80 && pw >= 60) {
+    p.needs.mood = clamp(p.needs.mood + 5);
+    p.stats.health = clamp(p.stats.health + 2, 1, 100);
+    if (p.isPlayer) logLine(w, '✨ Культ благословил тебя: +5 настроения, +2 здоровья.');
+  }
+  if (pw >= 70 && fv <= 25) {
+    const crng = makeRng((w.seed + year * 449 + 97) >>> 0);
+    if (crng.chance(0.15)) {
+      p.needs.mood = clamp(p.needs.mood - 8);
+      p.stats.suspicion = clamp(p.stats.suspicion + 6);
+      if (p.isPlayer) logLine(w, '🕯 Фанатики культа вышли на тебя: настроение −8, подозрение +6.');
+      recordHistory(w, 'Культ', 'Нападение фанатиков', 'Культ показал силу.', [p.id]);
+    }
+  }
+}
+
 /** Годовая реакция близких на твои поступки: криминал пугает, слава и власть радуют, долг тревожит. */
 export function familyReact(w: W, p: Person): void {
   if (!p.isPlayer) return;
@@ -1080,6 +1136,8 @@ export function yearTick(w: W): YearResult {
   migratePopulation(w);
   // фракции: ранги, мощь, войны
   factionWorldTick(w);
+  // культ: дрейф, благословение, гонения
+  cultWorldTick(w);
 
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
   if (player && player.died == null) checkSecretForm(w, player);

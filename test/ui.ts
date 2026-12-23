@@ -354,6 +354,20 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   const lifeAfter = app.querySelector('#g-content')?.textContent ?? '';
   ok(!lifeAfter.includes('Вымотан:'), 'после отдыха предупреждения о вымотанности нет');
 
+  // культ: пожертвование в Занятиях
+  (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
+  const donateRow = app.querySelector('[data-act="cult_donate"]') as HTMLElement | null;
+  ok(!!donateRow, 'пожертвование культуры в Занятиях');
+  if (donateRow) donateRow.click();
+  const cultToast = lastToast();
+  ok(/Пожертвование|Нужно хотя бы/.test(cultToast), `ответ культа: ${cultToast.slice(0, 60)}`);
+
+  // культ виден в «Мире»
+  (app.querySelector('[data-tab="world"]') as HTMLElement).click();
+  const worldText = app.querySelector('#g-content')?.textContent ?? '';
+  ok(worldText.includes('Культ Немой Звезды'), 'культ в «Мире»');
+  ok(worldText.includes('благосклонность'), 'показатели культа в «Мире»');
+
   // региональная цена в магазине
   (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
   const priceHtml = app.querySelector('#g-content')?.innerHTML ?? '';

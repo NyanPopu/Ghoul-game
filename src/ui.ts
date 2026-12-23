@@ -6,7 +6,7 @@ import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
 import {
   addRel, ageOf, bioLine, cureIllness, ensureRel, getRel, marry, orientationOk, personAlive, recordHistory, resolveEvent,
   factionDeclareWar, factionMakePeace, factionRecruit, factionTax,
-  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, creditLimit, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
+  approvalOf, bizIncome, canRunForOffice, careForRelative, craftArtifact, cultAction, cultFavor, cultPower, creditLimit, governorAction, governorOf, openBusiness, priceInRegion, repayCredit, runForOffice, sellBusiness, takeCredit, travelArrival, updateGoals, upgradeBusiness, visitFamily, walkPet, vocationWork, yearTick, type World,
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
@@ -711,7 +711,11 @@ export class Game {
       ${p.pets.length && age >= 8 ? `<div class="cardrow" data-act="pet_walk"><div class="cicon">🐾</div>
         <div class="cbody"><div class="ctitle">Прогулка с питомцем</div><div class="csub">−10 энергии · настроение, находки, знакомства</div></div><div class="chev">›</div></div>` : ''}
       ${age >= 8 ? `<div class="cardrow" data-act="rest"><div class="cicon">😴</div>
-        <div class="cbody"><div class="ctitle">Выспаться</div><div class="csub">+45 энергии · +настроение и здоровье · раз в год</div></div><div class="chev">›</div></div>` : ''}`;
+        <div class="cbody"><div class="ctitle">Выспаться</div><div class="csub">+45 энергии · +настроение и здоровье · раз в год</div></div><div class="chev">›</div></div>` : ''}
+      ${age >= 16 ? `<div class="cardrow" data-act="cult_donate"><div class="cicon">🕯</div>
+        <div class="cbody"><div class="ctitle">Пожертвовать культу</div><div class="csub">$500 · власть +3, благосклонность +8</div></div><div class="chev">›</div></div>` : ''}
+      ${age >= 16 ? `<div class="cardrow" data-act="cult_ritual"><div class="cicon">🗡</div>
+        <div class="cbody"><div class="ctitle">Ночной обряд</div><div class="csub">−15 энергии · благосклонность +12, подозрение +8</div></div><div class="chev">›</div></div>` : ''}`;
 
     const kidActs = `
       ${age >= 1 ? '<div class="cardrow" data-act="cling"><div class="cicon">👶</div><div class="cbody"><div class="ctitle">Обнимать родителей</div><div class="csub">Настроение, семья, стабильность</div></div><div class="chev">›</div></div>' : ''}
@@ -994,6 +998,10 @@ export class Game {
         <div class="mini">${esc(era.desc)}</div>
         <div class="mini muted">${esc(era.flavor)}</div>
         <div class="mini">Экономика ×${era.tech} · подозрение к нечеловекам ${era.suspicionBase}/100</div>
+      </div>
+      <div class="box"><div class="boxtitle">🌙 Культ Немой Звезды</div>
+        <div class="mini">Власть культа: ${cultPower(w)}/100 · твоя благосклонность: ${cultFavor(w)}/100</div>
+        <div class="mini muted">${cultFavor(w) >= 80 && cultPower(w) >= 60 ? 'Культ благоволит тебе — жди благословения.' : cultPower(w) >= 70 && cultFavor(w) <= 25 ? 'Фанатики могут выйти на тебя…' : 'Культ наблюдает и запоминает.'}</div>
       </div>
       <div class="sectionbar sub">Межрасовые отношения</div>
       ${matrix.length ? matrix.map(([k, v]) => {
@@ -2349,6 +2357,12 @@ export class Game {
         p.stats.health = clamp(p.stats.health + 2, 1, 100);
         msg = '😴 Выспался(ась): +45 энергии, +6 настроения, +2 здоровья.';
         break;
+      case 'cult_donate':
+      case 'cult_ritual': {
+        msg = cultAction(w, p, act === 'cult_donate' ? 'donate' : 'ritual');
+        if (msg.startsWith('Нужно')) { this.toast(msg); return; }
+        break;
+      }
       case 'pet_walk': {
         msg = walkPet(w, this.rng, p);
         break;

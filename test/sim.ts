@@ -3,7 +3,7 @@ import { clamp, makeRng } from '../src/core';
 import { RACES, RACE_START } from '../src/races';
 import {
   ageOf, canMeet, getRel, makePerson, makeWorld, spawnChild, worldRng, relationLabel, ensureRel } from '../src/model';
-import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick } from '../src/sim';
+import { yearTick, killPerson, divorce, marry, resolveEvent, recordHistory, pickPlayerEvent, travelArrival, factionDeclareWar, factionMakePeace, factionTax, factionRecruit, vocationWork, updateGoals, openBusiness, upgradeBusiness, sellBusiness, bizIncome, canRunForOffice, runForOffice, governorOf, governorAction, applyDisaster, disasterTick, craftArtifact, priceInRegion, careForRelative, visitFamily, creditLimit, takeCredit, repayCredit, walkPet, workOutput, approvalOf, applyApproval, tryUnrest, familyReact, migratePopulation, factionWorldTick, cultAction, cultWorldTick, cultPower, cultFavor } from '../src/sim';
 import { BUSINESS_BY_ID } from '../src/data';
 import { PLAYER_EVENTS } from '../src/events';
 import { deserializeWorld, exportJson, importJson, serializeWorld } from '../src/save';
@@ -2457,6 +2457,63 @@ console.log('SIM: жизнь фракций');
     anyWar = fc.atWarWith.length > 0 || fd.atWarWith.length > 0;
   }
   ok(anyWar, 'за120 лет война хотя бы одна случилась');
+}
+
+console.log('SIM: культ Немой Звезды');
+{
+  const w = makeWorld(6666);
+  const rng = worldRng(w);
+  const p = makePerson(w, rng, { race: 'human', gender: 'f', isPlayer: true, born: 1175 });
+  w.playerId = p.id;
+  w.year = 1200;
+  ok(cultPower(w) === 40 && cultFavor(w) === 50, `старт: ${cultPower(w)}/${cultFavor(w)}`);
+
+  // пожертвование
+  p.money = 5000;
+  let m = cultAction(w, p, 'donate');
+  ok(p.money === 4500 && cultPower(w) === 43 && cultFavor(w) === 58, `донат: $${p.money}, власть ${cultPower(w)}, благосклонность ${cultFavor(w)}`);
+  ok(m.includes('43'), 'ответ содержит власть культа');
+
+  // без денег — отказ без изменений
+  p.money = 100;
+  m = cultAction(w, p, 'donate');
+  ok(m.startsWith('Нужно') && cultPower(w) === 43 && p.money === 100, 'без денег — отказ');
+
+  // ночной обряд
+  p.money = 5000;
+  p.needs.energy = 30;
+  p.stats.suspicion = 5;
+  m = cultAction(w, p, 'ritual');
+  ok(p.needs.energy === 15 && cultFavor(w) === 70 && cultPower(w) === 48, `обряд: энергия ${p.needs.energy}, благосклонность ${cultFavor(w)}, власть ${cultPower(w)}`);
+  ok(p.stats.suspicion === 13, `подозрение +8: ${p.stats.suspicion}`);
+
+  // без энергии — отказ
+  p.needs.energy = 5;
+  m = cultAction(w, p, 'ritual');
+  ok(m.startsWith('Нужно') && p.needs.energy === 5 && cultFavor(w) === 70, 'без энергии — отказ без изменений');
+
+  // благословение при благосклонности ≥80 и власти ≥60
+  w.flags.cult_favor = 85;
+  w.flags.cult_power = 70;
+  p.needs.mood = 50;
+  p.stats.health = 60;
+  cultWorldTick(w);
+  ok(p.needs.mood === 55 && p.stats.health === 62, `благословение: настроение ${p.needs.mood}, здоровье ${p.stats.health}`);
+  ok(w.log.some((l) => l.includes('благословил')), 'лог о благословении');
+  ok(cultPower(w) === 68 && cultFavor(w) === 84, `дрейф к норме: ${cultPower(w)}/${cultFavor(w)}`);
+
+  // фанатики: власть ≥70 и благосклонность ≤25 (отдельный RNG, до150 лет)
+  const mood0 = p.needs.mood;
+  const susp0 = p.stats.suspicion;
+  let hit = false;
+  for (let k = 1; k <= 150 && !hit; k++) {
+    w.flags.cult_power = 75;
+    w.flags.cult_favor = 20;
+    w.year = 1100 + k;
+    cultWorldTick(w);
+    hit = p.needs.mood < mood0 || p.stats.suspicion > susp0;
+  }
+  ok(hit, 'фанатики вышли хотя бы раз за150 лет');
 }
 
 if (failed) {
