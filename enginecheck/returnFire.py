@@ -76,6 +76,80 @@ with sync_playwright() as pw:
         assert end['history'][:len(saved['history'])]==saved['history']
         assert person(end,student)['parents']==[guide] and state(end)['frost']['end']==state(first)['frost']['end']
         assert len({p['id'] for p in end['people']})==len(end['people'])
+        selector='#lodge-'+str(student)
+        go(page,'Знак у сторожки',selector)
+        assert 'УстаревшееИмя' not in page.locator(selector).inner_text()
+        if not npc:
+            page.locator('[data-lodge-act='+('warning' if width==320 else 'lesson')+']').click()
+            page.evaluate("d=>localStorage.otherlife_autosave_v1=d",switch(page,student))
+            page.reload();page.locator('#m-continue').click()
+        data=export(page);saved=json.loads(data);page.context.close()
+        sign=state(saved)['lodgeSign']
+        assert sign['year']==2024 and sign['auto']==npc
+        page=load(b,width,data)
+        for _ in range(2):
+            page.reload();page.locator('#m-continue').click()
+            w=read(page)
+            assert w['history']==saved['history'] and w['year']==2024 and w['nextId']==saved['nextId']
+            assert state(w)['lodgeSign']==sign and person(w,student)['parents']==[guide]
+            go(page,'Знак у сторожки',selector)
+        advance(page)
+        go(page,'Знак у сторожки',selector)
+        before=read(page)
+        page.locator('[data-lodge-act=read]').click()
+        closed=read(page)
+        result=state(closed)['lodgeSign']['end']
+        assert result['kind']=='read' and result['year']==2025
+        def value(w):
+            p=person(w,student)
+            return p['stats']['selfControl'] if sign['mark']=='warning' else p['gauges']['humanityG']
+        assert value(closed)==min(100,value(before)+(8 if sign['mark']=='warning' else 6))
+        assert not page.locator('[data-lodge-act]').count()
+        overflow(page)
+        page.reload();page.locator('#m-continue').click()
+        assert value(read(page))==value(closed)
+        child=page.evaluate("""async()=>{
+          const {deserializeWorld,serializeWorld}=await import('game/save.mjs');
+          const {spawnChild,worldRng,getRel}=await import('game/model.mjs');
+          const w=deserializeWorld(localStorage.otherlife_autosave_v1),p=w.people.get(w.playerId);
+          const k=spawnChild(w,worldRng(w),p,null,{born:2019,region:p.location,forceRace:'human'});
+          Object.assign(getRel(k,p.id),{trust:65,grudge:0,fear:15});
+          localStorage.otherlife_autosave_v1=serializeWorld(w);return k.id
+        }""")
+        page.reload();page.locator('#m-continue').click()
+        cup='#cup-'+str(student)
+        go(page,'Вторая кружка',cup)
+        page.locator('[data-cup-action=ask][data-child="'+str(child)+'"]').click()
+        if not npc:
+            page.evaluate("d=>localStorage.otherlife_autosave_v1=d",switch(page,child))
+            page.reload();page.locator('#m-continue').click()
+        data=export(page);saved=json.loads(data);page.context.close();page=load(b,width,data)
+        for _ in range(2):
+            page.reload();page.locator('#m-continue').click()
+            w=read(page)
+            assert w['history']==saved['history'] and w['year']==2025 and saved['nextId']==w['nextId']
+            assert state(w)['cup']==dict(child=child,year=2025)
+            assert person(w,child)['parents']==[student] and person(w,student)['parents']==[guide]
+            go(page,'Вторая кружка',cup)
+        advance(page)
+        go(page,'Вторая кружка',cup)
+        if not npc:
+            assert 'УстаревшееИмя' not in page.locator('#return-fire').inner_text()
+            reply='stay' if width==320 else 'carve'
+            page.locator('[data-cup-action='+reply+']').click()
+            assert state(read(page))['cup']['end']['kind']==reply
+        overflow(page)
+        outcome=state(read(page))['cup']
+        assert outcome['end']['year']==2026 and outcome['end']['auto']==npc
+        page.reload();page.locator('#m-continue').click()
+        advance(page)
+        later=read(page)
+        assert state(later)['cup']==outcome and sum(e['title']=='Вторая кружка' for e in later['history'])==2
+        assert later['history'][:len(saved['history'])]==saved['history']
+        assert len(set(x['id'] for x in later['people']))==len(later['people'])
+        assert state(later)['lodgeSign']==state(closed)['lodgeSign']
+        assert history(later)==history(sent) and state(later)['cacheUseYear']==2023
+        assert sum(e.get('frost',{}).get('step')=='sign-read' for e in later['history'])==1
         page.context.close()
         print(width,'NPC' if npc else 'лично','урок, чистый импорт, одна трапеза, два входа OK',flush=True)
     b.close()

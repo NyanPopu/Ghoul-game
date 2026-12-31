@@ -51,6 +51,8 @@ export interface Nature {
   warning?:Warning;
   reflections?:import('./secondVoice').Reflection[];
   frost?:FrostTrail;
+  cup?:import('./returnFire').Cup;
+  lodgeSign?:import('./returnFire').LodgeSign;
   returnFire?:import('./returnFire').ReturnFire;
   winterCaches?:WinterCache[];
   weaveOrder?:WeaveOrder;
