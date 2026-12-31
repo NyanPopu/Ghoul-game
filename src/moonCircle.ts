@@ -1,5 +1,6 @@
 import type {World,Person,Faction} from './types';
-import {getRel} from './model';
+import {clamp} from './core';
+import {addRel,getRel} from './model';
 import {lunarYear} from './lineage';
 import {known} from './portrait';
 import {esc} from './journal';
@@ -50,6 +51,18 @@ function log(w:World,f:Faction,c:MoonCircle,text:string){
 export function circleAction(w:World,p:Person,id:number,year:number,action:string){
   const f=w.factions.get(id),no='Этот выбор сейчас недоступен.';
   if(!f||f.key!=='pack'||w.playerId!==p.id||p!==w.people.get(p.id)||year!==w.year||w.pending||!active(w,p))return no;
+  if(action==='signal'||action==='alone'){
+   const row=thirdRows(w,p,f).find(({t,c})=>canRead(w,p,c,t));
+   if(!row)return no;
+   row.t.path=action;row.t.automatic=false;return thirdText(row.t);
+  }
+  if(action==='invite'||action==='apart'){
+    const c=last(f),t=f.trails?.find(x=>x.start===c?.year);
+    if(!c||!t||t.choice||t.end||t.year!==year||p.id!==c.leader||stop(w,f,c)||!shared(p,w.people.get(c.candidate)!))return no;
+    t.choice=action==='invite'?'offer':'aside';
+    if(t.choice==='aside')finishTrail(w,f,c,t,'aside');
+    return trailText(t);
+  }
   if(action==='yes'||action==='no'){
     const c=last(f);
     if(!c||c.year!==w.year||c.peer!==p.id||c.vote||c.result)return no;
@@ -80,6 +93,7 @@ function backs(w:World,q:Person,c:MoonCircle){
 export function tickCircles(w:World,lines:string[]){
   for(const f of w.factions.values()){
     const c=last(f);
+    if(c&&f.key==='pack'){tickTrail(w,f,c,lines);tickThird(w,f,lines);}
     if(!c||c.result||w.year!==c.year+1)continue;
     const p=w.people.get(c.candidate)!,q=w.people.get(c.peer)!,leader=w.people.get(c.leader)!;
     const support=backs(w,q,c),target=need(c.role,leader);
@@ -134,12 +148,13 @@ export function circlePanel(w:World,p:Person){
       (['alpha','beta','fail'].includes(e.kind)?'<small>Итог · '+e.score+' при пороге '+e.need+(e.support?' · с поддержкой':' · без поддержки')+'</small>':'')+'</article>';
   }
   return '<details class="box moon-circle" id="moon-circle"><summary>'+title+'</summary>'+
-    '<p>После совместного патруля при луне от 75 можно претендовать на ранг Беты, а с этого ранга вызвать вожака Великой стаи. Нужны 18 лет и взаимно открытая природа. Один круг за три года на всю стаю.</p>'+
+    thirdView(w,p,f)+trailView(w,f,p)+'<p>После совместного патруля при луне от 75 можно претендовать на ранг Беты, а с этого ранга вызвать вожака Великой стаи. Нужны 18 лет и взаимно открытая природа. Один круг за три года на всю стаю.</p>'+
     '<small>Заявка стоит 25 лунной энергии. При смене вожака испытание отменится без возврата.</small>'+text+'</details>';
 }
 export function validateCircles(w:World){
   const fail=()=>{throw Error('Повреждена запись лунного круга');};
   for(const f of w.factions.values()){
+    validateTrails(w,f,fail);validateThird(w,f,fail);
     if(f.circles===undefined)continue;
     if(f.key!=='pack'||!Array.isArray(f.circles))return fail();
     let prev=-Infinity;
@@ -165,4 +180,204 @@ export function validateCircles(w:World){
         (['alpha','beta','fail'].includes(e.kind)&&e.kind!==(e.score>=e.need?c.role:'fail')))return fail();
     }
   }
+}
+
+
+const trailTitle='След прежнего вожака';
+const ends={
+ paired:'У брода два следа слились в один. Обида −12, уважение +6 у обоих в пределах шкалы.',
+ aside:'Прежний вожак оставил дозор преемнику.',
+ missed:'Снег скрыл след. Время общего дозора прошло.',
+ lost:'Один из вожаков не вернулся.', left:'Состав стаи изменился. Дозор отменён.'
+};
+type End=keyof typeof ends;
+export type Trail={start:number;year:number;choice?:'offer'|'aside';end?:{year:number;kind:End}};
+function pair(w:World,c:MoonCircle){return [w.people.get(c.leader)!,w.people.get(c.candidate)!]}
+function shared(a:Person,b:Person){return known(a,b)&&known(b,a)}
+function stop(w:World,f:Faction,c:MoonCircle):End|undefined{
+ const both=pair(w,c);
+ if(both.some(x=>x.died!=null))return 'lost';
+ if(f.leaderId!==c.candidate||both.some(x=>x.factionId!==f.id||!f.members.includes(x.id)))return 'left';
+}
+function finishTrail(w:World,f:Faction,c:MoonCircle,t:Trail,kind:End){
+ if(t.end)return;
+ t.end={year:w.year,kind};
+ const [a,b]=pair(w,c);
+ if(kind==='paired'){
+  for(const [x,y] of [[a,b],[b,a]])addRel(x,y,w.year,{grudge:-12,respect:6});
+ }
+ for(const x of [a,b])if(x.died==null)x.memories.push(w.year+' · '+ends[kind]);
+ w.history.push({year:w.year,type:'Совет стаи',title:trailTitle,text:ends[kind],people:[a.id,b.id],wolfTrail:{pack:f.id,start:c.year}});
+}
+function tickTrail(w:World,f:Faction,c:MoonCircle,lines:string[]){
+ if(c.result?.kind!=='alpha')return;
+ const [a,b]=pair(w,c);
+ let t=f.trails?.find(x=>x.start===c.year);
+ if(!t&&w.year===c.year+2&&a.race==='werewolf'&&shared(a,b)){
+  t={start:c.year,year:w.year};(f.trails??=[]).push(t);
+ }
+ if(!t||t.end)return;
+ const why=stop(w,f,c);
+ if(why)finishTrail(w,f,c,t,why);
+ else if(t.year<w.year)finishTrail(w,f,c,t,'missed');
+ else if(!t.choice&&w.playerId!==a.id){
+  const r=getRel(a,b.id)!;
+  t.choice=active(w,a)&&r.trust-r.grudge>=25?'offer':'aside';
+  if(t.choice==='aside')finishTrail(w,f,c,t,'aside');
+ }
+ if([a,b].some(x=>x.id===w.playerId)&&shared(a,b))lines.push(trailTitle+' · '+trailText(t));
+}
+function trailText(t:Trail){
+ return t.end?ends[t.end.kind]:t.choice?'Прежний вожак предлагает пройти вместе до первого снега.':'На снегу виден след нового вожака. Пойдёшь рядом?';
+}
+export function trailPartner(w:World,p:Person){
+ const f=w.factions.get(p.factionId??-1),c=f&&last(f),t=f?.trails?.find(x=>x.start===c?.year);
+ if(!f||!c||!t||t.end||t.choice!=='offer'||t.year!==w.year||c.candidate!==p.id||p.id!==w.playerId||stop(w,f,c))return;
+ const a=w.people.get(c.leader)!;
+ if(shared(a,p))return a;
+}
+export function completeTrail(w:World,p:Person,q:Person){
+ if(trailPartner(w,p)!==q)return;
+ const f=w.factions.get(p.factionId!)!,c=last(f)!;
+ if(p.nature?.patrol?.year===w.year&&p.nature.patrol.partnerId===q.id&&q.nature?.patrol?.partnerId===p.id)
+  finishTrail(w,f,c,f.trails!.find(x=>x.start===c.year)!,'paired');
+}
+export function trailDate(w:World,p:Person){
+ const f=[...w.factions.values()].find(x=>x.key==='pack'),c=f&&last(f);
+ if(!c||!f||c.result?.kind!=='alpha'||![c.candidate,c.leader].includes(p.id))return;
+ const [a,b]=pair(w,c);if(a.race!=='werewolf'||!shared(a,b))return;
+ const t=f.trails?.find(x=>x.start===c.year);
+ if(w.year===c.year+1||t?.year===w.year){
+  const ready=!!trailPartner(w,p);
+  return {title:trailTitle,date:c.year+2,detail:t?trailText(t):'Встреча у брода',tab:'activities' as const,selector:ready?'#patrol-panel':'#moon-circle'};
+ }
+}
+function trailView(w:World,f:Faction,p:Person){
+ let html='';
+ for(const t of (f.trails??[]).slice().reverse()){
+  const c=f.circles!.find(x=>x.year===t.start)!;
+  const [a,b]=pair(w,c);if(![a,b].includes(p)||!shared(a,b))continue;
+  html+='<article><b>'+trailTitle+' · '+t.year+'</b><p>'+trailText(t)+'</p>';
+  if(!t.end&&!stop(w,f,c)&&t.year===w.year){
+   if(p===a&&!t.choice&&active(w,a)&&!w.pending){
+    const btn=(act:string,label:string)=>'<button data-circle="'+act+'" data-group="'+f.id+'" data-year="'+w.year+'">'+label+'</button>';
+    html+=btn('invite','Предложить общий дозор')+btn('apart','Уступить дорогу');
+   }
+   if(t.choice==='offer')html+='<p>До конца года новый вожак может выбрать прежнего в разделе «Патруль стаи». Действуют обычные условия дозора.</p>';
+  }
+  html+='</article>';
+ }
+ return html;
+}
+function validateTrails(w:World,f:Faction,fail:()=>never){
+ if(f.trails===undefined)return;
+ if(f.key!=='pack'||!Array.isArray(f.trails)||!Array.isArray(f.circles))return fail();
+ const seen=new Set<number>();
+ for(const t of f.trails){
+  const c=f.circles.find(x=>x?.year===t?.start);
+  if(!t||!c||c.result?.kind!=='alpha'||w.people.get(c.leader)?.race!=='werewolf'||seen.has(t.start)||
+    t.year!==c.year+2||t.year>w.year||t.choice!==undefined&&!['offer','aside'].includes(t.choice))return fail();
+  seen.add(t.start);
+  const e=t.end;
+  if(e===undefined){if(t.year!==w.year||t.choice==='aside')return fail();continue;}
+  if(!e||!Object.keys(ends).includes(e.kind)||!Number.isInteger(e.year)||e.year<t.year||e.year>Math.min(w.year,t.year+1)||
+    e.kind==='paired'&&(t.choice!=='offer'||e.year!==t.year)||(e.kind==='aside')!==(t.choice==='aside')||
+    e.kind==='missed'&&e.year!==t.year+1)return fail();
+ }
+}
+
+
+const thirdTitle='Третий след';
+const readings={
+ signal:'Два коротких свиста. С другого берега ответили тем же знаком.',
+ alone:'Старый наст смыло. Ученик первым нашёл обход.',
+ far:'На другом берегу тихо. Из разных земель сигнал не слышен.',
+ lost:'У брода оставили веточку в память о семье.',
+ wait:'Зима прошла без выхода на тропу.'
+};
+type Reading=keyof typeof readings;
+type Path='signal'|'alone';
+export type Third={start:number;year:number;path?:Path;automatic?:boolean;end?:{year:number;kind:Reading;gain:number}};
+function familyPair(w:World,c:MoonCircle){
+ const p=w.people.get(c.candidate)!,q=w.people.get(c.peer)!;
+ return c.peer!==c.leader&&c.result?.support&&p.children.includes(q.id)&&q.parents.includes(p.id);
+}
+function thirdText(t:Third){
+ if(!t.end)return t.path?(t.automatic?'Самостоятельный выбор · ':'')+(t.path==='signal'?'Семейный сигнал':'Свой маршрут')+' · итог в '+(t.year+1)+' г.':'Выбери путь до конца года.';
+ const {kind,gain}=t.end;
+ return readings[kind]+(kind==='alone'||kind==='signal'?(kind==='alone'?' Контроль +':' Связь со стаей +')+Number(gain.toFixed(2))+'.':'');
+}
+function tickThird(w:World,f:Faction,lines:string[]){
+ for(const trail of f.trails??[]){
+  if(trail.end?.kind!=='paired'||w.year<trail.year+1||w.year>trail.year+2)continue;
+  const c=f.circles!.find(x=>x.year===trail.start)!;
+  const p=w.people.get(c.candidate)!,q=w.people.get(c.peer)!;
+  let t=f.thirds?.find(x=>x.start===trail.start);
+  if(!t&&w.year===trail.year+1&&familyPair(w,c)&&p.died==null&&q.died==null&&shared(p,q)){
+   t={start:c.year,year:w.year};(f.thirds??=[]).push(t);
+  }
+  if(!t||t.end)continue;
+  if(!t.path&&w.playerId!==q.id&&active(w,q)&&p.died==null&&shared(p,q)){
+   const r=getRel(q,p.id)!;
+   t.path=p.location===q.location&&r.trust-r.grudge>=45?'signal':'alone';t.automatic=true;
+  }
+  if(w.year===t.year+1){
+   const kind:Reading=q.died!=null||p.died!=null?'lost':!t.path||!active(w,q)||!shared(p,q)?'wait':
+      t.path==='signal'&&(p.location!==q.location||!active(w,p))?'far':t.path;
+   let gain=0;
+   if(kind==='alone'||kind==='signal'){
+    const key=kind==='alone'?'control':'pack',before=q.gauges[key];
+    q.gauges[key]=clamp(before+(kind==='alone'?7:10));gain=q.gauges[key]-before;
+    if(kind==='signal')addRel(p,q,w.year,{trust:4});
+   }
+   t.end={year:w.year,kind,gain};
+   for(const a of [p,q])if(a.died==null)a.memories.push(w.year+' · '+readings[kind]);
+   w.history.push({year:w.year,type:'Семья',title:thirdTitle,text:thirdText(t),people:[p.id,q.id],thirdTrace:{pack:f.id,start:c.year}});
+  }
+  if(w.playerId===p.id||w.playerId===q.id)lines.push(thirdTitle+' · '+thirdText(t));
+ }
+}
+function thirdRows(w:World,p:Person,f:Faction){
+ return (f.thirds??[]).flatMap(t=>{
+  const c=f.circles!.find(x=>x.year===t.start)!;
+  return p.id===c.peer||p.id===c.candidate?[{t,c}]:[];
+ });
+}
+function canRead(w:World,p:Person,c:MoonCircle,t:Third){
+ const parent=w.people.get(c.candidate)!;
+ return !t.path&&!t.end&&t.year===w.year&&c.peer===p.id&&parent.died==null&&shared(parent,p)&&active(w,p)&&!w.pending;
+}
+export function thirdDates(w:World,p:Person){
+ const f=[...w.factions.values()].find(x=>x.key==='pack');
+ return f?thirdRows(w,p,f).filter(({t})=>!t.end||t.end.year===w.year).map(({t,c})=>({
+   title:thirdTitle,date:canRead(w,p,c,t)?w.year:t.year+1,detail:t.path||t.end?thirdText(t):p.id===c.peer?'Выбрать путь':'Решение поручителя',
+   tab:'activities' as const,selector:'#moon-circle'
+ })):[];
+}
+function thirdView(w:World,p:Person,f:Faction){
+ return thirdRows(w,p,f).reverse().map(({t,c})=>{
+  const btn=(act:Path,label:string)=>'<button data-circle="'+act+'" data-group="'+f.id+'" data-year="'+w.year+'">'+label+'</button>';
+  const call=canRead(w,p,c,t);
+  return '<article><b>'+thirdTitle+' · '+t.year+'</b><p>На совете прозвучал голос в защиту родителя. У реки осталось место для ещё одной тропы.</p>'+
+   (call?'<p>Через год сигнал укрепит связь со стаей и доверие родителя, если вы останетесь в одном регионе. Свой путь развивает контроль даже вдали от дома.</p>'+
+   btn('signal','Подать сигнал · до +10 связи и +4 доверия')+btn('alone','Разведать обход · до +7 контроля'):
+   '<small>'+(!t.path&&!t.end?'Семья ждёт решения поручителя.':thirdText(t))+'</small>')+'</article>';
+ }).join('');
+}
+function validateThird(w:World,f:Faction,fail:()=>never){
+ if(f.thirds===undefined)return;
+ if(f.key!=='pack'||!Array.isArray(f.thirds)||!Array.isArray(f.trails))return fail();
+ const seen=new Set<number>();
+ for(const t of f.thirds){
+  const c=f.circles?.find(x=>x.year===t?.start),r=f.trails.find(x=>x.start===t?.start);
+  if(!t||!c||r?.end?.kind!=='paired'||!familyPair(w,c)||seen.has(t.start)||t.year!==t.start+3||t.year>w.year||
+    (t.path!==undefined&&(!['signal','alone'].includes(t.path)||typeof t.automatic!=='boolean'))||
+    (t.path===undefined&&t.automatic!==undefined))return fail();
+  seen.add(t.start);
+  const e=t.end;
+  if(w.year===t.year){if(e!==undefined)return fail();continue;}
+  if(!e||e.year!==t.year+1||!Object.keys(readings).includes(e.kind)||!Number.isFinite(e.gain)||e.gain<0||
+    e.gain>(e.kind==='signal'?10:e.kind==='alone'?7:0)||
+    (e.kind==='signal'||e.kind==='far')&&t.path!=='signal'||e.kind==='alone'&&t.path!=='alone')return fail();
+ }
 }

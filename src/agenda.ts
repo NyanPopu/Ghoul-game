@@ -1,3 +1,4 @@
+import {thirdDates,trailDate} from './moonCircle';
 import {latestRecord} from './identityRecords';
 import {lineDate} from './lostLine';
 import {veinDate} from './skyLegacy';
@@ -108,6 +109,8 @@ export function appointments(w:World,p:Person):Appointment[]{
       detail:pledge.end?'Итог совета':d?'Ответ дозорного':'Первое решение до '+(pledge.year+2)+' г.'});
   }
   if(p.race==='werewolf'){
+    rows.push(...thirdDates(w,p));
+    const trail=trailDate(w,p);if(trail)rows.push(trail);
     const all=[...w.factions.values()].find(f=>f.key==='pack')?.circles;
     const c=all?.[all.length-1];
     if(c&&(c.candidate===p.id||c.peer===p.id)&&(!c.result||c.result.year===now)){

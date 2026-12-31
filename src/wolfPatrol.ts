@@ -1,3 +1,4 @@
+import {trailPartner,completeTrail} from './moonCircle';
 import {known} from './portrait';
 import {related} from './family';
 import { clamp } from './core';
@@ -81,6 +82,7 @@ export function patrolRegion(world: World, leader: Person, partnerId: number, mo
     addRel(person,friend,world.year,{trust:4});
     noteLife(world,person,'Патруль · '+place.name+' · '+months[month]+' · №'+friend.id+'.');
   }
+  completeTrail(world,leader,partner);
   const text=place.name+' · '+months[month]+'. Опасность −'+change+'.'+(guide?' Наставник №'+guide.mentor.id+' помог удержать облик. Контроль ученика +6.':'');
   world.history.push({year:world.year,type:'Патруль стаи',title:'Патруль стаи',text,people:[leader.id,partner.id]});
   if (world.history.length>4000) world.history.splice(0,1500);
@@ -106,6 +108,8 @@ export function patrolPanel(world: World, leader: Person, esc: (value: string)=>
   const last=leader.nature?.patrol;
   const record=last?'<p class="mini">Последний патруль · '+months[last.month]+' '+last.year+' г. · '+
     esc(world.regions.find(region=>region.id===last.region)?.name??last.region)+(last.mentorId?' · наставник №'+last.mentorId:'')+'</p>':'';
+  const guest=trailPartner(world,leader);
+  if(guest&&list.includes(guest)){list.splice(list.indexOf(guest),1);list.unshift(guest)}
   const controls=list.length?'<label>Напарник<select id="patrol-partner">'+list.map(person=>
       '<option value="'+person.id+'">'+esc(person.name+' '+person.surname)+' №'+person.id+'</option>').join('')+'</select></label>'+
     '<label>Месяц<select id="patrol-month">'+months.map((label,month)=>{
@@ -117,5 +121,5 @@ export function patrolPanel(world: World, leader: Person, esc: (value: string)=>
     '<p class="mini">'+esc(denied||'Сначала узнай природу напарника в его карточке. Нужен оборотень в регионе · возраст 16+, связь со стаей 30+ и взаимное доверие 25+.')+'</p>';
   return '<details id="patrol-panel" class="box"><summary>Патруль стаи</summary>'+
     '<p class="mini">Выбор месяца не меняет год мира. Оба участника расходуют энергию и укрепляют связь со стаей.</p>'+
-    record+controls+'</details>';
+    (guest?'<p>След прежнего вожака · №'+guest.id+'. '+(list.includes(guest)?'Пройдите вместе до конца года. Обида −12, уважение +6.':'Для встречи нужны общий регион, свобода, доверие 25+, связь 30+ и свободный патруль у обоих.')+'</p>':'')+record+controls+'</details>';
 }
