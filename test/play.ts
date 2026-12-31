@@ -45,7 +45,13 @@ if (nameInput) {
   nameInput.value = 'Август';
   nameInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 }
-(app.querySelector('#c-start') as HTMLElement).click();
+// Воспроизводимая семья для проверки разговора после сорока лет.
+const clock=Date.now, random=Math.random;
+try {
+  Date.now=()=>1700000000000;
+  Math.random=()=>0.42;
+  (app.querySelector('#c-start') as HTMLElement).click();
+} finally { Date.now=clock; Math.random=random; }
 ok(app.innerHTML.includes('Прожить год'), 'жизнь началась');
 
 const text = (): string => app.textContent ?? '';
@@ -138,23 +144,28 @@ console.log('PLAY: переключение на родственника без
 {
   click('[data-tab="family"]');
   const yearBefore = text().match(/Прожить год · (\d+)/)?.[1];
-  const switchBtn = (() => {
+  const selection = (() => {
     const rows = Array.from(app.querySelectorAll('[data-person]')) as HTMLElement[];
     for (const row of rows) {
       row.click();
       const sw = app.querySelector('#modal.show [data-switch]') as HTMLElement | null;
-      if (sw) return sw;
+      if (sw) return { button: sw, targetId: Number(row.dataset.person) };
       const close = app.querySelector('#modal.show [data-close]') as HTMLElement | null;
       close?.click();
     }
     return null;
   })();
-  if (switchBtn) {
-    const nameBefore = (app.querySelector('.who-name') as HTMLElement)?.textContent;
-    switchBtn.click();
-    const nameAfter = (app.querySelector('.who-name') as HTMLElement)?.textContent;
+  if (selection) {
+    const saved = () => JSON.parse(dom.window.localStorage.getItem('otherlife_autosave_v1') ?? '{}') as
+      { playerId: number; people: { id: number }[] };
+    const before = saved();
+    selection.button.click();
+    const after = saved();
     const yearAfter = text().match(/Прожить год · (\d+)/)?.[1];
-    ok(nameBefore !== nameAfter, `персонаж переключён: ${nameBefore} → ${nameAfter}`);
+    ok(after.playerId === selection.targetId && after.playerId !== before.playerId,
+      `персонаж переключён: #${before.playerId} → #${after.playerId}`);
+    ok(before.people.map(person=>person.id).join(',') === after.people.map(person=>person.id).join(','),
+      'переключение сохранило набор ID персонажей');
     ok(yearBefore === yearAfter, `время не откатилось (${yearAfter})`);
     // год идёт дальше за новым персонажем
     ok(click('#g-year'), 'год можно проживать за новым персонажем');

@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {makeWorld,makePerson,spawnChild,worldRng,addRel,getRel} from '../src/model.mjs';
+import {buyCompanion,petAction} from '../src/companions.mjs';
+import {familyWalk,walkPartners} from '../src/familyWalk.mjs';
+import {killPerson} from '../src/sim.mjs';
+import {serializeWorld,deserializeWorld} from '../src/save.mjs';
+import {tickFamilyEvents} from "../src/familyEvents.mjs";
+import {tickCompanions} from "../src/companions.mjs";
+function setup(){
+const w=makeWorld(74);w.year=2020;
+const rng=worldRng(w),p=makePerson(w,rng,{race:'witch',born:1970,region:'northwood',isPlayer:true});
+w.playerId=p.id;p.money=10000;
+const q=spawnChild(w,rng,p,null,{born:1990,region:p.location});
+const stranger=makePerson(w,rng,{born:1980,race:'human',region:p.location});
+for(const r of [q,stranger]){addRel(p,r,w.year,{trust:40});addRel(r,p,w.year,{trust:40});r.needs.energy=80;}
+ buyCompanion(w,p,'dog');buyCompanion(w,p,'cat');
+ p.money=0;q.money=620;
+ const [dog,cat]=p.companions;dog.hunger=80;cat.hunger=40;
+ const run=()=>tickFamilyEvents(w,[p,q],{next:()=>0,chance:()=>true,pick:x=>x[0]});
+ return {w,p,q,dog,cat,run};
+}
+import {giveVet,vetRecipients} from '../src/familyWalk.mjs';
+import {inheritCompanions} from '../src/companions.mjs';
+const {w,p,q,dog}=setup();p.money=1000;
+inheritCompanions(w,p,q);dog.health=40;
+const offer=vetRecipients(w,p)[0],next=w.nextId;
+q.location='oldtown';giveVet(w,p,offer.key);q.location=p.location;
+getRel(q,p.id).trust=34;giveVet(w,p,offer.key);getRel(q,p.id).trust=40;
+p.money=0;giveVet(w,p,offer.key);p.money=1000;
+assert.equal(dog.health,40);
+const copy=deserializeWorld(serializeWorld(w));
+inheritCompanions(copy,copy.people.get(q.id),copy.people.get(p.id));
+giveVet(copy,copy.people.get(p.id),offer.key);
+assert.equal(copy.people.get(p.id).money,1000);
+giveVet(w,p,offer.key);giveVet(w,p,offer.key);
+assert.equal(p.money,640);assert.equal(dog.health,70);assert.equal(w.nextId,next);
+assert.equal(getRel(q,p.id).trust,43);assert(q.bio.some(b=>b.text.includes('ветеринара')));
+const saved=deserializeWorld(serializeWorld(w)),owner=saved.people.get(q.id);
+petAction(saved,owner,dog.id,'vet');
+assert.equal(owner.companions[0].health,70);
+console.log('Годовой лимит, регион, доверие, деньги, смена хозяина и сохранение OK');

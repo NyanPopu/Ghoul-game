@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {makeWorld,makePerson,spawnChild,worldRng} from '../src/model.mjs';
+import {business,runVentures} from '../src/markets.mjs';
+import {hireEmployee,manageEnterprise,forecast,trainingFee,staffWage,payroll} from '../src/enterprise.mjs';
+import {yearTick,killPerson} from '../src/sim.mjs';
+import {serializeWorld,deserializeWorld} from '../src/save.mjs';
+const w=makeWorld(651);w.year=2020;
+const rng=worldRng(w);
+const person=(isPlayer=false)=>makePerson(w,rng,{race:'witch',born:1980,region:'northwood',isPlayer});
+const p=person(true),q=person();w.playerId=p.id;p.money=100000;q.money=2000;q.needs.energy=80;
+business(w,p,'open');const v=p.ventures[0];hireEmployee(w,p,v,q.id);
+import {procurement,settleEnterprise,inputCost} from '../src/enterprise.mjs';
+manageEnterprise(w,p,v,'contract');const d=v.detail;
+d.stock=14;d.supply='manual';d.order.reserve=true;d.staff[0].loyalty=21;q.needs.energy=22;
+import {wholesale,hirePlan,inheritEnterprises} from '../src/enterprise.mjs';
+import {market} from '../src/markets.mjs';
+d.stock=0;
+const buy=key=>manageEnterprise(w,p,v,'wholesale',undefined,key);
+const offer=wholesale(w,p,v);
+const heir=spawnChild(w,rng,p,null,{born:2000,region:p.location});w.wills[p.id]=heir.id;
+const cash=p.money;buy(offer.key);const order=d.order;
+assert.equal(p.money,cash-offer.total);
+const bill=structuredClone(order.invoices[0]);assert.equal(bill.payer,p.id);
+assert.deepEqual(bill.trips,offer.trips);assert.equal(bill.total,bill.goods+bill.freight);
+d.stock=0;buy(offer.key);assert.equal(order.invoices.length,1);d.stock=30;
+w.year++;settleEnterprise(w,p,v);
+killPerson(w,rng,p,'Проверка');
+w.year++;settleEnterprise(w,heir,v);
+const snap=serializeWorld(w);
+const result=deserializeWorld(snap).people.get(heir.id).ventures[0].detail.completed;
+assert.deepEqual(result.invoices,[bill]);
+for(const damage of [b=>b.total++,b=>b.goods++,b=>b.freight++,b=>b.year+=2,b=>b.trips.pop(),b=>b.payer=999999]){
+ const bad=JSON.parse(snap);damage(bad.people.find(x=>x.id===heir.id).ventures[0].detail.completed.invoices[0]);
+ assert.throws(()=>deserializeWorld(JSON.stringify(bad)),/накладная/);
+}
+console.log('Накладная, история оплаты, защита от повтора, наследство и архив OK');
+const dupe=JSON.parse(snap),bills=dupe.people.find(x=>x.id===heir.id).ventures[0].detail.completed.invoices;
+bills.push(bills[0]);assert.throws(()=>deserializeWorld(JSON.stringify(dupe)),/накладная/);
+for(const year of [1100,1850,2020,2100]){
+ const world=makeWorld(651);world.year=year;
+ const make=isPlayer=>makePerson(world,worldRng(world),{isPlayer,race:'human',born:year-40,region:'northwood'});
+ const boss=make(true),agent=make(false);world.playerId=boss.id;boss.money=100000;
+ business(world,boss,'open');const shop=boss.ventures[0];
+ hireEmployee(world,boss,shop,agent.id,'manager');agent.logistics={level:3,year};
+ manageEnterprise(world,boss,shop,'contract');shop.detail.stock=0;shop.detail.supply='manual';
+ const before=wholesale(world,boss,shop);assert.equal(before.discount,15);
+ const base=hirePlan(year,1,before.count).cost;
+ assert.equal(before.freight,base-Math.floor(base*.15));
+ market(world,shop.region).owner.atWarWith.push(2);
+ const current=wholesale(world,boss,shop);assert(current.unit>before.unit);
+ manageEnterprise(world,boss,shop,'wholesale',undefined,current.key);
+ market(world,shop.region).owner.atWarWith.pop();
+ assert.deepEqual(deserializeWorld(serializeWorld(world)).people.get(boss.id).ventures[0].detail.order.invoices[0].trips,current.trips);
+}
+console.log('Дубликаты накладных, смена эпох, окончание войны и логистика OK');

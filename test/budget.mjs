@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {makeWorld,makePerson,spawnChild,worldRng} from '../src/model.mjs';
+import {business,runVentures} from '../src/markets.mjs';
+import {manageEnterprise,forecast,inputCost} from '../src/enterprise.mjs';
+import {killPerson,yearTick} from '../src/sim.mjs';
+import {serializeWorld,deserializeWorld} from '../src/save.mjs';
+const w=makeWorld(651);w.year=2020;const rng=worldRng(w);
+const p=makePerson(w,rng,{race:'witch',born:1970,region:'northwood',isPlayer:true});
+w.playerId=p.id;p.money=100000;
+const heir=spawnChild(w,rng,p,null,{born:1990,region:p.location});w.wills[p.id]=heir.id;
+business(w,p,'open');const v=p.ventures[0],d=v.detail;
+const act=(a,b)=>manageEnterprise(w,p,v,a,undefined,b);
+act('contract');act('stock','10');const cash=p.money,unit=inputCost(w,v),full=forecast(w,v);
+assert(full.supplies>0);act('budget','0');assert.equal(forecast(w,v).supplies,0);assert.equal(forecast(w,v).contracted,10);
+for(const value of ['','-1','1.5','2e3','1abc','99999999999',undefined]){act('budget',value);assert.equal(d.budget,0);}
+act('budget',String(unit*4-1));const partial=forecast(w,v);
+assert.equal(partial.contracted,13);assert.equal(partial.sold,0);assert.equal(partial.penalties,d.order.penalty);
+act('budget','none');assert.deepEqual(forecast(w,v),full);
+act('budget',String(unit*4));assert.equal(forecast(w,v).contracted,14);assert.equal(forecast(w,v).sold,0);
+act('supply','manual');act('budget','0');assert.equal(d.budget,unit*4);assert.equal(forecast(w,v).contracted,10);
+act('supply','automatic');assert.equal(p.money,cash);
+const bad=JSON.parse(serializeWorld(w));bad.people.find(x=>x.id===p.id).ventures[0].detail.budget=-5;
+assert.throws(()=>deserializeWorld(JSON.stringify(bad)),/предприятием/);
+const copy=deserializeWorld(serializeWorld(w)),child=copy.people.get(heir.id);
+killPerson(copy,worldRng(copy),copy.people.get(p.id),'Проверка');
+const c=child.ventures[0],detail=c.detail;assert.equal(detail.budget,unit*4);
+yearTick(copy);assert.equal(detail.last.supplies,unit*4);assert.equal(detail.last.contracted,14);
+assert.equal(child.annualFinance.business,detail.last.ownerDelta);const balance=child.money;
+runVentures(copy,child);assert.equal(child.money,balance);
+assert.doesNotThrow(()=>deserializeWorld(serializeWorld(copy)));
+console.log('Лимит закупок, ноль, округление, режимы, штраф, наследование, сверка и импорт OK');
+{
+ const world=makeWorld(651);world.year=1999;
+ const owner=makePerson(world,worldRng(world),{born:1960,region:'northwood',race:'witch',isPlayer:true});
+ world.playerId=owner.id;owner.money=90000;
+ business(world,owner,'open');const company=owner.ventures[0];
+ manageEnterprise(world,owner,company,'order');
+ const limit=inputCost(world,company)*14;
+ manageEnterprise(world,owner,company,'budget',undefined,String(limit));
+ assert.equal(forecast(world,company).contracted,14);
+ yearTick(world);
+ const report=company.detail.last;
+ assert.equal(report.contracted,10);assert.equal(report.missed,4);assert(report.supplies<=limit);
+ assert.equal(report.supplies,10*224);
+ console.log('1999 → 2000: после смены эпохи цена выросла, лимит соблюдён OK');
+}

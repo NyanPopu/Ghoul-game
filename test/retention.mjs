@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {makeWorld,makePerson,spawnChild,worldRng} from '../src/model.mjs';
+import {business,runVentures} from '../src/markets.mjs';
+import {hireEmployee,manageEnterprise,forecast,trainingFee,staffWage,payroll} from '../src/enterprise.mjs';
+import {yearTick,killPerson} from '../src/sim.mjs';
+import {serializeWorld,deserializeWorld} from '../src/save.mjs';
+const w=makeWorld(651);w.year=2020;
+const rng=worldRng(w);
+const person=(isPlayer=false)=>makePerson(w,rng,{race:'witch',born:1980,region:'northwood',isPlayer});
+const p=person(true),q=person();w.playerId=p.id;p.money=100000;q.money=2000;q.needs.energy=80;
+business(w,p,'open');const v=p.ventures[0];hireEmployee(w,p,v,q.id);
+import {procurement,settleEnterprise,inputCost} from '../src/enterprise.mjs';
+manageEnterprise(w,p,v,'contract');const d=v.detail;
+d.stock=14;d.supply='manual';d.order.reserve=true;d.staff[0].loyalty=21;q.needs.energy=22;
+w.year=2098;d.order.year=w.year;d.order.due=w.year+1;
+import {retention} from '../src/enterprise.mjs';
+d.staff[0].loyalty=14;
+const snap=serializeWorld(w),options=retention(w,p,v,q.id).filter(o=>!o.course);
+assert.equal(options.length,2);assert.equal(serializeWorld(w),snap);
+for(const o of options){
+ const x=deserializeWorld(snap),owner=x.people.get(p.id),shop=owner.ventures[0],employee=x.people.get(q.id);
+ const apply=()=>manageEnterprise(x,owner,shop,'retain',q.id,o.key);
+ apply();const changed=serializeWorld(x);apply();assert.equal(serializeWorld(x),changed);
+ assert.equal(employee.money,q.money+o.fee);assert.equal(owner.money,p.money-o.fee);
+ x.year++;settleEnterprise(x,owner,shop);
+ assert.equal(shop.detail.last.contracted,o.first.contracted);
+ assert.equal(!!employee.employment,o.stays);
+ x.year++;settleEnterprise(x,owner,shop);
+ assert.equal(shop.detail.last.contracted,o.second.contracted);
+ assert.equal(owner.money-p.money,o.delta);assert.equal(shop.detail.debt,o.second.debt);
+}
+p.money=499;assert.equal(retention(w,p,v,q.id).filter(o=>!o.course).length,1);
+const old=serializeWorld(w);manageEnterprise(w,p,v,'retain',q.id,options[0].key);assert.equal(serializeWorld(w),old);
+p.money=10000;d.staff[0].bonusYear=w.year;assert.equal(retention(w,p,v,q.id).filter(o=>!o.course).length,1);
+q.location='oldtown';assert.equal(retention(w,p,v,q.id).filter(o=>!o.course).length,0);
+console.log('Премия, смена, повтор, недоступность и прогноз двух поставок OK');

@@ -1,0 +1,82 @@
+"""Встреча после урока из 1.18.88. Чистый профиль и годовая выдача тайника."""
+import os,json
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from vampire import load,read,overflow,errors,switch
+from witchBook import export,person
+from agenda import go
+from moonCircle import advance
+
+def history(w):return [e for e in w['history'] if e['title']=='Обратная тропа']
+with sync_playwright() as pw:
+    b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox'])
+    old=b.new_page()
+    old.goto(Path(os.getenv('SOURCE_HTML','Ghoul-game.html')).resolve().as_uri())
+    old.evaluate("""async()=>{
+      const {makeWorld,makePerson,spawnChild,worldRng,getRel}=await import('game/model.mjs');
+      const {serializeWorld}=await import('game/save.mjs');
+      const {useCache}=await import('game/winterCache.mjs');
+      const {askGuide,chooseTrail,tickFrost}=await import('game/frostTrail.mjs');
+      const w=makeWorld(58);w.year=2020;
+      const r=worldRng(w),q=makePerson(w,r,{race:'human',born:1972,region:'northwood'});
+      const p=spawnChild(w,r,q,null,{born:2000,region:q.location,forceRace:'wendigo'});
+      p.isPlayer=true;w.playerId=p.id;
+      for(const a of [p,q]){a.needs.energy=100;a.stats.health=100;a.money=20000;}
+      p.gauges.hunger=44;p.gauges.essence=50;q.traits=['loyal'];q.name='УстаревшееИмя';
+      for(const [a,b] of [[p,q],[q,p]]){getRel(a,b.id).trust=75;getRel(a,b.id).grudge=0;}
+      useCache(w,p,'store');askGuide(w,p,q.id);
+      w.year++;tickFrost(w);useCache(w,p,'store');chooseTrail(w,p,q.id,2020,'meal');
+      w.year++;tickFrost(w);useCache(w,p,'store');q.needs.hunger=85;
+      localStorage.otherlife_autosave_v1=serializeWorld(w);
+    }""")
+    old.reload();old.locator('#m-continue').click()
+    raw=export(old)
+    first=json.loads(raw);student=first['playerId'];guide=person(first,student)['parents'][0]
+    auto=switch(old,guide)
+    old.close()
+    def state(w):return person(w,student)['nature']
+    assert state(first)['frost']['end']['kind']=='learned'
+    for width in [320,390,1280]:
+        npc=width==390
+        page=load(b,width,auto if npc else raw)
+        page.set_default_timeout(12000)
+        if not npc:go(page,'Обратная тропа','#return-fire')
+        advance(page)
+        issued=read(page)
+        go(page,'Обратная тропа','#return-fire')
+        panel=page.locator('#return-fire')
+        assert 'УстаревшееИмя' not in panel.inner_text()
+        if os.getenv('SHOT'):panel.screenshot(path=f'/tmp/fire{width}.png')
+        if not npc:
+            assert len(history(issued))==0
+            page.locator('[data-fire-choice=give]').click()
+        overflow(page)
+        sent=read(page)
+        assert not page.locator('[data-fire-choice]').count()
+        r=state(sent)['returnFire']['end']
+        assert r['kind']=='shared' and r['auto']==npc and r['stored']==2021,r
+        assert state(sent)['cacheUseYear']==2023
+        assert state(sent)['winterCaches'][0]['stored']==[2022]
+        assert len(history(sent))==1 and history(sent)[0]['people']==[student,guide]
+        if not npc:assert person(sent,guide)['needs']['hunger']==person(issued,guide)['needs']['hunger']-11
+        page.evaluate("d=>localStorage.otherlife_autosave_v1=d",switch(page,student if npc else guide))
+        page.reload();page.locator('#m-continue').click()
+        data=export(page);saved=json.loads(data);page.context.close()
+        page=load(b,width,data)
+        for _ in range(2):
+            page.reload();page.locator('#m-continue').click()
+            w=read(page)
+            assert w['history']==saved['history'] and w['year']==2023 and saved['nextId']==w['nextId']
+            assert state(w)['returnFire']==state(sent)['returnFire'] and state(w)['winterCaches']==state(sent)['winterCaches']
+            go(page,'Обратная тропа','#return-fire')
+            assert not page.locator('[data-fire-choice]').count()
+        advance(page)
+        end=read(page)
+        assert history(end)==history(sent) and state(end)['cacheUseYear']==2023
+        assert end['history'][:len(saved['history'])]==saved['history']
+        assert person(end,student)['parents']==[guide] and state(end)['frost']['end']==state(first)['frost']['end']
+        assert len({p['id'] for p in end['people']})==len(end['people'])
+        page.context.close()
+        print(width,'NPC' if npc else 'лично','урок, чистый импорт, одна трапеза, два входа OK',flush=True)
+    b.close()
+    assert not errors,errors

@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {makeWorld,makePerson,spawnChild,worldRng} from '../src/model.mjs';
+import {business} from '../src/markets.mjs';
+import {manageEnterprise,forecast,supplyQuote,inputCost} from '../src/enterprise.mjs';
+import {killPerson,yearTick} from '../src/sim.mjs';
+import {serializeWorld,deserializeWorld} from '../src/save.mjs';
+const w=makeWorld(651);w.year=2020;const rng=worldRng(w);
+const p=makePerson(w,rng,{race:'witch',born:1970,region:'northwood',isPlayer:true});
+w.playerId=p.id;p.money=100000;
+const heir=spawnChild(w,rng,p,null,{born:1990,region:p.location});w.wills[p.id]=heir.id;
+business(w,p,'open');const v=p.ventures[0],d=v.detail;
+const act=(a,b)=>manageEnterprise(w,p,v,a,undefined,b);
+import {firstDeliveryQuote} from '../src/enterprise.mjs';
+act('contract');assert(!firstDeliveryQuote(w,p,v));
+act('supply','manual');act('stock','10');
+const quote=()=>firstDeliveryQuote(w,p,v),first=quote();
+assert.equal(first.count,4);assert.equal(first.before.missed,4);assert.equal(first.after.missed,0);
+assert.equal(supplyQuote(w,v).count,18);
+const cash=p.money;p.money=first.cost-1;act('firstBatch',first.key);
+assert.equal(p.money,first.cost-1);assert.equal(d.stock,10);p.money=cash;
+for(const [obj,k,val] of [[d,'debt',15000],[d,'stock',8],[d.order,'id',999],[d.order,'due',2040],[d,'supply','automatic'],[w,'year',1999]]){
+ const old=obj[k];obj[k]=val;act('firstBatch',first.key);assert.equal(p.money,cash);obj[k]=old;
+}
+act('reserve');act('firstBatch',first.key);assert.equal(p.money,cash);
+const snap=serializeWorld(w),x=deserializeWorld(snap),child=x.people.get(heir.id);
+const fresh=quote();killPerson(x,worldRng(x),x.people.get(p.id),'Проверка');
+const c=child.ventures[0];manageEnterprise(x,child,c,'firstBatch',undefined,fresh.key);
+assert.equal(c.detail.stock,10);
+act('firstBatch',fresh.key);act('firstBatch',fresh.key);
+assert.equal(d.stock,14);assert.equal(p.money,cash-4*inputCost(w,v));assert(!quote());
+assert.equal(supplyQuote(w,v).count,14);assert.equal(forecast(w,v).reserved,0);
+yearTick(w);assert.equal(d.last.contracted,14);assert.equal(d.last.penalties,0);assert(!quote());
+act('cover');yearTick(w);assert.equal(d.completed.deliveries[1].delivered,14);
+deserializeWorld(serializeWorld(w));
+console.log('Первая партия, деньги, резерв, смена владельца, устаревшие условия OK');

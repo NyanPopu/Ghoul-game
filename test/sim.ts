@@ -95,7 +95,7 @@ console.log('SIM: родство через поколения и боковые
 {
   const w = makeWorld(9);
   const rng = worldRng(w);
-  const g = makePerson(w, rng, { race: 'human', gender: 'm' });
+  const g = makePerson(w, rng, { race: 'human', gender: 'm', born:1170 });
   w.year = 1200;
   const parent = spawnChild(w, rng, g, null);
   w.year = 1230;
@@ -195,6 +195,8 @@ console.log('SIM: брак, развод, наследование');
   killPerson(w, rng, a, 'Старость');
   ok(child.money >= 5000, `наследство получено: ${child.money}`);
   ok(child.artifacts.includes(1), 'артефакт унаследован');
+  ok(w.artifacts.get(1)?.ownerId===child.id,'владелец реликвии обновлён');
+  ok(w.artifacts.get(1)?.history.length===1,'передача реликвии записана');
 }
 
 console.log('SIM: смена лидера фракции после смерти');
@@ -264,6 +266,7 @@ console.log('SIM: смерть игрока и продолжение за на�
   const rng = worldRng(w);
   const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
   w.playerId = p.id;
+  w.year=p.born+25;
   const child = spawnChild(w, rng, p, null);
   killPerson(w, rng, p, 'Болезнь');
   ok(w.playerDead === true, 'флаг смерти игрока');
@@ -377,11 +380,13 @@ console.log('SIM: игрок всегда получает призрака по
   const rng = worldRng(w);
   const p = makePerson(w, rng, { race: 'human', gender: 'm', isPlayer: true });
   w.playerId = p.id;
+  w.year=p.born+25;
   const child = spawnChild(w, rng, p, null);
   killPerson(w, rng, p, 'Болезнь');
   const ghost = [...w.people.values()].find((x) => x.ghostOf === p.id);
   ok(!!ghost, 'призрак создан');
   ok(ghost!.died == null, 'призрак жив(ест)');
+  ok(!p.children.includes(ghost!.id) && !ghost!.parents.includes(p.id),'дух не становится ребёнком умершего');
   ok(ghost!.name === p.name, 'призрак носит имя персонажа');
   void child;
 }
@@ -1034,6 +1039,7 @@ console.log('SIM: дети наследуют черты и страхи род�
   b.traits = ['cruel', 'greedy'];
   a.fears = ['огонь'];
   b.fears = ['война'];
+  w.year=1225;
   let traitInherited = 0;
   let fearInherited = 0;
   for (let i = 0; i < 20; i++) {
@@ -1253,7 +1259,7 @@ console.log('SIM: события старости');
   ok(!(ret.when && ret.when(w, p)), 'после выхода событие больше не предлагается');
 
   // внуки
-  const kid = spawnChild(w, rng, p, null);
+  const kid = spawnChild(w, rng, p, null,{born:w.year-25});
   const grand = spawnChild(w, rng, kid, null);
   ok(!!gk.when && gk.when(w, p), 'внуки: событие доступно');
   const fam0 = p.rep.family;
