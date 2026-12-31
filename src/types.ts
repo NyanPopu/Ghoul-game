@@ -276,6 +276,8 @@ export interface Region {
 
 export interface Faction {
   pledges?:import('./packPledge').Pledge[];
+  thirds?:import('./moonCircle').Third[];
+  trails?:import('./moonCircle').Trail[];
   circles?:import('./moonCircle').MoonCircle[];
   equinox?:import('./equinox').Equinox;
   ink?:import('./inkCourt').InkCase;
@@ -325,6 +327,8 @@ export interface HistoryEvent {
   margin?:{court:number;opened:number;sides:number[]};
   pledge?:{pack:number;start:number};
   secondVoice?:{seer:number;issued:number};
+  thirdTrace?:{pack:number;start:number};
+  wolfTrail?:{pack:number;start:number};
   circle?:{pack:number;start:number};
   benchRegion?:string;
   keyRegion?:string;

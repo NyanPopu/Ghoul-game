@@ -119,6 +119,60 @@ import {appointments} from '../src/agenda.mjs';
   assert.equal(current(save).result.kind,'beta');
   assert.equal(save.people.get(p.id).factionRank,2);
   assert.equal(pack(save).leaderId,chief.id);
+  for(const path of ['offer','aside','lost','left','hidden','manual','missed']){
+    const y=fresh(x),a=y.people.get(p.id),f=pack(y);
+    const old=spawnChild(y,worldRng(y),a,null,{born:1796,forceRace:'werewolf',region:a.location});
+    join(y,old,f);f.leaderId=old.id;
+    a.factionRank=2;a.gauges.control=100;
+    old.gauges.control=90;old.gauges.pack=50;old.needs.energy=100;
+    for(const rel of [getRel(a,old.id),getRel(old,a.id)])Object.assign(rel,{trust:60,grudge:20,confided:true});
+    act(y,'trail');step(y);assert.equal(current(y).result.kind,'alpha');
+    const original=structuredClone(current(y));
+    if(path==='manual')assert(switchHero(y,old.id));
+    if(path==='aside')getRel(old,a.id).grudge=70;
+    if(path==='hidden')getRel(old,a.id).confided=false;
+
+    if(path==='left')leave(y,old);
+    const j=step(fresh(fresh(y))),t=pack(j).trails?.[0];
+    if(path==='hidden'){assert(!t);continue}
+    if(path==='lost')killPerson(j,worldRng(j),j.people.get(old.id),'Проверка');
+    const view=serializeWorld(j);circlePanel(j,j.people.get(j.playerId));assert.equal(serializeWorld(j),view);
+    if(path==='manual'){act(j,'invite');act(j,'apart');assert(switchHero(j,a.id))}
+    if(path==='offer'||path==='manual'){
+     assert.equal(t.choice,'offer');
+     const lead=j.people.get(a.id),mate=j.people.get(old.id);
+     mate.needs.energy=0;patrolRegion(j,lead,old.id,0);assert(!t.end);mate.needs.energy=100;
+     assert.match(patrolRegion(j,lead,old.id,0),/Опасность/);
+     assert.equal(getRel(mate,a.id).grudge,8);
+     const paid=serializeWorld(j);patrolRegion(j,lead,old.id,0);assert.equal(serializeWorld(j),paid);
+    }
+    if(path==='offer')for(const scenario of ['signal','alone','auto','grudge','lost','far','silent']){
+     const v=fresh(j),pup=v.people.get(b.id),parent=v.people.get(a.id);
+     pup.gauges.control=60;pup.gauges.pack=50;
+     if(scenario==='grudge')getRel(pup,a.id).grudge=70;
+     if(!['auto','grudge'].includes(scenario))assert(switchHero(v,b.id));
+     step(v);
+     const state=serializeWorld(v);circlePanel(v,pup);assert.equal(serializeWorld(v),state);
+     if(!['auto','grudge','silent'].includes(scenario)){
+      act(v,scenario==='alone'?'alone':'signal');act(v,'alone');assert(switchHero(v,a.id));
+     }
+     if(scenario==='far'||scenario==='alone')pup.location='silvercoast';
+     if(scenario==='lost')killPerson(v,worldRng(v),pup,'Проверка');
+     const snapshot=structuredClone(pack(v).trails);
+     const loaded=step(fresh(fresh(v))),out=pack(loaded).thirds[0],kind=({auto:'signal',grudge:'alone',silent:'wait'})[scenario]??scenario;
+     assert.equal(out.end.kind,kind,scenario);
+     assert.equal(out.end.gain,kind==='signal'?10:kind==='alone'?7:0);
+     assert.deepEqual(pack(loaded).trails,snapshot);
+     const again=step(fresh(loaded));assert.deepEqual(pack(again).thirds,[out]);
+     assert.equal(again.history.filter(e=>e.thirdTrace).length,1);
+    }
+    const after=step(fresh(j));
+    assert.deepEqual(current(after),original);
+    assert.equal(pack(after).trails[0].end.kind,['manual','offer'].includes(path)?'paired':path);
+    assert.equal(after.history.filter(h=>h.wolfTrail).length,1);
+    const corrupt=JSON.parse(serializeWorld(after)),tr=corrupt.factions.find(g=>g.id===f.id).trails;
+    tr.push(tr[0]);assert.throws(()=>deserializeWorld(JSON.stringify(corrupt)));
+  }
   for(const outcome of ['alpha','fail','gone','left','changed','busy','lost','npc','silence']){
     const y=fresh(x),a=y.people.get(p.id),peer=y.people.get(b.id),f=pack(y);
     a.factionRank=2;a.gauges.control=70;
