@@ -4,7 +4,7 @@ import {crossPass,passChoices} from './skyPass';
 import {findChest,readChest,shoalInbox} from './shoal';
 import {bookmarkInbox,receiveBookmark} from './bookmark';
 import {signMargin,marginPanel,openGates,sendKey} from './inkMargin';
-import {fireChoice,firePanel} from './returnFire';
+import {cupChoice,signChoice,fireChoice,firePanel} from './returnFire';
 import {answerSecond,secondPanel} from './secondVoice';
 import {pledgePanel,pledgePlace} from './packPledge';
 import {circlePanel,circleAction} from './moonCircle';
@@ -2090,6 +2090,22 @@ export class Game {
       this.renderGame();
       this.root.querySelector('#ink-margin')?.setAttribute('open','');
       this.toast(message);
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cup-action]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {owner,child,start,year,cupAction}=button.dataset;
+      const msg=cupChoice(w,p,Number(owner),Number(child),Number(start),Number(year),cupAction!);
+      this.renderGame();
+      this.root.querySelector('#return-fire')?.setAttribute('open','');
+      this.toast(msg);
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-lodge-act]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {student,guide,start,year,lodgeAct}=button.dataset;
+      const msg=signChoice(w,p,Number(student),Number(guide),Number(start),Number(year),lodgeAct!);
+      this.renderGame();
+      this.root.querySelector('#return-fire')?.setAttribute('open','');
+      this.toast(msg);
     }));
     this.root.querySelectorAll<HTMLButtonElement>('[data-fire-choice]').forEach(button=>button.addEventListener('click',()=>{
       if(!button.isConnected)return;

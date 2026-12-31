@@ -230,3 +230,83 @@ for(const action of ['give','keep','skip']){
  }
 }
 console.log('Обратная тропа · две порции, общая выдача, бывший ученик, разлука, утрата и два входа OK');
+
+
+import {signChoice} from '../src/returnFire.mjs';
+for(const path of ['warning','lesson','dead','npc','away','hurt','storm','skip']){
+ const {w,p,q,r}=afterTrail();
+ w.year++;tickFire(w);fireChoice(w,p,2020,q.id,'give');
+ const before=structuredClone(p.nature.returnFire),stock=structuredClone(p.nature.winterCaches);
+ p.stats.selfControl=55;p.gauges.humanityG=55;
+ w.regions.find(x=>x.id===p.location).danger=path==='storm'?55:10;
+ if(path==='hurt')getRel(q,p.id).grudge=99;
+ const auto=['storm','hurt'].includes(path);
+ if(!auto)assert(switchHero(w,q.id));
+ w.year++;tickFire(w);tickFire(w);
+ const first=serializeWorld(w);
+ assert.doesNotMatch(firePanel(w,q),/Имяпроводника/);
+ signChoice(w,q,p.id,q.id,2020,2023,'lesson');assert.equal(serializeWorld(w),first);
+ if(!auto){
+  signChoice(w,q,p.id,q.id,2020,2024,path==='warning'?'warning':'lesson');
+  const sent=serializeWorld(w);signChoice(w,q,p.id,q.id,2020,2024,'warning');assert.equal(serializeWorld(w),sent);
+  if(path!=='npc')assert(switchHero(w,p.id));
+ }
+ if(path==='dead')killPerson(w,r,q,'Проверка');
+ const z=load(load(w)),a=z.people.get(p.id);
+ if(path==='away')a.location='oldtown';
+ z.year++;tickFire(z);tickFire(z);
+ const read=()=>signChoice(z,a,p.id,q.id,2020,2025,'read');
+ if(path!=='skip')read();
+ if(path==='away'){assert(!a.nature.lodgeSign.end);a.location='northwood';read()}
+ const once=serializeWorld(z);if(path!=='skip')read();assert.equal(once,serializeWorld(z));
+ const back=load(z);back.year++;tickFire(back);tickFire(back);
+ const u=load(back).people.get(p.id),sign=u.nature.lodgeSign;
+ assert.equal(sign.end.kind,path==='hurt'?'blank':path==='skip'?'missed':'read',path);
+ assert.equal(sign.end.gain,['skip','hurt'].includes(path)?0:['warning','storm'].includes(path)?8:6);
+ assert.deepEqual(u.nature.returnFire,before);assert.deepEqual(a.nature.winterCaches,stock);assert.deepEqual(u.nature.winterCaches,[]);
+ assert.equal(u.nature.cacheUseYear,2023);assert.equal(u.nature.frost.last,undefined);
+ assert.equal(back.history.filter(e=>e.frost?.step.startsWith('sign-')).length,1);
+ const bad=JSON.parse(serializeWorld(back));bad.people.find(x=>x.id===p.id).nature.lodgeSign.end.gain=48;
+ assert.throws(()=>deserializeWorld(JSON.stringify(bad)));
+}
+console.log('Знак у сторожки · доверие, опасность, отъезд, утрата, смена героя и повтор OK');
+
+
+import {cupChoice} from '../src/returnFire.mjs';
+for(const path of ['carve','stay','refuse','apart','loss','quiet','npc','afraid','hurt']){
+ const {w,p,q,r}=afterTrail();
+ const k=spawnChild(w,r,p,null,{born:2019,region:p.location,forceRace:'human'});
+ const j=spawnChild(w,r,p,null,{born:2020,region:p.location,forceRace:'human'});
+ Object.assign(getRel(k,p.id),{trust:65,grudge:path==='hurt'?60:0,fear:path==='afraid'?45:15});
+ w.year++;tickFire(w);fireChoice(w,p,2020,q.id,'give');w.year++;tickFire(w);w.year++;tickFire(w);
+ signChoice(w,p,p.id,q.id,2020,w.year,'read');
+ const old=structuredClone(p.nature.lodgeSign),first=serializeWorld(w);
+ assert.match(firePanel(w,p),/data-cup-action/);
+ for(const id of [j.id,q.id])cupChoice(w,p,p.id,id,2020,w.year,'ask');
+ assert.equal(serializeWorld(w),first);
+ cupChoice(w,p,p.id,k.id,2020,w.year,'ask');
+ assert.equal(p.nature.cup.child,k.id);
+ if(!['npc','afraid','hurt'].includes(path))assert(switchHero(w,k.id));
+ if(path==='apart')k.location='oldtown';
+ if(path==='loss')killPerson(w,r,p,'Проверка');
+ const z=load(load(w)),a=z.people.get(k.id);
+ z.year++;tickFire(z);tickFire(z);
+ const before=serializeWorld(z);
+ assert.doesNotMatch(firePanel(z,a),/Имяпроводника|Знак у сторожки/);
+ assert.equal(serializeWorld(z),before);
+ if(['carve','stay','refuse'].includes(path)){
+  cupChoice(z,a,p.id,k.id,2020,z.year,path);
+  const once=serializeWorld(z);cupChoice(z,a,p.id,k.id,2020,z.year,'carve');assert.equal(serializeWorld(z),once);
+ }
+ const back=load(z);back.year++;tickFire(back);tickFire(back);
+ const final=load(back),n=final.people.get(p.id).nature;
+ assert.deepEqual(n.lodgeSign,old);assert.equal(n.cacheUseYear,2023);
+ const kind=({npc:'carve',afraid:'stay',hurt:'refuse'})[path]??path;
+ assert.equal(n.cup.end.kind,kind,path);
+ assert.equal(n.cup.end.trust,kind==='carve'?8:kind==='stay'?3:0);
+ assert.equal(n.cup.end.fear,kind==='stay'?12:0);
+ assert.equal(final.history.filter(e=>e.title==='Вторая кружка').length,2);
+ const bad=JSON.parse(serializeWorld(final));bad.people.find(x=>x.id===p.id).nature.cup.child=q.id;
+ assert.throws(()=>deserializeWorld(JSON.stringify(bad)));
+}
+console.log('Вторая кружка · три поколения, решение ребёнка, отказ, утрата и один ответ OK');

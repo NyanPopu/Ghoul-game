@@ -6,7 +6,7 @@ import {colonyDates} from './colony';
 import {shoalDate} from './shoal';
 import {bookmarkDates} from './bookmark';
 import {marginDue,gateDates} from './inkMargin';
-import {fireDue} from './returnFire';
+import {cupDates,signDates,fireDue} from './returnFire';
 import {secondDue} from './secondVoice';
 import {currentPledge} from './packPledge';
 import {nextPortrait,dialLeft} from './sundial';
@@ -50,6 +50,7 @@ export function appointments(w:World,p:Person):Appointment[]{
   rows.push(...gateDates(w,p));
   const margin=marginDue(w,p);
   if(margin)rows.push({...margin,title:'На полях договора',tab:'activities',selector:'#ink-margin'});
+  rows.push(...cupDates(w,p),...signDates(w,p));
   const fire=fireDue(w,p);
   if(fire)rows.push({...fire,title:'Обратная тропа',tab:'activities',selector:'#return-fire'});
   const letter=secondDue(w,p);
