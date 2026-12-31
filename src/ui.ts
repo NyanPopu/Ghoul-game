@@ -3,7 +3,7 @@ import {printScale} from './skyLegacy';
 import {crossPass,passChoices} from './skyPass';
 import {findChest,readChest,shoalInbox} from './shoal';
 import {bookmarkInbox,receiveBookmark} from './bookmark';
-import {signMargin,marginPanel} from './inkMargin';
+import {signMargin,marginPanel,openGates,sendKey} from './inkMargin';
 import {fireChoice,firePanel} from './returnFire';
 import {answerSecond,secondPanel} from './secondVoice';
 import {pledgePanel,pledgePlace} from './packPledge';
@@ -2070,6 +2070,18 @@ export class Game {
     this.root.querySelectorAll<HTMLButtonElement>('[data-archive-reply]').forEach(button=>button.addEventListener('click',()=>{
       const {owner,year,archiveReply}=button.dataset;
       this.natureUpdate(replyToArchive(w,p,Number(owner),Number(year),archiveReply!));
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-key-reply]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {assembly,opened,year,keyReply}=button.dataset;
+      const msg=sendKey(w,p,Number(assembly),Number(opened),Number(year),keyReply!);
+      this.renderGame();this.root.querySelector('#ink-margin')?.setAttribute('open','');this.toast(msg);
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-gate-way]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {assembly,opened,year,gateWay}=button.dataset;
+      const msg=openGates(w,p,Number(assembly),Number(opened),Number(year),gateWay!);
+      this.renderGame();this.root.querySelector('#ink-margin')?.setAttribute('open','');this.toast(msg);
     }));
     this.root.querySelectorAll<HTMLButtonElement>('[data-margin]').forEach(button=>button.addEventListener('click',()=>{
       if(!button.isConnected)return;

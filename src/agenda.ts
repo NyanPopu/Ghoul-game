@@ -4,7 +4,7 @@ import {veinDate} from './skyLegacy';
 import {colonyDates} from './colony';
 import {shoalDate} from './shoal';
 import {bookmarkDates} from './bookmark';
-import {marginDue} from './inkMargin';
+import {marginDue,gateDates} from './inkMargin';
 import {fireDue} from './returnFire';
 import {secondDue} from './secondVoice';
 import {currentPledge} from './packPledge';
@@ -46,6 +46,7 @@ export function appointments(w:World,p:Person):Appointment[]{
   const beforeTide=shoalDate(w,p);
   if(beforeTide)rows.push({...beforeTide,tab:'activities'});
   for(const item of bookmarkDates(w,p))rows.push({...item,tab:'activities'});
+  rows.push(...gateDates(w,p));
   const margin=marginDue(w,p);
   if(margin)rows.push({...margin,title:'На полях договора',tab:'activities',selector:'#ink-margin'});
   const fire=fireDue(w,p);

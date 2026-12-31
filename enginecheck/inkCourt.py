@@ -146,6 +146,69 @@ with sync_playwright() as pw:
         assert letters(later)==letters(result)
         assert sum('margin' in e for e in later['history'])==2
         assert len(set(p['id'] for p in later['people']))==len(later['people'])
+        marks=letters(later)[0]['end']['marks']
+        print(width,[m['score'] for m in marks],flush=True)
+        if all(m['score']>=55 for m in marks):
+            host=page.evaluate("""async()=>{
+              const {deserializeWorld,serializeWorld}=await import('game/save.mjs');
+              const {makePerson,worldRng}=await import('game/model.mjs');
+              const {switchHero}=await import('game/family.mjs');
+              const w=deserializeWorld(localStorage.otherlife_autosave_v1);
+              const a=w.people.get([...w.factions.values()].find(x=>x.key==='infernal').ink.broker),p=w.people.get(a.children[0]);
+              if(w.playerId!==p.id&&!switchHero(w,p.id))throw Error('Переход');
+              p.location='silvercoast';p.needs.energy=80;
+              const q=makePerson(w,worldRng(w),{race:'human',gender:'f',born:1990,region:p.location});
+              q.rep.people=100;q.stats.stability=q.needs.mood=95;
+              const site=w.regions.find(x=>x.id===p.location);
+              site.factionKey='tide';site.guard=50;site.danger=25;
+              localStorage.otherlife_autosave_v1=serializeWorld(w);return p.id
+            }""")
+            page.reload();page.locator('#m-continue').click();activities(page)
+            page.locator('#ink-margin > summary').click()
+            overflow(page)
+            way='patrol' if width==320 else 'shelter'
+            page.locator('[data-gate-way='+way+']').click()
+            assert player(read(page))['needs']['energy']==74
+            if width!=390:
+                from vampire import switch
+                page.evaluate("d=>localStorage.otherlife_autosave_v1=d",switch(page,peace['broker']))
+                page.reload();page.locator('#m-continue').click()
+            data=export(page);saved=json.loads(data);page.context.close()
+            page=load(b,width,data)
+            for _ in range(2):
+                page.reload();page.locator('#m-continue').click()
+                go(page,'День открытых ворот','#gate-2020')
+                w=read(page)
+                assert w['history']==saved['history'] and w['year']==2024 and w['nextId']==saved['nextId']
+                assert host in next(x for x in w['people'] if x['id']==peace['broker'])['children']
+            advance(page)
+            gate=lambda w:group(w,'infernal')['gateDays'][0]
+            done=read(page)
+            assert gate(done)['vote']['year']==2025 and gate(done)['vote']['gain']>0,gate(done)
+            assert gate(done)['host']==host and gate(done)['way']==way
+            if width!=320:
+                if width==1280:
+                    page.evaluate("d=>localStorage.otherlife_autosave_v1=d",switch(page,host))
+                    page.reload();page.locator('#m-continue').click()
+                go(page,'Ключ от дома','#gate-2020')
+                energy=player(read(page))['needs']['energy']
+                reply='visit' if width==390 else 'note'
+                page.locator('[data-key-reply='+reply+']').click(timeout=4000)
+                assert player(read(page))['needs']['energy']==energy-6
+                data=export(page);page.context.close();page=load(b,width,data)
+                go(page,'Ключ от дома','#gate-2020')
+                assert read(page)['year']==2025 and gate(read(page))==gate(done)
+            page.reload();page.locator('#m-continue').click()
+            advance(page)
+            final=read(page)
+            assert gate(final)==gate(done) and letters(final)==letters(result)
+            assert sum('gateDay' in e for e in final['history'])==2
+            key=group(final,'infernal')['gateLetters'][0]
+            assert key['auto']==(width==320) and key['answer']['year']==2026,key
+            if width!=320:assert key['reply']==reply and key['answer']['gain']>0,key
+            page.reload();page.locator('#m-continue').click();advance(page)
+            assert group(read(page),'infernal')['gateLetters']==[key]
+            assert sum('gateKey' in e for e in read(page)['history'])==1
         overflow(page)
         page.context.close()
         print(width,choice,'перенос дела, защита региона, письмо и однократное решение OK',flush=True)
