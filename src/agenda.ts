@@ -125,6 +125,9 @@ export function appointments(w:World,p:Person):Appointment[]{
   if(wings&&wings.streak<3)rows.push({date:now+1,title:'Парные перья',detail:'Проверка равновесия · зачтено '+wings.streak+' из 3',tab:'activities',selector:'.wings',person:p.id});
   for(const g of w.people.values()){
     const n=g.nature;
+    const flame=n?.wings?.flame;
+    if(flame&&!flame.result&&(p===g||n?.wings?.keeper?.person===p.id))
+      rows.push({date:flame.year+(flame.answer?2:1),title:'Два огня',detail:flame.answer?'У ворот':'Ответ второго участника',tab:'activities',selector:'.wings',person:g.id});
     for(const s of n?.dawns??[]){
       const l=s.letter;
       if(l&&!l.reply&&[g.id,s.witness,l.by].includes(p.id))
@@ -139,6 +142,9 @@ export function appointments(w:World,p:Person):Appointment[]{
       }
     }
     const song=n?.refrain;
+    const meal=song?.supper;
+    if(song&&meal&&!meal.result&&(p===g||song.chain.some(x=>x.holder===p.id)))
+      rows.push({date:meal.year+meal.answers.length+1,title:'Место для гостя',tab:'activities',selector:'.refrain',person:g.id,detail:meal.answers.length===2?'Итог приглашений':'Ответ родных'});
     if(!song||song.played)continue;
     const last=song.chain[song.chain.length-1];
     if((last?.holder??g.id)!==p.id)continue;

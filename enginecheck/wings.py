@@ -78,9 +78,43 @@ with sync_playwright() as pw:
         assert [f['by'] for f in item(end)['flights']]==[founder,heir]
         assert item(end)['trials'][0]==trial
         assert len([e for e in end['history'] if e['title']=='Парные перья'])==1
-        assert not page.locator('[data-wings]').count()
+        assert not page.locator('[data-wings=evermore],[data-wings=forgotten]').count()
         page.reload();page.locator('#m-continue').click()
         assert item(read(page))==item(end)
+        page.evaluate("""async ([p,q,width])=>{
+          const {deserializeWorld,serializeWorld}=await import('game/save.mjs');
+          const {getRel}=await import('game/model.mjs');
+          const w=deserializeWorld(localStorage.otherlife_autosave_v1);
+          const r=getRel(w.people.get(p),q);
+          r.trust=90;r.grudge=width===390?88:0;
+          w.people.get(q).needs.energy=50;
+          localStorage.otherlife_autosave_v1=serializeWorld(w);
+        }""",[founder,heir,width])
+        page.reload();page.locator('#m-continue').click();activities(page)
+        side='shade' if width==1280 else 'sun'
+        page.locator('[data-wings='+side+']').click()
+        active=read(page)
+        assert person(active,heir)['needs']['energy']==44
+        assert item(active)['flame']==dict(year=1825,site='evermore',side=side)
+        page.evaluate('d=>localStorage.otherlife_autosave_v1=d',switch(page,founder))
+        page.reload();page.locator('#m-continue').click()
+        raw2=export(page);saved2=json.loads(raw2);page.context.close()
+        page=load(b,width,raw2)
+        for _ in range(2):
+            page.reload();page.locator('#m-continue').click()
+            w=read(page)
+            assert w['history']==saved2['history'] and w['nextId']==saved2['nextId'] and w['year']==1825
+            assert item(w)==item(active) and founder in person(w,heir)['parents']
+        advance(page);go(page,'Два огня','.wings')
+        assert item(read(page))['flame']['answer']==('refused' if width==390 else 'together')
+        advance(page);final=read(page)
+        assert 'result' in item(final)['flame']
+        assert item(final)['flights']==item(end)['flights']
+        def fires(w):return [e for e in w['history'] if e['title']=='Два огня']
+        assert len(fires(final))==3
+        page.reload();page.locator('#m-continue').click();advance(page)
+        assert fires(read(page))==fires(final) and item(read(page))==item(final)
+        print(width,side,'два огня, прежние перелёты, перенос и один итог OK',flush=True)
         page.context.close()
         print(width,'прежнее испытание, равновесие, два героя и два перелёта OK',flush=True)
     b.close()

@@ -5,6 +5,8 @@ import {tickBenches} from './benches';
 import {tickKeys} from './landingKey';
 import {tickLandings} from './landing';
 import {tickEquinox} from './equinox';
+import {tickSupper} from './refrain';
+import {tickFlames} from './wings';
 import {tickDawns} from './dawn';
 import {tickLanterns} from './shrineLantern';
 import {tickBells} from './bell';
@@ -1041,6 +1043,8 @@ export function yearTick(w: W): YearResult {
   tickBells(w,lines);
   tickLanterns(w,lines);
   tickDawns(w,lines);
+  tickFlames(w,lines);
+  tickSupper(w,lines);
   tickEquinox(w,lines);
   tickLandings(w,lines);
   tickKeys(w,lines);

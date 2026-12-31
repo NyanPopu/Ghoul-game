@@ -6,6 +6,7 @@ import type {TrialRecord} from './fallenTrial';
 
 type Flight={year:number;by:number;from:string;to:string};
 export type Wings={
+  flame?:Flame;
   trials:[TrialRecord,TrialRecord];last:number;streak:number;
   keeper?:{year:number;person:number};flights:Flight[];
 };
@@ -35,7 +36,9 @@ function canUse(w:World,p:Person,n:Wings){
 export function wingsAction(w:World,p:Person,owner:number,year:number,act:string,other?:number){
   const g=w.people.get(owner),n=g?.nature?.wings,deny='Перо сейчас недоступно.';
   if(!g||!n||w.year!==year||p.id!==w.playerId||w.people.get(p.id)!==p||w.pending||
-      !ready(w,p)||n.streak!==3||n.flights.length>=2)return deny;
+      !ready(w,p)||n.streak!==3)return deny;
+  if(act==='sun'||act==='shade')return light(w,p,g,n,act);
+  if(n.flights.length>=2)return deny;
   if(act==='share'){
     if(g!==p||n.keeper)return deny;
     const q=kin(w,p).find(q=>q.id===other);
@@ -83,6 +86,16 @@ export function validateWings(w:World){
       if(!p||p===g||!Number.isSafeInteger(k.year)||k.year<Math.max(n.last,p.born+12)||
         k.year>Math.min(cutoff,p.died??Infinity)||![...g.parents,...g.children].includes(p.id))return fail();
     }
+    const t=n.flame;
+    if(t!==undefined){
+      if(!t||!shared(n)||!k||!Number.isSafeInteger(t.year)||t.year<n.flights[1]?.year||
+        t.year>Math.min(w.year,w.people.get(k.person)!.died??Infinity)||t.site!==n.flights[1]?.to||
+        !['sun','shade'].includes(t.side))return fail();
+      if(w.year===t.year?t.answer!==undefined:!Object.keys(responses).includes(t.answer??''))return fail();
+      const cap=t.answer?{together:12,far:6,memory:4,refused:0,lost:0}[t.answer]:0;
+      if(w.year<t.year+2?t.result!==undefined:!t.result||![t.result.gain,t.result.second].every(x=>Number.isFinite(x)&&x>=0&&x<=cap)||
+        (t.side==='shade'&&t.result.second!==0))return fail();
+    }
     last=n.last-1;
     for(const s of n.flights){
       const p=w.people.get(s?.by);
@@ -126,7 +139,85 @@ export function wingsPanel(w:World,p:Person){
         }
       }else out+='<small>'+(n.flights.some(row=>row.year===w.year)?'Один перелёт в год на двоих.':'Нужны свобода и 8 энергии.')+'</small>';
     }
-    out+='</section>';
+    out+=flamePanel(w,p,n,button,label)+'</section>';
   }
   return out;
+}
+
+type Answer='together'|'far'|'refused'|'memory'|'lost';
+type Flame={year:number;site:string;side:'sun'|'shade';answer?:Answer;
+  result?:{gain:number;second:number}};
+const responses:Record<Answer,string>={
+  together:'Рядом вспыхнул второй огонь. Обе руки на этот раз держали одну спичку.',
+  far:'За горизонтом мелькнул ответ. До ворот дошла лишь половина тепла.',
+  refused:'Второй фитиль остался сухим. Старую обиду не развеять за один вечер.',
+  memory:'От второго пера остался след на стекле. Огонь памяти всё ещё греет.',
+  lost:'Ветер унёс огонь. У ворот больше некому ждать.'
+};
+function shared(n:Wings){
+  return n.keeper&&n.flights.length===2&&n.flights[0].by!==n.flights[1].by;
+}
+function recordFlame(w:World,g:Person,p:Person,text:string){
+  w.history.push({year:w.year,type:'Семейная память',title:'Два огня',text,people:[g.id,p.id]});
+  for(const a of [g,p])if(a.died==null)a.memories.push(w.year+' · '+text);
+  return text;
+}
+function light(w:World,p:Person,g:Person,n:Wings,side:'sun'|'shade'){
+  if(!shared(n)||n.flame||p.id!==n.keeper?.person||p.location!==n.flights[1].to)return 'Огонь здесь не зажечь.';
+  if(p.needs.energy<6)return 'Понадобится 6 энергии.';
+  p.needs.energy-=6;
+  n.flame={year:w.year,site:p.location,side};
+  return recordFlame(w,g,p,side==='sun'?'Огонь Света зажжён для семьи.':'Огонь Тени зажжён для стражи ворот.');
+}
+function outcome(t:Flame){
+  const r=t.result!;
+  if(!r.gain&&!r.second)return 'Огонь погас без перемен.';
+  return t.side==='sun'?'Устойчивость хранителя +'+r.gain+', второго участника +'+r.second+'.':'Защита ворот +'+r.gain+'.';
+}
+export function tickFlames(w:World,lines:string[]=[]){
+  for(const g of w.people.values()){
+    const n=g.nature?.wings,t=n?.flame;
+    if(!t||!n?.keeper||t.result)continue;
+    const p=w.people.get(n.keeper.person)!;
+    const tell=(text:string)=>{
+      recordFlame(w,g,p,text);
+      if(w.playerId===g.id||w.playerId===p.id)lines.push('Два огня · '+text);
+    };
+    if(w.year===t.year+1&&!t.answer){
+      const rel=getRel(g,p.id);
+      t.answer=p.died!=null?'lost':g.died!=null?'memory':
+        !rel?.met||rel.trust-rel.grudge<30?'refused':
+        ready(w,g)&&g.location===t.site?'together':'far';
+      tell(responses[t.answer]);
+    }else if(w.year===t.year+2&&t.answer){
+      const amount=p.died!=null?0:{together:12,far:6,memory:4,refused:0,lost:0}[t.answer];
+      const support=(a:Person)=>{
+        const gain=Math.max(0,Math.min(amount,100-a.stats.stability));
+        a.stats.stability+=gain;return Number(gain.toFixed(2));
+      };
+      t.result={gain:0,second:0};
+      if(amount&&t.side==='sun'){
+        t.result.gain=support(p);
+        if(g.died==null)t.result.second=support(g);
+      }else if(amount){
+        const r=w.regions.find(x=>x.id===t.site)!;
+        t.result.gain=Math.min(amount,100-(r.guard??0));
+        r.guard=(r.guard??0)+t.result.gain;
+      }
+      tell(outcome(t));
+    }
+  }
+}
+function flamePanel(w:World,p:Person,n:Wings,button:(k:string,text:string)=>string,label:(id:string)=>string){
+  if(!shared(n))return '';
+  const t=n.flame,site=n.flights[1].to;
+  if(!t&&n.keeper?.person!==p.id)return '';
+  let out='<p><b>Два огня · '+label(site)+'</b></p>';
+  if(t)return out+'<p>'+t.year+' г. · '+(t.side==='sun'?'Свет для семьи':'Тень у ворот')+'</p>'+
+    (t.answer?'<p>'+responses[t.answer]+'</p>':'<small>Ответ в '+(t.year+1)+' г.</small>')+
+    (t.result?'<p>'+(t.year+2)+' г. · '+outcome(t)+'</p>':'<small>Итог в '+(t.year+2)+' г.</small>');
+  if(p.location!==site)return out+'<small>Вернись к месту последней посадки.</small>';
+  if(w.pending||!ready(w,p)||p.needs.energy<6)return out+'<small>Нужны свобода и 6 энергии.</small>';
+  return out+'<p>Перья сгорели, но на камне остались два фитиля. За 6 энергии зажги один из них. Ответ через год зависит от доверия, обиды и расстояния. Через два года огонь даст до 12 очков.</p>'+
+    button('sun','Свет · поддержать устойчивость обоих')+button('shade','Тень · укрепить ворота');
 }

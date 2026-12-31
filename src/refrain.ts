@@ -7,6 +7,7 @@ import type {World,Person,RaceId} from './types';
 type Verse={year:number;index:0|1};
 type Step={year:number;holder:number};
 export type Refrain={
+  supper?:Supper;
   source:CouncilRecord;first:Verse;second?:Verse;chain:Step[];played?:Step;
 };
 const lines=[
@@ -61,6 +62,7 @@ function benefit(g:Person,r:Refrain){
 }
 export function passVerse(w:World,p:Person,id:number,year:number,act:string,target?:number){
   const g=w.people.get(id),r=g?.nature?.refrain;
+  if(g&&r?.played&&year===w.year&&(act==='table'||act==='post'))return invite(w,p,g,r,act);
   if(!g||!r?.second||r.played||current(g,r)!==p.id||year!==w.year)return 'Песня уже передана.';
   const reason=denied(w,p,r);
   if(reason)return reason;
@@ -119,6 +121,7 @@ export function songPanel(w:World,p:Person){
           '<small>Передай песню знакомому ребёнку рядом. Возраст от 14 лет, доверие от 35.</small>';
       }
     }
+    if(r.played)out+=supperPanel(w,p,r,button);
     out+='</section>';
   }
   return out;
@@ -133,6 +136,17 @@ export function validateSongs(w:World){
     if(!r||!r.source||!n?.council||r.source.year>n.council.year||!r.first||![0,1].includes(r.first.index)||
       !alive(g,r.first.year)||r.first.year<r.source.year||!Array.isArray(r.chain)||r.chain.length>w.people.size)return bad();
     validateCouncil(w,g,r.source);
+    const meal=r.supper;
+    if(meal!==undefined){
+      if(!meal||!r.played||!Number.isSafeInteger(meal.year)||meal.year<=r.played.year||
+         meal.year>w.year||meal.year>(w.people.get(r.played.holder)?.died??Infinity)||
+         !['table','post'].includes(meal.mode)||!Array.isArray(meal.answers)||
+         meal.answers.length!==Math.min(2,w.year-meal.year)||meal.answers.some(a=>!Object.keys(responses).includes(a)||
+         a===(meal.mode==='table'?'letter':'arrive')))return bad();
+      const last=meal.result;
+      if(w.year<meal.year+3?last!==undefined:!last||last.year!==meal.year+3||
+        !Number.isFinite(last.gain)||last.gain<0||last.gain>strength(meal))return bad();
+    }
     const second=r.second;
     if(second===undefined){
       if(r.chain.length||r.played!==undefined)return bad();
@@ -151,4 +165,68 @@ export function validateSongs(w:World){
     if(play!==undefined&&(!play||holder===g||play.holder!==holder.id||!alive(holder,play.year)||
       play.year<=last||(holder.nature?.inheritedYear??-Infinity)<play.year))return bad();
   }
+}
+
+type Answer='arrive'|'letter'|'decline'|'gone';
+type Supper={year:number;mode:'table'|'post';answers:Answer[];result?:{year:number;gain:number}};
+const responses={arrive:'У двери раздался знакомый стук.',letter:'В конверте нашёлся лист из семейной тетради.',decline:'Приглашение вернулось нераспечатанным.',gone:'У пустой чашки зажгли свечу памяти.'};
+function guestNote(w:World,g:Person,r:Refrain,text:string){
+  const people=[g.id,r.played!.holder];
+  w.history.push({year:w.year,type:'Семейная память',title:'Место для гостя',text,people});
+  const p=w.people.get(r.played!.holder)!;
+  if(p.died==null)p.memories.push(w.year+' · '+text);
+  return text;
+}
+function invite(w:World,p:Person,g:Person,r:Refrain,mode:'table'|'post'){
+  if(r.supper||r.played?.holder!==p.id||w.year<=r.played.year||denied(w,p,r))return 'Приглашения недоступны.';
+  if(p.needs.energy<6)return 'Понадобится 6 энергии.';
+  p.needs.energy-=6;
+  r.supper={year:w.year,mode,answers:[]};
+  return guestNote(w,g,r,mode==='table'?'В старом доме накрыли стол для участников первого совета.':'К двум конвертам приложили чистые страницы. Семья собирает книгу воспоминаний.');
+}
+function endText(s:Supper){
+  if(!s.result?.gain)return 'У стола убрали лишний стул. Показатели не изменились.';
+  return (s.mode==='table'?'После ужина стало легче. Настроение +':'Книга хранит голоса родных. Устойчивость +')+s.result.gain+'.';
+}
+function strength(s:Supper){
+  return s.answers.reduce((n,a)=>n+(a==='arrive'?9:a==='letter'?6:a==='gone'?2:0),0);
+}
+export function tickSupper(w:World,lines:string[]=[]){
+  for(const g of w.people.values()){
+    const r=g.nature?.refrain,s=r?.supper;
+    if(!s||!r?.played||s.result)continue;
+    const age=w.year-s.year,p=w.people.get(r.played.holder)!;
+    const tell=(text:string)=>{
+      guestNote(w,g,r,text);
+      if(g.id===w.playerId||r.chain.some(x=>x.holder===w.playerId))lines.push('Место для гостя · '+text);
+    };
+    if(age<=2&&age===s.answers.length+1){
+      const q=w.people.get(age===1?r.source.firstId:r.source.secondId)!;
+      const rel=getRel(q,g.id);
+      const answer:Answer=q.died!=null?'gone':!rel?.met||rel.trust-rel.grudge<25||!free(w,q)?'decline':
+        s.mode==='post'?'letter':q.location===r.source.region&&p.location===r.source.region&&free(w,p)?'arrive':'decline';
+      s.answers.push(answer);
+      if(q.died==null)q.memories.push(w.year+' · Вспомнился первый семейный совет. '+responses[answer]);
+      tell(responses[answer]);
+    }else if(age===3&&s.answers.length===2){
+      const before=s.mode==='table'?p.needs.mood:p.stats.stability;
+      const gain=p.died!=null?0:Math.min(strength(s),Math.max(0,100-before));
+      if(s.mode==='table')p.needs.mood+=gain;else p.stats.stability+=gain;
+      s.result={year:w.year,gain:Number(gain.toFixed(2))};
+      tell(endText(s));
+    }
+  }
+}
+function supperPanel(w:World,p:Person,r:Refrain,button:(k:string,t:string)=>string){
+  const s=r.supper;
+  if(!s){
+    if(r.played!.holder!==p.id||w.year<=r.played!.year)return '';
+    const place=esc(w.regions.find(x=>x.id===r.source.region)?.name);
+    return '<p><b>Место для гостя</b></p><p>Два участника первого совета ответят по очереди. Через три года ты получишь итог. Обиды мешают встрече. Память об ушедшем даёт 2 очка.</p>'+
+      '<small>Ужин в регионе «'+place+'» требует твоего присутствия и даёт до 9 настроения за гостя. Письмо из любого места даёт до 6 устойчивости.</small>'+
+      (denied(w,p,r)|| (p.needs.energy<6?'<small>Нужно 6 энергии.</small>':button('table','Позвать к столу · 6 энергии')+button('post','Собрать книгу · 6 энергии')));
+  }
+  return '<p><b>Место для гостя · '+(s.mode==='table'?'Ужин':'Книга')+'</b></p>'+
+    s.answers.map((a,i)=>'<small>'+(s.year+i+1)+' г. · '+responses[a]+'</small>').join('')+
+    (s.result?'<p>'+s.result.year+' г. · '+endText(s)+'</p>':'<small>Итог в '+(s.year+3)+' г.</small>');
 }

@@ -88,6 +88,34 @@ with sync_playwright() as pw:
         assert not page.locator('[data-verse]').count()
         page.reload();page.locator('#m-continue').click()
         assert song(read(page))==song(end)
+        advance(page);activities(page)
+        mode='table' if width==320 else 'post'
+        prior=read(page)
+        page.locator('[data-verse='+mode+']').click()
+        opened=read(page)
+        assert song(opened)['supper']==dict(year=1836,mode=mode,answers=[])
+        assert person(opened,heir)['needs']['energy']==person(prior,heir)['needs']['energy']-6
+        take(page,child)
+        data=export(page);saved=json.loads(data);page.context.close()
+        page=load(b,width,data)
+        for _ in range(2):
+            page.reload();page.locator('#m-continue').click()
+            w=read(page)
+            assert w['history']==saved['history'] and w['nextId']==saved['nextId'] and w['year']==1836
+            assert w['playerId']==child and child in person(w,heir)['parents'] and song(w)==song(opened)
+        for k in range(3):
+            go(page,'Место для гостя','.refrain')
+            panel=page.locator('.refrain').inner_text().lower()
+            assert not any(word in panel for word in ('вампир','оборотень','устаревшееимя'))
+            advance(page)
+        final=read(page);result=song(final)['supper']
+        assert result['result']['year']==1839 and len(result['answers'])==2
+        assert {k:v for k,v in song(final).items() if k!='supper'}==song(end)
+        def events(w):return [e for e in w['history'] if e['title'] in ('Третья чашка','Место для гостя')]
+        assert len(events(final))==5
+        page.reload();page.locator('#m-continue').click();advance(page)
+        assert events(read(page))==events(final) and song(read(page))==song(final)
+        print(width,mode,result,'память семьи OK',flush=True)
         page.context.close()
         print(width,'прежний совет, четыре поколения, чистый импорт и один дар OK',flush=True)
     b.close()
