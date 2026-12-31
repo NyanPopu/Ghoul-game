@@ -285,9 +285,61 @@ for(const mode of ['public','private','absent','both','lost','new']){
  assert(!armistice(back,a.id,b.id));
  assert.deepEqual(back.factions.get(f.id).margins,[record]);
  assert.equal(back.history.filter(e=>e.margin).length,2);
+ if(mode==='private')for(const variant of ['patrol','shelter','war','away','lost','empty','changed','no']){
+  const v=cycle(back),d=v.people.get(child.id),h=v.factions.get(f.id),site=v.regions.find(x=>x.id==='silvercoast');
+  d.location=site.id;d.needs.energy=80;site.guard=97;site.danger=25;site.factionKey='tide';
+  const q=makePerson(v,worldRng(v),{race:'human',gender:'f',born:1990,region:site.id});
+  q.rep.people=100;q.stats.stability=q.needs.mood=95;
+  const before=serializeWorld(v);
+  assert.match(marginPanel(v,d),/data-gate-way/);
+  assert.doesNotMatch(marginPanel(v,d),/Тайноепрошлое|ПосредникБезИмени/);
+  openGates(v,d,f.id,2020,2023,'patrol');assert.equal(serializeWorld(v),before);
+  for(let i=0;i<2;i++)openGates(v,d,f.id,2020,2024,variant==='shelter'?'shelter':'patrol');
+  assert.equal(d.needs.energy,74);assert.equal(h.gateDays[0].resident,q.id);
+  if(variant==='war'){v.factions.get(a.id).atWarWith.push(b.id);v.factions.get(b.id).atWarWith.push(a.id);}
+  if(variant==='away')q.location='evermore';
+  if(variant==='lost')killPerson(v,worldRng(v),q,'Проверка');
+  if(variant==='empty')leave(v,v.people.get(lord.id));
+  if(variant==='changed')site.factionKey='infernal';
+  if(variant==='no')q.stats.stability=q.needs.mood=0;
+  assert(switchHero(v,p.id));const y=cycle(cycle(v));y.year++;tickGateDays(y);
+  const old=serializeWorld(y);tickGateDays(y);assert.equal(serializeWorld(y),old);
+  const z=cycle(y),g=z.factions.get(f.id),vote=g.gateDays[0].vote;
+  assert.deepEqual(g.margins,[record]);assert.equal(z.history.filter(e=>e.gateDay).length,2);
+  assert.equal(vote.verdict,['patrol','shelter'].includes(variant)?'yes':variant,variant);
+  assert.equal(vote.gain,variant==='shelter'?3:variant==='patrol'?10:0);
+  if(variant==='patrol')for(const path of ['visit','note','auto','quiet','apart','refused','lost']){
+   const u=cycle(z),host=u.people.get(d.id),local=u.people.get(q.id);
+   const rel=ensureRel(local,host,u.year).a;
+   host.needs.energy=60;host.traits=['kind'];
+   if(path!=='auto')assert(switchHero(u,host.id));
+   if(path==='refused')rel.grudge=70;
+   if(path==='note')host.location='evermore';
+   const raw=serializeWorld(u);
+   marginPanel(u,host);sendKey(u,host,f.id,2020,2024,'note');
+   assert.equal(serializeWorld(u),raw);
+   if(!['auto','quiet'].includes(path)){
+    for(let i=0;i<2;i++)sendKey(u,host,f.id,2020,2025,path==='note'?'note':'visit');
+    assert.equal(host.needs.energy,54);assert(switchHero(u,p.id));
+   }
+   if(path==='apart')local.location='evermore';
+   if(path==='lost')killPerson(u,worldRng(u),local,'Проверка');
+   const j=cycle(cycle(u));j.year++;tickGateDays(j);tickGateDays(j);
+   const done=cycle(j),result=done.factions.get(f.id),answer=result.gateLetters[0].answer;
+   assert.equal(answer.result,({visit:'welcome',note:'thanks',auto:'welcome'})[path]??path,path);
+   assert.equal(answer.gain,path==='note'?5:['visit','auto'].includes(path)?10:0);
+   assert.deepEqual(result.gateDays,g.gateDays);
+   assert.equal(done.history.filter(e=>e.gateKey).length,1);
+   const bad=JSON.parse(serializeWorld(done)),rows=bad.factions.find(x=>x.id===f.id).gateLetters;
+   rows.push(rows[0]);assert.throws(()=>deserializeWorld(JSON.stringify(bad)));
+  }
+ }
  for(const corrupt of [m=>m.author=lady.id,m=>m.end.year++,m=>m.sides.reverse(),m=>m.end.marks[0].leader=988884]){
    const d=JSON.parse(serializeWorld(x));corrupt(d.factions.find(g=>g.id===f.id).margins[0]);
    assert.throws(()=>deserializeWorld(JSON.stringify(d)),/письма при перемирии/);
  }
 }
 console.log('На полях договора · наследник, смена власти, от нуля до двух голосов, прежний срок и чистая история OK');
+
+import {ensureRel} from '../src/model.mjs';
+import {openGates,tickGateDays,sendKey} from '../src/inkMargin.mjs';

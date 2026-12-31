@@ -279,6 +279,8 @@ export interface Faction {
   circles?:import('./moonCircle').MoonCircle[];
   equinox?:import('./equinox').Equinox;
   ink?:import('./inkCourt').InkCase;
+  gateLetters?:import('./inkMargin').GateLetter[];
+  gateDays?:import('./inkMargin').GateDay[];
   margins?:import('./inkMargin').Margin[];
   shoal?:import('./shoal').Shoal;
   chart?:import('./tideChart').TideChart;
@@ -318,6 +320,8 @@ export interface HistoryEvent {
   festivalAt?:string;
   bookmark?:{owner:number;target:number;sent:number;step:string};
   testimony?:{owner:number;witness:number;issued:number};
+  gateKey?:{court:number;opened:number};
+  gateDay?:{court:number;opened:number;home:string};
   margin?:{court:number;opened:number;sides:number[]};
   pledge?:{pack:number;start:number};
   secondVoice?:{seer:number;issued:number};
