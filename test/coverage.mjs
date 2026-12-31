@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {makeWorld,makePerson,spawnChild,worldRng} from '../src/model.mjs';
+import {business,runVentures} from '../src/markets.mjs';
+import {manageEnterprise,forecast,inputCost} from '../src/enterprise.mjs';
+import {killPerson,yearTick} from '../src/sim.mjs';
+import {serializeWorld,deserializeWorld} from '../src/save.mjs';
+const w=makeWorld(651);w.year=2020;const rng=worldRng(w);
+const p=makePerson(w,rng,{race:'witch',born:1970,region:'northwood',isPlayer:true});
+w.playerId=p.id;p.money=100000;
+const heir=spawnChild(w,rng,p,null,{born:1990,region:p.location});w.wills[p.id]=heir.id;
+business(w,p,'open');const v=p.ventures[0],d=v.detail;
+const act=(a,b)=>manageEnterprise(w,p,v,a,undefined,b);
+act('contract');act('stock','10');const cash=p.money,unit=inputCost(w,v),full=forecast(w,v);
+assert(full.supplies>0);act('budget','0');assert.equal(forecast(w,v).supplies,0);assert.equal(forecast(w,v).contracted,10);
+import {orderBudget} from '../src/enterprise.mjs';
+const a=orderBudget(w,v);
+assert.equal(a.amount,unit*4);assert.equal(a.after.penalties,0);assert(a.before.penalties>0);
+for(const [obj,key,value] of [[d,'stock',9],[d.order,'id',9999],[v,'level',2],[w,'year',1999],[d.order,'due',w.year+3],[d,'supply','manual']]){
+ const old=obj[key];obj[key]=value;act('orderLimit',a.key);assert.equal(d.budget,0);obj[key]=old;
+}
+d.debt=15000;assert.match(orderBudget(w,v).reason,/долга/);act('orderLimit',a.key);assert.equal(d.budget,0);d.debt=0;
+d.order.units=30;assert.match(orderBudget(w,v).reason,/мощности/);d.order.units=14;
+act('orderLimit',a.key);assert.equal(d.budget,4*unit);assert.equal(p.money,cash);
+assert(orderBudget(w,v).reason);act('orderLimit',a.key);assert.equal(p.money,cash);
+const copy=deserializeWorld(serializeWorld(w)),child=copy.people.get(heir.id);
+killPerson(copy,worldRng(copy),copy.people.get(p.id),'Проверка');
+const c=child.ventures[0],detail=c.detail;assert.equal(detail.budget,unit*4);
+yearTick(copy);assert.equal(detail.last.supplies,unit*4);assert.equal(detail.last.contracted,14);
+assert.equal(child.annualFinance.business,detail.last.ownerDelta);const balance=child.money;
+runVentures(copy,child);assert.equal(child.money,balance);
+assert.doesNotThrow(()=>deserializeWorld(serializeWorld(copy)));
+console.log('Лимит под заказ, прогноз и наследование OK')
+import {hireEmployee} from '../src/enterprise.mjs';
+act('budget','0');
+const candidate=makePerson(w,rng,{race:'human',born:1990,region:v.region});
+hireEmployee(w,p,v,candidate.id,'production');
+assert(d.staff.some(e=>e.personId===candidate.id));
+act('orderLimit',a.key);assert.equal(d.budget,0);
+const b=orderBudget(w,v);assert(b.before.capacity>a.before.capacity);
+act('orderLimit',b.key);assert.equal(d.budget,4*unit);
+console.log('Пересчёт после найма OK');

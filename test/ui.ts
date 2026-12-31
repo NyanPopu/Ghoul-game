@@ -98,6 +98,7 @@ console.log('UI: кнопка года двигает время');
   const before = (app.querySelector('.money-val') as HTMLElement)?.textContent;
   (app.querySelector('#g-year') as HTMLElement).click();
   // может открыться модалка события — закрываем
+  app.querySelector<HTMLElement>('#modal.show [data-review-next]')?.click();
   const opt = app.querySelector('[data-opt]') as HTMLElement | null;
   if (opt) {
     opt.click();
@@ -126,6 +127,7 @@ console.log('UI: активность работает (детские и взр
   const app = dom.window.document.getElementById('app')!;
   const settle = () => {
     for (let i = 0; i < 4; i++) {
+      app.querySelector<HTMLElement>('#modal.show [data-review-next]')?.click();
       const opt = app.querySelector('#modal.show [data-opt]:not([disabled])') as HTMLElement | null;
       if (opt) {
         opt.click();
@@ -153,9 +155,10 @@ console.log('UI: активность работает (детские и взр
   (app.querySelector('[data-tab="activities"]') as HTMLElement).click();
   const train = app.querySelector('[data-act="train"]') as HTMLElement | null;
   ok(!!train, `активность Тренировка на месте (возраст 6)`);
-  for (const act of ['trade', 'duel', 'hunt', 'volunteer', 'nightlife', 'steal']) {
+  for (const act of ['trade', 'duel', 'hunt', 'volunteer', 'nightlife']) {
     ok(!!app.querySelector(`[data-act="${act}"]`), `активность ${act} в списке`);
   }
+  ok(!app.querySelector('[data-act="steal"]')&&!app.querySelector('[data-act="gamble"]'), 'кражи и азартные игры скрыты до 18 лет');
   train?.click();
   const toast = dom.window.document.querySelector('.toast');
   ok(!!toast, 'появилось подтверждение действия');
@@ -200,6 +203,7 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   const app = dom.window.document.getElementById('app')!;
   const settle = () => {
     for (let i = 0; i < 4; i++) {
+      app.querySelector<HTMLElement>('#modal.show [data-review-next]')?.click();
       const opt = app.querySelector('#modal.show [data-opt]:not([disabled])') as HTMLElement | null;
       if (opt) {
         opt.click();
@@ -231,10 +235,12 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   ok(!html.includes('data-act="date_app"'), 'сеть в средневековье недоступна');
   ok(html.includes('бесплатно'), 'есть бесплатный способ');
 
-  // ориентация переключается
+  // Создание персонажа выбирает случайное начальное значение.
+  const nextOrientation = html.includes('Гетеро (противоположный пол)') ? 'Би (оба пола)'
+    : html.includes('Би (оба пола)') ? 'Гомо (тот же пол)' : 'Гетеро (противоположный пол)';
   (app.querySelector('[data-act="orient"]') as HTMLElement).click();
   html = app.querySelector('#g-content')?.innerHTML ?? '';
-  ok(html.includes('Би'), `ориентация сменилась: ${html.includes('Би')}`);
+  ok(html.includes(nextOrientation), 'ориентация сменилась на ' + nextOrientation);
 
   // бесплатная попытка: деньги не меняются, кулдаун работает
   const moneyBefore = (app.querySelector('.money-val') as HTMLElement)?.textContent;
@@ -272,8 +278,8 @@ console.log('UI: знакомства — эпоха, ориентация, сп
   (app.querySelector('[data-tab="assets"]') as HTMLElement).click();
   let assetsHtml = app.querySelector('#g-content')?.innerHTML ?? '';
   ok(assetsHtml.includes('Скакун'), 'в 1200 есть скакун');
-  ok(!assetsHtml.includes('Мотоцикл'), 'в 1200 нет мотоцикла');
-  ok(!assetsHtml.includes('Смартфон'), 'в 1200 нет смартфона');
+  ok(!app.querySelector('[data-buy="v_bike"], [data-buy="v_modern_bike"]'), 'в 1200 нет мотоцикла в продаже');
+  ok(!app.querySelector('[data-buy="c_smart"]'), 'в 1200 нет смартфона в продаже');
   ok(assetsHtml.includes('Клинок предков'), 'в 1200 есть средневековые реликвии');
 
   // прогулка по городу (с 16)
@@ -327,7 +333,7 @@ console.log('UI: позиция скролла сохраняется при н�
 console.log('UI: адаптация — все обязательные вкладки из спека присутствуют');
 {
   const app = dom.window.document.getElementById('app')!;
-  const labels = Array.from(app.querySelectorAll('.navbtn') as Element[]).map((b) => b.textContent ?? '');
+  const labels = Array.from(app.querySelectorAll('.navbtn')).map((b) => b.textContent ?? '');
   const need = ['Жизнь', 'Семья', 'Работа', 'Активности', 'Связи', 'Имущество', 'Мир', 'Сводка'];
   for (const n of need) ok(labels.some((l) => l.includes(n)), `вкладка «${n}»`);
 }

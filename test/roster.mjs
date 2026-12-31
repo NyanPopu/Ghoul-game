@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {makeWorld,makePerson,spawnChild,worldRng,addRel,getRel} from '../src/model.mjs';
+import {studyPair,studyAction,schoolInfo} from '../src/life.mjs';
+import {switchHero} from '../src/family.mjs';
+import {serializeWorld,deserializeWorld} from '../src/save.mjs';
+const w=makeWorld(127),r=worldRng(w);
+const parent=makePerson(w,r,{born:w.year-40,race:'human',region:'northwood'});
+function pupil(age){
+ const a=spawnChild(w,r,parent,null,{born:w.year-age,region:'northwood'});
+ a.school='town_school';a.needs.energy=80;return a;
+}
+const p=pupil(12),third=pupil(11),q=pupil(10);
+p.isPlayer=true;w.playerId=p.id;
+addRel(p,q,w.year,{});addRel(q,p,w.year,{});
+getRel(p,q.id).trust=40;getRel(q,p.id).affection=40;
+const snap=serializeWorld(w);
+import {studyRoster} from '../src/lifeView.mjs';
+const esc=s=>s.replaceAll('<','&lt;');
+q.name=third.name='<b>';q.surname=third.surname='Морган';q.race='vampire';
+addRel(p,third,w.year,{});addRel(third,p,w.year,{});
+third.needs.energy=1;
+const before=studyRoster(w,p,esc);
+assert(!before.includes('<b>')&&!/vampire|вампир/i.test(before));
+assert(before.includes('№'+q.id)&&before.includes('№'+third.id));
+assert(before.indexOf('№'+q.id)<before.indexOf('№'+third.id));
+assert(before.includes('12 энергии'));
+q.location='oldtown';studyPair(w,p,q.id);assert.equal(p.needs.energy,80);
+q.location=p.location;studyPair(w,p,q.id);
+assert(studyRoster(w,p,esc).includes('66/100'));
+third.died=w.year;assert(!studyRoster(w,p,esc).includes('data-person="'+third.id+'"'));
+console.log('Список учеников, тёзки, доступность, секреты и итог OK');

@@ -1,5 +1,12 @@
+import {pensionOf} from './sim';
+import {civilian} from './portrait';
+import {relocateWithWarning} from './bansheeWarning';
+import {grantAsset} from './assets';
+import {registerSentence} from './justice';
+import {join} from './territories';
+import {related} from './family';
 // ─── События игрока: выбор с последствиями ──────────────────────────────────
-import { clamp } from './core';
+import { wingBalance, clamp } from './core';
 import { FEARS, JOBS, TRAITS, illnessById } from './data';
 import { RACES } from './races';
 import { addRel, ageOf, bioLine, orientationOk, personAlive, recordHistory } from './sim';
@@ -13,6 +20,8 @@ const pickTrait = (rng: { pick<T>(a: readonly T[]): T }) => rng.pick(Object.keys
 /** Приговор: тюремный срок как состояние (годы идут в мире, не пропуском). */
 function jailTime(w: W, p: Person, years: number): string[] {
   p.jailedUntil = w.year + years;
+  registerSentence(w,p,years);
+  p.careerLevel=0;if(p.life)delete p.life.work;
   p.job = null;
   p.stats.suspicion = clamp(p.stats.suspicion - 40);
   p.stats.reputation = clamp(p.stats.reputation - 8);
@@ -127,7 +136,7 @@ export const PLAYER_EVENTS: Ev[] = [
     options: [
       { label: 'Познакомиться', apply: (w, rng, p) => {
           const friend = makePerson(w, rng as never, {
-            race: p.race === 'hybrid' ? 'human' : p.race,
+            race: civilian(rng),
             gender: rng.chance(0.5) ? 'm' : 'f',
             born: p.born + rng.range(-1, 1),
             region: p.location,
@@ -146,7 +155,7 @@ export const PLAYER_EVENTS: Ev[] = [
         } },
       { label: 'Поделиться игрушкой', apply: (w, rng, p) => {
           const friend = makePerson(w, rng as never, {
-            race: p.race === 'hybrid' ? 'human' : p.race,
+            race: civilian(rng),
             gender: rng.chance(0.5) ? 'm' : 'f',
             born: p.born + rng.range(-1, 1),
             region: p.location,
@@ -216,8 +225,8 @@ export const PLAYER_EVENTS: Ev[] = [
           p.needs.mood = clamp(p.needs.mood + 10);
           p.stats.influence = clamp(p.stats.influence - 3);
           bioLine(w, p, 'Вышел(ла) на пенсию.');
-          recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход — $${1200 + (p.careerLevel ?? 0) * 900}.`, [p.id]);
-          return [`Пенсия! Доход теперь $${1200 + (p.careerLevel ?? 0) * 900}/год без работы. Настроение +10, влияние −3.`];
+          recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход — $${pensionOf(p)}.`, [p.id]);
+          return [`Пенсия! Доход теперь $${pensionOf(p)}/год без работы. Настроение +10, влияние −3.`];
         } },
       { label: 'Остаться работать', apply: (w, rng, p) => {
           p.money += 5000;
@@ -232,7 +241,7 @@ export const PLAYER_EVENTS: Ev[] = [
           const spend = Math.min(p.money, 10000);
           p.money -= spend;
           const dest = rng.pick(w.regions);
-          p.location = dest.id;
+          relocateWithWarning(p,dest.id);
           if (!p.visited.includes(dest.id)) p.visited.push(dest.id);
           p.needs.mood = clamp(p.needs.mood + 15);
           p.stats.influence = clamp(p.stats.influence - 2);
@@ -754,7 +763,7 @@ export const PLAYER_EVENTS: Ev[] = [
           if (rng.chance(0.45 + p.stats.agility / 400)) {
             p.stats.suspicion = clamp(p.stats.suspicion + 10);
             const region = rng.pick(w.regions);
-            p.location = region.id;
+            relocateWithWarning(p,region.id);
             bioLine(w, p, 'Сбежал(а) от стражи.');
             return [`Побег удался! Ты скрылся(ась) в ${region.name}, но подозрение выросло.`];
           }
@@ -840,7 +849,7 @@ export const PLAYER_EVENTS: Ev[] = [
     text: (w, p) => 'Тебя заметили. Кто-то хочет быть ближе — симпатия явна.',
     options: [
       { label: 'Признаться в симпатии', apply: (w, rng, p) => {
-          const cand = [...w.people.values()].filter((o) => o.id !== p.id && o.died == null && o.spouseIds.length === 0 && Math.abs(o.born - p.born) < 30 && orientationOk(o, p));
+          const cand = [...w.people.values()].filter((o) => o.id !== p.id && o.died == null && o.spouseIds.length === 0 && ageOf(w,o)>=16 && !related(w,p,o) && Math.abs(o.born-p.born)<(Math.min(ageOf(w,o),ageOf(w,p))<18?2:30) && orientationOk(o, p));
           if (!cand.length) return ['Никто не был рядом. Симпатия растворилась.'];
           const other = rng.pick(cand);
           addRel(p, other, w.year, { affection: 30, trust: 15, attraction: 45 });
@@ -918,9 +927,7 @@ export const PLAYER_EVENTS: Ev[] = [
     options: [
       { label: 'Вступить', apply: (w, rng, p) => {
           const f = rng.pick([...w.factions.values()]);
-          f.members.push(p.id);
-          p.factionId = f.id;
-          p.factionRank = 0;
+          join(w,p,f);
           f.history.push(`${w.year}: ${p.name} ${p.surname} вступил(а).`);
           bioLine(w, p, `Вступил(а) во фракцию «${f.name}».`);
           recordHistory(w, 'Фракции', `${p.name} ${p.surname} вступает в «${f.name}»`, f.ideology, [p.id]);
@@ -934,7 +941,7 @@ export const PLAYER_EVENTS: Ev[] = [
     when: (w, p) => p.factionId !== null,
     text: (w, p) => 'Фракция даёт задание. Оплата и ранг — на кону, но и риск тоже.',
     options: [
-      { label: 'Выполнить блестяще', apply: (w, rng, p) => { p.money += 4000; p.stats.xp += 60; p.factionRank = clamp(p.factionRank + 1, 0, 4); p.stats.reputation = clamp(p.stats.reputation + 4); bioLine(w, p, 'Выполнил(а) задание фракции.'); return ['Задание выполнено: +$4000 и повышение ранга.']; } },
+      { label: 'Выполнить блестяще', apply: (w, rng, p) => { p.money += 4000; p.stats.xp += 60; p.factionRank = clamp(p.factionRank + 1, 0, (w.factions.get(p.factionId??-1)?.ranks.length??5)-1); p.stats.reputation = clamp(p.stats.reputation + 4); bioLine(w, p, 'Выполнил(а) задание фракции.'); return ['Задание выполнено: +$4000 и повышение ранга.']; } },
       { label: 'Выполнить как получится', apply: (w, rng, p) => { p.money += 1500; p.stats.xp += 25; return ['Задание выполнено вполсилы: +$1500.']; } },
       { label: 'Провалить', apply: (w, rng, p) => { p.stats.reputation = clamp(p.stats.reputation - 8); p.needs.mood = clamp(p.needs.mood - 8); const f = p.factionId != null ? w.factions.get(p.factionId) : null; if (f) f.rep = clamp(f.rep - 5); bioLine(w, p, 'Провалил(а) задание фракции.'); return ['Провал: репутация фракции пострадала.']; } },
       {
@@ -945,7 +952,7 @@ export const PLAYER_EVENTS: Ev[] = [
           const f = p.factionId != null ? w.factions.get(p.factionId) : null;
           p.money += 8000;
           p.stats.xp += 100;
-          p.factionRank = clamp(p.factionRank + 1, 0, 4);
+          p.factionRank = clamp(p.factionRank + 1, 0, (w.factions.get(p.factionId??-1)?.ranks.length??5)-1);
           p.rep.politics = clamp(p.rep.politics + 6);
           p.rep.criminal = clamp(p.rep.criminal + 4);
           bioLine(w, p, 'Участвовал(а) в военной операции фракции.');
@@ -1011,7 +1018,7 @@ export const PLAYER_EVENTS: Ev[] = [
     options: [
       { label: 'Уйти из города', apply: (w, rng, p) => {
           const others = w.regions.filter((r) => r.id !== p.location);
-          if (others.length) p.location = rng.pick(others).id;
+          if (others.length) relocateWithWarning(p,rng.pick(others).id);
           p.stats.suspicion = clamp(p.stats.suspicion - 8);
           bioLine(w, p, 'Сменил(а) место жительства из-за охотников.');
           return [`Ты переехал(а): теперь это ${p.location}.`];
@@ -1021,7 +1028,7 @@ export const PLAYER_EVENTS: Ev[] = [
     ],
   },
   {
-    id: 'secret_child', title: 'Тайный ребёнок', minAge: 25,
+    id: 'secret_child', title: 'Тайный ребёнок', minAge: 36,
     when: (w, p) => p.exIds.length > 0 || p.rels.some((r) => r.type === 'lover'),
     text: (w, p) => 'К тебе приходит человек, очень похожий на тебя. «У нас общий род», — говорит он(она).',
     options: [
@@ -1116,7 +1123,7 @@ export const RACE_STORIES: RaceStory[] = [
       id: 'st_hoard', title: 'Древнее логово',
       text: () => 'Гора в центре Чёрного леса хранит сокровищницу дракона, умершего век назад.',
       options: [
-        { label: 'Занять логово', apply: (w2, rng, pl) => { pl.money += 40000; pl.properties.push('hoard'); pl.gauges.scale = clamp((pl.gauges.scale ?? 0) + 15); bioLine(w2, pl, 'Занял(а) древнее логово.'); return ['Сокровищница твоя: +$40000 и чешуя окрепла.']; } },
+        { label: 'Занять логово', apply: (w2, rng, pl) => { pl.money += 40000; grantAsset(w2,pl,'hoard'); pl.gauges.scale = clamp((pl.gauges.scale ?? 0) + 15); bioLine(w2, pl, 'Занял(а) древнее логово.'); return ['Сокровищница твоя: +$40000 и чешуя окрепла.']; } },
         { label: 'Уважить покойного', apply: (w2, rng, pl) => { pl.stats.reputation = clamp(pl.stats.reputation + 6); pl.stats.xp += 60; return ['Дух дракона благословил тебя.']; } },
       ] }) },
   { race: 'lich', minRank: 2, flag: 'story_lich_anchor', build: (w, p) => ({
@@ -1130,15 +1137,15 @@ export const RACE_STORIES: RaceStory[] = [
       id: 'st_shrine', title: 'Забытое святилище',
       text: () => 'Духи ведут тебя к святилищу, где когда-то поклонялись девяти хвостам.',
       options: [
-        { label: 'Стать хранителем', apply: (w2, rng, pl) => { pl.gauges.wisdom = clamp((pl.gauges.wisdom ?? 0) + 25); pl.gauges.spirit = clamp((pl.gauges.spirit ?? 0) + 20); pl.properties.push('shrine'); bioLine(w2, pl, 'Стал(а) хранителем святилища.'); return ['Святилище приняло тебя: мудрость и дух растут.']; } },
+        { label: 'Стать хранителем', apply: (w2, rng, pl) => { pl.gauges.wisdom = clamp((pl.gauges.wisdom ?? 0) + 25); pl.gauges.spirit = clamp((pl.gauges.spirit ?? 0) + 20); grantAsset(w2,pl,'shrine'); bioLine(w2, pl, 'Стал(а) хранителем святилища.'); return ['Святилище приняло тебя: мудрость и дух растут.']; } },
         { label: 'Продолжить путь', apply: (w2, rng, pl) => { pl.stats.xp += 90; return ['Духи провожают тебя дальше по тропе.']; } },
       ] }) },
   { race: 'fallen', minRank: 2, flag: 'story_fallen_return', build: (w, p) => ({
       id: 'st_return', title: 'Предложение вернуться',
       text: () => 'Небесный гонец: «Падение можно отменить — если ты станешь нашим инструментом».',
       options: [
-        { label: 'Отказаться и принять падение', apply: (w2, rng, pl) => { pl.gauges.dark = clamp((pl.gauges.dark ?? 0) + 25); pl.gauges.balance = clamp((pl.gauges.balance ?? 0) + 15); pl.secrets.push('выбрал свободу'); bioLine(w2, pl, 'Принял(а) свою природу.'); return ['Ты выбрал(а) себя. Тёмная сила растёт.']; } },
-        { label: 'Согласиться на испытание', apply: (w2, rng, pl) => { pl.gauges.holy = clamp((pl.gauges.holy ?? 0) + 30); pl.stats.humanity = clamp(pl.stats.humanity + 8); return ['Небеса дали испытание: свет вернулся в крылья.']; } },
+        { label: 'Отказаться и принять падение', apply: (w2, rng, pl) => { pl.gauges.dark = clamp((pl.gauges.dark ?? 0) + 25); pl.gauges.balance = wingBalance(pl.gauges); pl.secrets.push('выбрал свободу'); bioLine(w2, pl, 'Принял(а) свою природу.'); return ['Ты выбрал(а) себя. Тёмная сила растёт.']; } },
+        { label: 'Согласиться на испытание', apply: (w2, rng, pl) => { pl.gauges.holy = clamp((pl.gauges.holy ?? 0) + 30); pl.gauges.balance = wingBalance(pl.gauges); pl.stats.humanity = clamp(pl.stats.humanity + 8); return ['Небеса дали испытание: свет вернулся в крылья.']; } },
       ] }) },
   { race: 'fairy', minRank: 3, flag: 'story_fairy_crown', build: (w, p) => ({
       id: 'st_crown', title: 'Спор двора о короне',
@@ -1195,7 +1202,7 @@ export const RACE_STORIES: RaceStory[] = [
 function makeSecretChild(w: W, rng: { range(a: number, b: number): number; pick<T>(a: readonly T[]): T; chance(p: number): boolean }, p: Person): Person | null {
   const gender = rng.chance(0.5) ? 'm' : 'f';
   const child = makePerson(w, rng as never, {
-    race: p.race, gender, born: w.year - rng.range(18, 30),
+    race: p.race, gender, born: w.year - rng.range(18, Math.min(30, ageOf(w,p)-18)),
     region: p.location, surname: p.surname,
   });
   child.parents = [p.id];

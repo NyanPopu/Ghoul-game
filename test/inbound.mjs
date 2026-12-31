@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {makeWorld,makePerson,spawnChild,worldRng} from '../src/model.mjs';
+import {business} from '../src/markets.mjs';
+import {freight,manageEnterprise,forecast,warehouse} from '../src/enterprise.mjs';
+import {assetIncome,purchaseAsset,ownedAssets,transferAsset,sellAsset} from '../src/assets.mjs';
+import {listAsset} from '../src/assetMarket.mjs';
+import {killPerson,yearTick} from '../src/sim.mjs';
+import {serializeWorld,deserializeWorld} from '../src/save.mjs';
+function setup(){
+ const w=makeWorld(651);w.year=2020;const rng=worldRng(w);
+ const p=makePerson(w,rng,{race:'witch',born:1970,region:'northwood',isPlayer:true});
+ w.playerId=p.id;p.money=200000;
+ const heir=spawnChild(w,rng,p,null,{born:1990,region:p.location});w.wills[p.id]=heir.id;
+ business(w,p,'open');p.location='oldtown';business(w,p,'open');
+ const [v,t]=p.ventures,a=v.detail,b=t.detail;
+ const act=(op,id,key)=>manageEnterprise(w,p,v,op,id,key);
+ act('supply',undefined,'manual');act('stock',undefined,'25');
+ return {w,p,heir,rng,v,t,a,b,act,quote:(n=5)=>freight(w,p,v,t,n)};
+}
+import {hirePlan} from '../src/enterprise.mjs';
+import {businessView} from '../src/enterpriseView.mjs';
+const {w,p,v,t,a,b}=setup();
+p.location='blackforest';business(w,p,'open');
+const third=p.ventures[2],sender=third.detail;
+sender.stock=20;
+const target=(action,id,value)=>manageEnterprise(w,p,t,action,id,value);
+target('supply',undefined,'manual');target('order');target('stock',undefined,'10');
+const q=freight(w,p,v,t,4,0,'cover'),other=freight(w,p,third,t,4,0,'cover');
+const incoming=businessView(w,p).split('data-incoming-freight')[1].split('</details>')[0];
+const costs=[...incoming.matchAll(/data-incoming-cost="(\d+)"/g)].map(m=>Number(m[1]));
+assert.deepEqual(costs,[q.fee,other.fee].sort((a,b)=>a-b));
+business(w,p,'sell_2');const cash=p.money;
+target('receiveShipment',sender.id,other.key);assert.equal(p.money,cash);assert.equal(b.stock,10);
+target('receiveShipment',a.id,q.key);target('receiveShipment',a.id,q.key);
+assert.deepEqual([a.stock,b.stock,p.money],[21,14,cash-q.fee]);
+assert(!businessView(w,p).includes('data-incoming-freight'));
+deserializeWorld(serializeWorld(w));
+console.log('Выбор из нескольких складов, закрытие отправителя и повтор OK');

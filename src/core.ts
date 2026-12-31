@@ -58,3 +58,7 @@ export function ageOf(born: number, atYear: number, died: number | null): number
 export function uid(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 }
+
+export function wingBalance(g:Record<string,number>){
+  return clamp(100-Math.abs(g.holy-g.dark));
+}

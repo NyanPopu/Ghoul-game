@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import {makeWorld,makePerson,spawnChild,worldRng} from '../src/model.mjs';
+import {business} from '../src/markets.mjs';
+import {freight,manageEnterprise,forecast,warehouse} from '../src/enterprise.mjs';
+import {assetIncome,purchaseAsset,ownedAssets,transferAsset,sellAsset} from '../src/assets.mjs';
+import {listAsset} from '../src/assetMarket.mjs';
+import {killPerson,yearTick} from '../src/sim.mjs';
+import {serializeWorld,deserializeWorld} from '../src/save.mjs';
+function setup(){
+ const w=makeWorld(651);w.year=2020;const rng=worldRng(w);
+ const p=makePerson(w,rng,{race:'witch',born:1970,region:'northwood',isPlayer:true});
+ w.playerId=p.id;p.money=200000;
+ const heir=spawnChild(w,rng,p,null,{born:1990,region:p.location});w.wills[p.id]=heir.id;
+ business(w,p,'open');p.location='oldtown';business(w,p,'open');
+ const [v,t]=p.ventures,a=v.detail,b=t.detail;
+ const act=(op,id,key)=>manageEnterprise(w,p,v,op,id,key);
+ act('supply',undefined,'manual');act('stock',undefined,'25');
+ return {w,p,heir,rng,v,t,a,b,act,quote:(n=5)=>freight(w,p,v,t,n)};
+}
+import {hireEmployee,dispatcher,trainingFee} from '../src/enterprise.mjs';
+const {w,p,v,t,a,b,act,heir,rng}=setup();
+const worker=()=>makePerson(w,rng,{race:'witch',born:1970,region:v.region});
+import {getRel} from '../src/model.mjs';
+import {transferOffer,staffWage} from '../src/enterprise.mjs';
+const q=worker();hireEmployee(w,p,v,q.id,'manager');q.logistics={level:1,year:w.year};
+const trust=getRel(q,p.id),quote=()=>transferOffer(w,p,v,t,q.id);
+const move=k=>act('transfer',q.id,k);
+trust.trust=10;move(quote().key);assert.equal(q.location,v.region);trust.trust=80;
+const cash=p.money,offer=quote();p.money=0;move(offer.key);p.money=cash;
+move(offer.key+'0');assert.equal(b.staff.length,0);
+const e=a.staff[0];e.loyalty=30;move(offer.key);assert.equal(a.staff.length,1);e.loyalty=80;
+for(let i=0;i<2;i++){const r=worker();r.location=t.region;hireEmployee(w,p,t,r.id);}
+assert.match(quote().reason,/места/);move(offer.key);assert.equal(a.staff.length,1);
+manageEnterprise(w,p,t,'fire',b.staff[0].personId);
+const price=quote().fee;
+move(quote().key);move(offer.key);
+assert.equal(p.money,cash-400-price);assert.equal(q.location,t.region);assert.equal(q.employment.enterpriseId,b.id);
+assert(!dispatcher(w,v));assert.equal(dispatcher(w,t).person.id,q.id);
+assert.match(transferOffer(w,p,t,v,q.id).reason,/уже/);
+const copy=deserializeWorld(serializeWorld(w));yearTick(copy);
+assert.equal(copy.people.get(q.id).annualFinance.payroll,staffWage(w,e));
+killPerson(w,rng,p,'Проверка');assert.equal(q.employment.ownerId,heir.id);
+deserializeWorld(serializeWorld(w));
+console.log('Перевод, согласие, штат, устаревшие кнопки, зарплата и наследование OK');

@@ -98,6 +98,7 @@ export interface Relation {
   attraction: number;
   since: number;
   knowledge: Knowledge;
+  confided?:boolean;
   met: boolean;
 }
 
@@ -118,6 +119,35 @@ export interface LifeGoal {
 }
 
 export interface Person {
+  threshold?:import('./thresholdStory').Threshold;
+  homeOffer?:import('./familyRepair').HomeOffer;
+  grantYear?:number;
+  housedYear?:number;
+  childMove?:{help?:'walk'|'school';year:number;region:string;parent:number};
+  transferYear?:number;
+  logistics?:{level:number;year:number};
+  businessLessonYear?:number;
+  businessPupil?:{id:number;shop:number};
+  tradeSkill?:{level:number;year:number};
+  medicine?:import('./medicine').Medicine;
+  mind?:import('./mind').Mind;
+  annualFinance?: import('./annualFinance').AnnualFinance;
+  everyday?:import('./everyday').EverydayState;
+  companions?:import('./companions').Companion[];
+  justice?:import('./justice').Case[];
+  publicity?:import('./publicity').Publicity;
+  life?:import('./life').LifeState;
+  ventures?:import('./markets').Venture[];
+  employment?:import('./enterprise').Employment;
+  certificates?:string[];
+  nature?: import('./lineage').Nature;
+  widowed?: number[];
+  estate?: {total:number;summary:string};
+  gift?: {from:number;stat:'strength'|'magic'|'intelligence'|'agility';active:boolean};
+  face?:import('./portrait').Face;
+  baseStrength?:number;
+  appearance?: string;
+  birthplace?: string;
   id: number;
   name: string;
   surname: string;
@@ -144,6 +174,7 @@ export interface Person {
   bank: number;
   artifacts: number[];
   properties: string[];
+  assetRecords?: import('./assets').OwnedAsset[];
   pets: string[];
   factionId: number | null;
   factionRank: number;
@@ -202,6 +233,7 @@ export interface Legend {
 }
 
 export interface Property {
+  seats?: number;
   id: string;
   name: string;
   region: string;
@@ -214,10 +246,21 @@ export interface Property {
   eraFrom?: number;
   /** индекс эпохи, до которой товар в продаже (включительно) */
   eraTo?: number;
+  eventOnly?: boolean;
+  availableFrom?: number;
+  availableTo?: number;
+  rarity?: 'ordinary' | 'unusual' | 'rare' | 'legendary';
   effect?: { stat: string; per: number; label: string };
 }
 
 export interface Region {
+  colony?:import('./colony').Colony;
+  benches?:import('./benches').Benches;
+  landingKey?:import('./landingKey').LandingKey;
+  landing?:import('./landing').Landing;
+  mountain?:import('./mountain').Mountain;
+  guard?:number;
+  claim?:{by:number;year:number};
   id: string;
   name: string;
   desc: string;
@@ -232,6 +275,16 @@ export interface Region {
 }
 
 export interface Faction {
+  pledges?:import('./packPledge').Pledge[];
+  circles?:import('./moonCircle').MoonCircle[];
+  equinox?:import('./equinox').Equinox;
+  ink?:import('./inkCourt').InkCase;
+  margins?:import('./inkMargin').Margin[];
+  shoal?:import('./shoal').Shoal;
+  chart?:import('./tideChart').TideChart;
+  allies?:number[];
+  treasury?:number;
+  decision?:number;
   id: number;
   key: string;
   name: string;
@@ -248,6 +301,7 @@ export interface Faction {
 }
 
 export interface Artifact {
+  watch?:import('./nightWatch').Watch;
   id: number;
   name: string;
   kind: string;
@@ -255,10 +309,38 @@ export interface Artifact {
   origin: string;
   ownerId: number | null;
   region: string | null;
-  history: { year: number; text: string }[];
+  history: { year: number; text: string; holderId?:number }[];
 }
 
+export type LessonPhase='lesson'|'team'|'left'|'inherited'|'memory';
 export interface HistoryEvent {
+  colony?:{home:string;owner:number;keeper:number;start:number;step:string;heir?:number};
+  festivalAt?:string;
+  bookmark?:{owner:number;target:number;sent:number;step:string};
+  testimony?:{owner:number;witness:number;issued:number};
+  margin?:{court:number;opened:number;sides:number[]};
+  pledge?:{pack:number;start:number};
+  secondVoice?:{seer:number;issued:number};
+  circle?:{pack:number;start:number};
+  benchRegion?:string;
+  keyRegion?:string;
+  landingId?:string;
+  equinoxId?:number;
+  ink?:{court:number;year:number;broker:number;sides:number[];step:string};
+  vein?:{actor:number;source:number;original:number;year:number;step:'print'|'end'};
+  lostLine?:{owner:number;volume:number;method:'voice'|'place';listener?:number};
+  decoy?:{owner:number;target:number};
+  crossing?:{actor:number;from:string;to:string};
+  shoal?:{court:number;finder:number;reader:number;opened:number;step:string};
+  tide?:{court:number;step:string;personId?:number};
+  frost?:{start:number;region:string;step:string;stored?:number};
+  sealId?:number;
+  vision?:{issued:number;region:string;sides?:number[]};
+  echo?:{seal:number;imprint:number;faction:number};
+  hearing?:{faction:number;opened:number;owner:number};
+  lesson?:{shop:number;year:number;phase:LessonPhase;origin?:{id:number;year:number;transfer:number}};
+  petAid?: {pet:number; kind:string; service:'vet'|'food'; cost:number; automatic:boolean};
+  repairAid?: {asset:number; cost:number; before:number; after:number};
   year: number;
   type: string;
   title: string;
@@ -267,6 +349,7 @@ export interface HistoryEvent {
 }
 
 export interface OptionNeeds {
+  money?: number;
   trait?: string;
   stat?: string;
   min?: number;

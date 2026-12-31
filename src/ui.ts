@@ -1,5 +1,99 @@
-// ─── Интерфейс в стиле BitLife-скриншотов: синяя шапка, серые секции, карточки
-import { clamp, fmtMoney, type Rng } from './core';
+import {divert,decoyOptions} from './decoy';
+import {printScale} from './skyLegacy';
+import {crossPass,passChoices} from './skyPass';
+import {findChest,readChest,shoalInbox} from './shoal';
+import {bookmarkInbox,receiveBookmark} from './bookmark';
+import {signMargin,marginPanel} from './inkMargin';
+import {fireChoice,firePanel} from './returnFire';
+import {answerSecond,secondPanel} from './secondVoice';
+import {pledgePanel,pledgePlace} from './packPledge';
+import {circlePanel,circleAction} from './moonCircle';
+import {setDial,dialPanel} from './sundial';
+import {benchAnswer,benchPanel} from './benches';
+import {agenda,appointments,reveal} from './agenda';
+import {bindChronicle} from './chronicle';
+import {historyText,historyTitle,publicLines,sharedLines} from './journal';
+import {keyAction,keyPanel} from './landingKey';
+import {landingAction,landingPanel} from './landing';
+import {songPanel,passVerse} from './refrain';
+import {wingsPanel,wingsAction} from './wings';
+import {callEquinox} from './equinox';
+import {dawnAction,dawnPanel} from './dawn';
+import {passSilk} from './silk';
+import {recoverLine} from './lostLine';
+import {colonyPanel,inviteColony,replyColony,takeSpindle} from './colony';
+import {bindMargins} from './margins';
+import {lanternPanel,bindLantern} from './shrineLantern';
+import {bellInbox,bindBell} from './bell';
+import {bindMountain} from './mountain';
+import {echoPanel,answerEcho} from './echo';
+import {collectSeal,sealPanel,protect,isSeal,sealHistory} from './nightWatch';
+import {hearingPanel,respondHearing} from './vampireHearing';
+import {replyToKin,signPanel,answerSign} from './thresholdStory';
+import {replacementTable,replacements} from './replacement';
+import {askGuide,answerGuide,chooseTrail,guideInbox} from './frostTrail';
+import {glassPanel,bindGlass} from './glassMemory';
+import {bindLessons} from './lessonArchive';
+
+import {aidBook,offerPanel,respondHome,familyRepairView,payFamilyRepair} from './familyRepair';
+import {repairsView,bindRepairs} from './repairs';
+import {teamPanel,meetTeam,syncContract} from './team';
+import {pensionOf} from './sim';
+import {board,desk,listings} from './careerView';
+import {applyCareer,careerAction,manualOnly,secretAccess} from './careers';
+import {haircuts,portrait,editor,draw,generate,measurements,known,identity,appeal,introduction,reciprocates,civilian} from './portrait';
+import {familyWalk,giveFood,giveVet} from './familyWalk';
+import {medicalAction,medicinePanel} from './medicine';
+import {mindPanel} from './mind';
+import {annualFinancePanel} from './annualFinance';
+import {holdCouncil} from './hybridCouncil';
+import {bindBook} from './witchBook';
+import {peaceNotice,requestPeace} from './inkCourt';
+import {settleCourtDebt} from './courtDebt';
+import {takeFallenTrial} from './fallenTrial';
+import {closeWeaveOrder,openWeaveOrder} from './weaveOrder';
+import {useCache} from './winterCache';
+import {weighVision} from './bansheeVision';
+import {giveWarning,readVision,relocateWithWarning} from './bansheeWarning';
+import {moonGuide,patrolRegion} from './wolfPatrol';
+import {changeMemorial} from './ghostMemorial';
+import {completeCourtOrder} from './fairyCourt';
+import {startLairProject} from './dragonLair';
+import { useVolume } from './lichArchive';
+import { teachAtShrine } from './shrineTeaching';
+import {signChart,coastNotice} from './tideChart';
+import {takeBreath} from './breath';
+import { exploreCoast } from './sirenCoast';
+import { takeWitchLesson } from './witchMentoring';
+import {witnessInbox,replyToArchive} from './witness';
+import { changeIdentity,standBy } from './vampireIdentity';
+import { festivalPanel, joinFestival } from './festivals';
+import { helpOffer,helpMove,SETTLING, FAMILY_EVENT } from './familyEvents';
+import {everydayPanel,socialPanel,lookView,searchBox} from './everydayView';
+import {activity,socialAction,giftAsset,renameAsset} from './everyday';
+import {marketPanel} from './assetMarketView';
+import {seedMarkets,listAsset,cancelOffer,buyUsed,bidAsset} from './assetMarket';
+import {assetPanel,shopCalendar,inheritedCareView} from './assetView';
+import {fitInheritedCare,resumeCare,ownedAssets,assetIncome,hasHome,canBuyNew,purchaseAsset,manageAsset,bestTransport,wearTravel,seasonLabel,rarities} from './assets';
+import {manageEnterprise,leaveEnterprise,employmentOf,staffWage,roles,employeeTitle} from './enterprise';
+import {roleContracts,compareWorkers,hiringComparison,successionHint,willShop,employmentView} from './enterpriseView';
+import {buyCompanion,petAction,careCatalog,migrateCompanions} from './companions';
+import {court,currentCase,openCase} from './justice';
+import {publicityAction} from './publicity';
+import {companionPanel,lawPanel,famePanel} from './societyView';
+import {studyPair,pairBlock,workAction,studyAction,loanAction,saleValue,sellProperty,adopt,healthAction} from './life';
+import {workplace,schoolLife,credit,adoption,clinic} from './lifeView';
+import {atlas,businesses,courses,fare,province} from './atlas';
+import {enroll,jobGate,schoolGate,pay,rent,commission,tuition,business} from './markets';
+import {join,leave,council,nextFaction} from './territories';
+import {nature,schools,elements} from './lineage';
+import {unlockForms} from './forms';
+import {abilityList,natureView,ritual,progress} from './natureView';
+import {cast} from './powers';
+import {estateFood,candidatePreviews,willAssets,placementHint,willPets,willCash,familyMap,archive,kinInfo} from './familyView';
+import {cashPlan,inheritancePlan,continuationFamily,related,relatives,successors,switchHero} from './family';
+// ─── Интерфейс годового симулятора: карточки, журнал, вкладки
+import { wingBalance, clamp, fmtMoney, type Rng } from './core';
 import { CALLINGS, DATE_METHODS, ERAS, JOBS, PETS, PROPERTY_CATALOG, REGIONS, SCHOOLS, TRAITS, eraOfYear, artifactEffectText, PROPERTY_BY_ID, propertyEffectText, ILLNESSES, type DateMethod } from './data';
 import { makeRng } from './core';
 import { RACES, RACE_LIST, RACE_START, SECRET_FORMS } from './races';
@@ -10,16 +104,19 @@ import {
 } from './sim';
 import { PLAYER_EVENTS } from './events';
 import {
-  autosave, deleteSlot, exportJson, importJson, listSlots, loadAutosave, loadSlot, saveSlot,
+  autosave, loadBackup, deleteSlot, exportJson, importJson, listSlots, loadAutosave, loadSlot, saveSlot,
 } from './save';
-import { ACHIEVEMENTS, checkAchievements, checkUnlocks, isUnlocked, lockHint } from './unlock';
+import { restoreUnlocks, ACHIEVEMENTS, checkAchievements, checkUnlocks, isUnlocked, lockHint } from './unlock';
 import {
   fameOf, lifeScore, makePerson, makeWorld, rebirth, spawnChild, worldRng, WORLD_VERSION,
 } from './model';
 import { ensureDynasty } from './sim';
 import type { GameEvent, Gender, Person, RaceId, World as W } from './types';
 
-const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+import { diary, esc, skyline, vitals, years } from './journal';
+import { regionNameOf, relationLabel } from './model';
+import { pickPlayerEvent } from './sim';
+import { MAX_SLOTS } from './save';
 
 const SEASONS = ['Зима', 'Весна', 'Лето', 'Осень'] as const;
 const SEASON_FLAVOR = [
@@ -49,6 +146,10 @@ type TabId = (typeof TABS)[number]['id'];
 
 interface Creation {
   mode: 'random' | 'manual';
+  surname: string;
+  year: number;
+  appearance: string;
+  siblings: number;
   name: string;
   gender: Gender;
   race: RaceId;
@@ -60,13 +161,31 @@ export class Game {
   private root: HTMLElement;
   private w: W | null = null;
   private rng: Rng = makeRng(1);
+  private lines:RaceId[]=['vampire','werewolf'];
+  private element:string=elements[0];
   private tab: TabId = 'life';
   private screen: 'menu' | 'create' | 'game' | 'death' = 'menu';
   private sound = true;
-  private create: Creation = { mode: 'random', name: '', gender: 'f', race: 'human', region: 'northwood', origin: 'family' };
+  private dailyQuery = '';
+  private dailyCategory = '';
+  private searchQueries: Partial<Record<TabId,string>> = {};
+  private design=generate("start");
+  private create: Creation = { mode: 'random', name: '', surname: '', year: 1200, appearance: '', siblings: 1, gender: 'f', race: 'human', region: 'northwood', origin: 'family' };
   private modalOpen = false;
   private sameWorld = false;
   private showTree = false;
+  private archiveOpen=false;
+  private treeZoom=100;
+  private branch=0;
+  private storageWarning = false;
+
+  private checkpoint(): boolean {
+    if (!this.w) return false;
+    const ok = autosave(this.w);
+    if (!ok && !this.storageWarning) this.toast('Мир не сохранён. Скачай файл в разделе «Сводка».');
+    this.storageWarning = !ok;
+    return ok;
+  }
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -124,14 +243,15 @@ export class Game {
     const hasAuto = !!loadAutosave();
     this.root.innerHTML = `
       <div class="menu-screen">
+        ${skyline()}
         <div class="menu-hero">
-          <div class="menu-logo">◈ ИНАЯ ЖИЗНЬ</div>
-          <div class="menu-sub">МИР ЧУДОВИЩ · СИМУЛЯТОР ЖИЗНИ СУПЕРСУЩЕСТВ</div>
-          <div class="menu-tag">Одна жизнь. Один род. Пятнадцать природ.</div>
+          <div class="menu-logo">ИНАЯ ЖИЗНЬ</div>
+          <div class="menu-sub">МИР ЧУДОВИЩ</div>
+          <div class="menu-tag">Одна жизнь открывает историю целого рода.</div>
         </div>
         <div class="menu-btns">
           <button class="mbtn primary" id="m-new">Новая жизнь</button>
-          <button class="mbtn" id="m-continue" ${hasAuto ? '' : 'disabled'}>Продолжить (${hasAuto ? 'авто' : 'нет'})</button>
+          <button class="mbtn" id="m-continue" ${hasAuto ? '' : 'disabled'}>Продолжить</button>
           <button class="mbtn" id="m-slots">Миры (${slots.length})</button>
           <button class="mbtn" id="m-settings">Настройки</button>
         </div>
@@ -154,6 +274,9 @@ export class Game {
         <div class="row-actions">
           <button class="mbtn primary" id="s-export">Экспорт мира (JSON)</button>
           <button class="mbtn" id="s-import">Импорт мира (JSON)</button>
+          <button class="mbtn" id="s-file">Загрузить из файла</button>
+          <input type="file" id="s-open" accept=".json,application/json" hidden />
+          ${loadBackup()?'<button class="mbtn" id="s-restore">Восстановить резервную копию</button>':''}
           <button class="mbtn" id="s-back">Назад</button>
         </div>
         <textarea id="s-json" placeholder="Сюда вставь JSON для импорта"></textarea>
@@ -170,15 +293,34 @@ export class Game {
       ta.select();
       try { document.execCommand('copy'); this.toast('JSON скопирован'); } catch { /* ignore */ }
     });
+    const file = this.root.querySelector<HTMLInputElement>('#s-open')!;
+    this.on('#s-file','click',()=>file.click());
+    this.on('#s-open','change',async () => {
+      const chosen = file.files?.[0];
+      if (!chosen) return;
+      try {
+        this.root.querySelector<HTMLTextAreaElement>('#s-json')!.value = await chosen.text();
+        this.root.querySelector<HTMLButtonElement>('#s-import')!.click();
+      } catch { this.toast('Не удалось прочитать файл'); }
+      file.value = '';
+    });
     this.on('#s-import', 'click', () => {
       const ta = this.root.querySelector('#s-json') as HTMLTextAreaElement;
       try {
         const w = importJson(ta.value);
+        if (w.playerId == null) throw new Error('В мире нет активного героя');
+        if (loadAutosave() && !window.confirm('Заменить автосохранение импортированным миром? Ручные слоты сохранятся.')) return;
         this.startWorld(w);
         this.toast('Мир импортирован');
       } catch (err) {
         this.toast('Ошибка импорта: ' + (err as Error).message);
       }
+    });
+    this.on('#s-restore','click',()=>{
+      const backup=loadBackup();
+      if(!backup||backup.playerId==null)return this.toast('Не удалось прочитать копию');
+      const hero=backup.people.get(backup.playerId)!;
+      if(window.confirm(`Восстановить предыдущую запись? ${hero.name} ${hero.surname} · ${backup.year} г. Текущее автосохранение будет заменено.`))this.startWorld(backup);
     });
     this.on('#s-back', 'click', () => this.renderMenu());
   }
@@ -202,10 +344,12 @@ export class Game {
       </div>`;
     this.root.querySelectorAll('[data-load]').forEach((b) => b.addEventListener('click', () => {
       const w = loadSlot((b as HTMLElement).dataset.load!);
-      if (w) this.startWorld(w);
+      if (!w) { this.toast('Не удалось прочитать слот'); return; }
+      if (!loadAutosave() || window.confirm('Открыть этот мир вместо текущего автосохранения?')) this.startWorld(w);
     }));
     this.root.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
-      deleteSlot((b as HTMLElement).dataset.del!);
+      if (!window.confirm('Удалить этот мир из слота?')) return;
+      if (!deleteSlot((b as HTMLElement).dataset.del!)) this.toast('Ошибка удаления');
       this.renderSlots();
     }));
     this.on('#sl-back', 'click', () => this.renderMenu());
@@ -215,7 +359,8 @@ export class Game {
   private renderCreate(): void {
     this.screen = 'create';
     const c = this.create;
-    const races = RACE_LIST;
+    const races = RACE_LIST.filter(isUnlocked);
+    const locked = RACE_LIST.filter(r => !isUnlocked(r));
     this.root.innerHTML = `
       <div class="create-screen">
         <div class="topbar">
@@ -229,13 +374,22 @@ export class Game {
             <button class="segbtn ${c.mode === 'manual' ? 'on' : ''}" data-mode="manual">✏️ Ручная</button>
           </div>
           ${c.mode === 'manual' ? `
-            <label class="field"><span>Имя</span><input id="c-name" value="${esc(c.name)}" placeholder="Имя"/></label>
+            <label class="field"><span>Имя</span><input id="c-name" maxlength="30" value="${esc(c.name)}" placeholder="Имя"/></label>
+            <label class="field"><span>Фамилия</span><input id="c-surname" maxlength="30" value="${esc(c.surname)}" placeholder="Фамилия рода"/></label>
             <label class="field"><span>Пол</span>
               <select id="c-gender">
                 <option value="f" ${c.gender === 'f' ? 'selected' : ''}>Женский</option>
                 <option value="m" ${c.gender === 'm' ? 'selected' : ''}>Мужской</option>
               </select>
-            </label>` : ''}
+            </label>
+            ${editor(this.design,c.gender)}<label class="field"><span>Особые приметы</span><input id="c-look" maxlength="70" value="${esc(c.appearance)}"/></label>
+            ${this.sameWorld ? `<div>Год рождения · ${this.w!.year}</div>` : `
+            <div class="era-fields">
+              <label class="field"><span>Эпоха</span><select id="c-era">${ERAS.map(e=>`<option value="${e.start}" ${eraOfYear(c.year).id===e.id?'selected':''}>${e.name}</option>`).join('')}</select></label>
+              <label class="field"><span>Год рождения</span><input id="c-year" type="number" min="1200" max="9999" value="${c.year}"/></label>
+            </div>`}
+            <label class="field"><span>Братья и сёстры в семье</span><select id="c-sibs">${[0,1,2,3,4,5].map(i=>`<option ${c.siblings===i?'selected':''}>${i}</option>`).join('')}</select></label>
+` : ''}
           <div class="field-label">Раса</div>
           <div class="race-grid">
             ${races.map((r) => {
@@ -247,6 +401,9 @@ export class Game {
               </button>`;
             }).join('')}
           </div>
+          ${locked.length ? `<details><summary>Закрытые расы · ${locked.length}</summary>${locked.map(r=>`<button disabled class="race-card locked" data-race="${r}">${RACES[r].icon} ${esc(lockHint(r))}</button>`).join('')}</details>` : ''}
+          ${c.race==='hybrid'?this.lines.map((line,i)=>`<label class="field"><span>Линия ${i+1}</span><select id="line${i}">${RACE_LIST.filter(r=>r!=='hybrid'&&isUnlocked(r)).map(r=>`<option value="${r}" ${line===r?'selected':''}>${RACES[r].name}</option>`).join('')}</select></label>`).join(''):''}
+          ${c.race==='dragon'?`<label class="field"><span>Стихия</span><select id="element">${elements.map(x=>`<option ${x===this.element?'selected':''}>${x}</option>`).join('')}</select></label>`:''}
           <label class="field"><span>Регион</span>
             <select id="c-region">
               ${REGIONS.map((r) => `<option value="${r.id}" ${c.region === r.id ? 'selected' : ''}>${r.name}</option>`).join('')}
@@ -255,6 +412,7 @@ export class Game {
           <label class="field"><span>Происхождение</span>
             <select id="c-origin">
               <option value="family" ${c.origin === 'family' ? 'selected' : ''}>Полная семья</option>
+              <option value="mixed" ${c.origin==='mixed'?'selected':''}>Смешанная семья</option>
               <option value="lone" ${c.origin === 'lone' ? 'selected' : ''}>Сирота</option>
               <option value="ancient" ${c.origin === 'ancient' ? 'selected' : ''}>Древний род</option>
               <option value="adopted" ${c.origin === 'adopted' ? 'selected' : ''}>Приёмная семья</option>
@@ -276,10 +434,39 @@ export class Game {
       this.renderCreate();
       this.beep();
     }));
+    this.on('#c-surname','input',e=>{c.surname=(e.target as HTMLInputElement).value;});
+    this.on('#shuffle-face','click',()=>{this.design=generate(String(Math.random()));this.renderCreate();});
+    this.root.querySelectorAll<HTMLInputElement|HTMLSelectElement>('[data-face]').forEach(el=>{
+      el.oninput=()=>{
+        this.design[el.dataset.face as keyof typeof this.design]=Number(el.value);
+        const output=el.parentElement?.querySelector('output');if(output)output.textContent=el.value;
+        this.root.querySelector('#preview')!.innerHTML=draw(this.design,22,120,c.gender);
+      };
+    });
+    this.on('#c-look','input',e=>{c.appearance=(e.target as HTMLInputElement).value;});
+    this.on('#c-sibs','change',e=>{c.siblings=Number((e.target as HTMLSelectElement).value);});
+    this.on('#c-era','change',e=>{
+      c.year=Number((e.target as HTMLSelectElement).value);
+      this.root.querySelector<HTMLInputElement>('#c-year')!.value=String(c.year);
+    });
+    this.on('#c-year','input',e=>{
+      c.year=Number((e.target as HTMLInputElement).value);
+      this.root.querySelector<HTMLSelectElement>('#c-era')!.value=String(eraOfYear(c.year).start);
+    });
     this.on('#c-name', 'input', (e) => { this.create.name = (e.target as HTMLInputElement).value; });
-    this.on('#c-gender', 'change', (e) => { this.create.gender = (e.target as HTMLSelectElement).value as Gender; });
+    this.on('#c-gender', 'change', (e) => { c.gender=(e.target as HTMLSelectElement).value as Gender;
+      const style=this.root.querySelector<HTMLSelectElement>('[data-face="style"]')!;
+      haircuts(c.gender).forEach((name,i)=>style.options[i].text=name);
+      this.root.querySelector<HTMLElement>('#beard-row')!.hidden=c.gender!=='m';
+      this.root.querySelector('#preview')!.innerHTML=draw(this.design,22,120,c.gender); });
     this.on('#c-region', 'change', (e) => { this.create.region = (e.target as HTMLSelectElement).value; });
     this.on('#c-origin', 'change', (e) => { this.create.origin = (e.target as HTMLSelectElement).value; });
+    this.lines.forEach((_,i)=>this.on('#line'+i,'change',e=>{
+      const value=(e.target as HTMLSelectElement).value as RaceId;
+      if(this.lines[1-i]===value)this.lines[1-i]=this.lines[i];
+      this.lines[i]=value;this.renderCreate();
+    }));
+    this.on('#element','change',e=>{this.element=(e.target as HTMLSelectElement).value;});
     this.on('#c-start', 'click', () => this.startNewLife());
   }
 
@@ -291,28 +478,33 @@ export class Game {
       const old = this.w.people.get(this.w.playerId);
       if (old) old.isPlayer = false;
     }
-    const rng = worldRng(w);
     const c = this.create;
-
-    let name = c.name.trim();
-    if (!name) name = c.mode === 'manual' ? 'Искатель' : rng.pick(['Мира', 'Эльза', 'Дарья', 'Аскольд', 'Ратмир', 'Лада', 'Северин', 'Яромир', 'Влада', 'Тарас'][0] ? ['Мира', 'Эльза', 'Дарья', 'Аскольд', 'Ратмир', 'Лада', 'Северин', 'Яромир', 'Влада', 'Тарас'] : ['Мира']);
-
-    const player = makePerson(w, rng, {
-      race: c.race, gender: c.gender, region: c.region, isPlayer: true,
-      name, born: w.year, origin: c.origin,
+    const manual = c.mode === 'manual';
+    if (!this.sameWorld && manual) {
+      if (!Number.isInteger(c.year) || c.year < 1200 || c.year > 9999) { this.toast('Выбери год от 1200 до 9999'); return; }
+      w.year = c.year;
+    }
+    if (!this.sameWorld && loadAutosave() && !window.confirm('Начать новый мир и заменить автосохранение? Ручные слоты сохранятся.')) return;
+    const rng = worldRng(w);
+    const player = makePerson(w,rng,{
+      race:c.race, gender:manual?c.gender:rng.pick(['f','m'] as Gender[]), region:c.region, isPlayer:true,
+      name:manual && c.name.trim() || undefined, surname:manual && c.surname.trim() || undefined,
+      born:w.year, origin:c.origin
     });
-
-    // семья по происхождению
-    if (c.origin === 'family' || c.origin === 'adopted' || c.origin === 'ancient') {
+    if(manual)player.face={...this.design};
+    player.appearance=manual&&c.appearance.trim()||'Без особых примет';
+    if(c.race==='hybrid'){nature(player).origins=[...this.lines];player.secondRace=this.lines[1];}
+    if(c.race==='dragon')nature(player).element=this.element;
+    if (c.origin==='mixed' || c.origin === 'family' || c.origin === 'adopted' || c.origin === 'ancient') {
       const isAdopted = c.origin === 'adopted';
-      const randomRace = (): RaceId => (rng.chance(0.55) ? 'human' : rng.pick(RACE_LIST));
+      const randomRace = (): RaceId => civilian(rng);
       // приёмная семья: родители совершенно случайные (человек или любая другая раса)
       const parentRace: RaceId = isAdopted
         ? randomRace()
-        : (c.race === 'hybrid' ? rng.pick(['human', 'witch'] as RaceId[]) : c.race);
+        : (c.race === 'hybrid' ? this.lines[0] : c.race);
       const motherRace: RaceId = isAdopted
         ? (rng.chance(0.7) ? parentRace : randomRace())
-        : parentRace;
+        : c.race==='hybrid'?this.lines[1]: c.origin==='mixed' ? rng.pick(RACE_START.filter(r=>r!==parentRace)) : parentRace;
       // родители минимум на 16 лет старше игрока (у игрока на рождении 0 лет)
       const father = makePerson(w, rng, { race: parentRace, gender: 'm', region: c.region, born: w.year - rng.range(24, 40) });
       const mother = makePerson(w, rng, { race: motherRace, gender: 'f', region: c.region, born: w.year - Math.max(22, 16) - rng.range(0, 16) });
@@ -321,9 +513,36 @@ export class Game {
         father.surname = player.surname;
         mother.surname = player.surname;
       }
-      w.people.set(father.id, father);
-      w.people.set(mother.id, mother);
+      const pair=(a:Person,b:Person,year:number)=>{
+        a.spouseIds.push(b.id);b.spouseIds.push(a.id);
+        const links=ensureRel(a,b,year);
+        for(const link of [links.a,links.b]){
+          link.met=true;link.knowledge='personal';link.type='spouse';link.affection=75;link.trust=70;
+        }
+        w.marriages++;
+        w.history.push({year,type:'Семья',title:`Брак · ${a.name} и ${b.name}`,text:'Начало семейной ветви.',people:[a.id,b.id]});
+      };
+      pair(father,mother,w.year-5);
+      if(c.origin==='ancient'||c.origin==='mixed'){
+        for(const parent of [father,mother]){
+          const grandpa=makePerson(w,rng,{race:parent.race,gender:'m',born:parent.born-27,region:c.region,surname:parent.surname});
+          const grandma=makePerson(w,rng,{race:parent.race,gender:'f',born:parent.born-25,region:c.region,surname:parent.surname});
+          pair(grandpa,grandma,parent.born-2);
+          parent.parents=[grandpa.id,grandma.id];
+          passSilk(w,parent);
+          for(const elder of [grandpa,grandma]){
+            elder.children.push(parent.id);
+            addRel(parent,elder,parent.born,{trust:45,affection:55});
+            addRel(elder,parent,parent.born,{trust:45,affection:55});
+          }
+          const side=spawnChild(w,rng,grandpa,grandma,{born:parent.born+2,region:c.region});
+          spawnChild(w,rng,side,null,{born:w.year-1,region:c.region});
+        }
+        player.gift={from:father.parents[0],stat:c.origin==='ancient'?'magic':'agility',active:false};
+        w.history.sort((a,b)=>a.year-b.year);
+      }
       player.parents = [father.id, mother.id];
+      if(c.origin!=='adopted')passSilk(w,player);
       father.children.push(player.id);
       mother.children.push(player.id);
       addRel(player, father, w.year, { affection: 45, trust: 40, loyalty: 35 });
@@ -331,7 +550,7 @@ export class Game {
       addRel(father, player, w.year, { affection: 55, loyalty: 45 });
       addRel(mother, player, w.year, { affection: 55, loyalty: 45 });
       // братья/сёстры: 1–3 штуки уже на момент рождения игрока (старше на 0–5 лет)
-      const sibs = rng.range(1, 3);
+      const sibs = manual ? c.siblings : rng.range(1, 3);
       for (let i = 0; i < sibs; i++) {
         spawnChild(w, rng, father, mother, { region: c.region, born: w.year - rng.range(0, 5) });
       }
@@ -344,8 +563,8 @@ export class Game {
       if (c.origin === 'adopted') {
         player.origin = 'приёмная семья';
         player.secrets.push('настоящие родители неизвестны');
-        player.bio.push({ year: w.year, text: `Усыновлён(а) в семью ${father.name} ${father.surname} (${RACES[father.race].name}) и ${mother.name} (${RACES[mother.race].name}).` });
-        recordHistory(w, 'Род', `Приёмная семья: ${player.name} ${player.surname}`, `Родители — ${father.name} (${RACES[father.race].name}) и ${mother.name} (${RACES[mother.race].name}).`, [player.id, father.id, mother.id]);
+        player.bio.push({ year: w.year, text: `Усыновлён(а) в семью ${father.name} ${father.surname} и ${mother.name}.` });
+        recordHistory(w, 'Род', `Приёмная семья: ${player.name} ${player.surname}`, `Родители — ${father.name} и ${mother.name}.`, [player.id, father.id, mother.id]);
       }
     } else if (c.origin === 'lone') {
       player.origin = 'сирота';
@@ -355,19 +574,26 @@ export class Game {
       player.secrets.push('никто не знает, откуда ты');
     }
 
+    if(!this.sameWorld){
+      for(let i=0;i<36;i++)makePerson(w,rng,{gender:rng.chance(.5)?'m':'f',race:civilian(rng),region:i<12?c.region:rng.pick(w.regions).id,born:w.year-rng.range(0,55)});
+    }
     w.playerId = player.id;
     w.playerDead = false;
     ensureDynasty(w, player.surname, w.year, rng);
-    recordHistory(w, 'Рождение', `${player.name} ${player.surname} родился(ась)`, `${RACES[player.race].name}, регион ${c.region}.`, [player.id]);
+    recordHistory(w, 'Рождение', `${player.name} ${player.surname} родился(ась)`, `Место рождения · ${regionNameOf(w,c.region)}.`, [player.id]);
     this.startWorld(w);
   }
 
   private startWorld(w: W): void {
+    restoreUnlocks(w);
     this.w = w;
+    this.dailyQuery='';this.dailyCategory='';this.searchQueries={};
+    seedMarkets(w);
+    w.flags.settlement ??= w.year;
+    this.branch=0; this.showTree=false; this.archiveOpen=false;
     this.rng = worldRng(w);
     this.screen = 'game';
     this.tab = 'life';
-    autosave(w);
     this.renderGame();
   }
 
@@ -376,6 +602,7 @@ export class Game {
     const w = this.w!;
     const p = this.player();
     if (!p || p.died != null) { this.renderDeath(); return; }
+    syncContract(w,p);migrateCompanions(w,p);
     const age = ageOf(w, p);
     const def = RACES[p.race];
     updateGoals(w, p); // выдать/обновить цели жизни
@@ -389,23 +616,25 @@ export class Game {
     this.root.innerHTML = `
       <div class="game">
         <div class="topbar">
-          <button class="avatar" id="g-avatar">${def.icon}</button>
+          <button class="avatar" id="g-avatar" aria-label="Профиль">${portrait(p,w.year,38)}</button>
           <div class="who">
             <div class="who-name">${esc(p.name)} ${esc(p.surname)}</div>
-            <div class="who-sub">${def.name} · ${age} лет · ${def.stages[p.rank] ?? ''} · ${eraOfYear(w.year).name}</div>
+            <div class="who-sub">${def.name} · ${years(age)} · ${def.stages[p.rank] ?? ''} · ${eraOfYear(w.year).name}</div>
           </div>
           <div class="money">
             <div class="money-val">${fmtMoney(p.money)}</div>
             <div class="money-sub">Банк: ${fmtMoney(p.bank)}</div>
           </div>
         </div>
-        <div class="sectionbar" id="g-section">${TABS.find((t) => t.id === this.tab)?.name ?? ''}</div>
+        <div class="sectionbar" id="g-section"><span>${TABS.find(t=>t.id===this.tab)?.name}</span><span>${SEASONS[w.year%4]} · ${w.year} г.</span></div>
         <div class="content" id="g-content">${this.tabHtml(this.tab)}</div>
+        ${vitals(p)}
         <div class="yearbar">
-          <button class="yearbtn" id="g-year">Прожить год · ${w.year + 1}</button>
+          <button class="yearbtn" id="g-year">＋ Прожить год · ${w.year+1}</button>
         </div>
-        <nav class="bottomnav">
+        <nav class="bottomnav" aria-label="Разделы игры">
           ${TABS.map((t) => `<button class="navbtn ${this.tab === t.id ? 'on' : ''}" data-tab="${t.id}"><span>${t.icon}</span>${t.name}</button>`).join('')}
+          <button class="navbtn" id="more"><span>•••</span>Ещё</button>
         </nav>
       </div>`;
 
@@ -422,16 +651,39 @@ export class Game {
     restoreScroll();
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restoreScroll);
 
+    this.root.querySelectorAll<HTMLButtonElement>('[data-appointment]').forEach(button=>button.addEventListener('click',()=>{
+      const {who,appointment,year}=button.dataset;
+      if(!button.isConnected||Number(who)!==w.playerId||Number(year)!==w.year)return;
+      const item=appointments(w,p)[Number(appointment)];
+      if(!item)return;
+      this.tab=item.tab;
+      if(item.tab==='family'){this.archiveOpen=!!item.archive;this.showTree=false;}
+      this.renderGame();
+      const go=()=>{if(this.tab===item.tab&&this.w===w&&p.id===w.playerId)reveal(this.root,item)};
+      if(typeof requestAnimationFrame==='function')requestAnimationFrame(go);else go();
+    }));
     this.root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
       this.beep();
       this.tab = (b as HTMLElement).dataset.tab as TabId;
+      this.root.querySelector('#g-content')!.scrollTop = 0;
       this.renderGame();
       const c2 = this.root.querySelector('#g-content') as HTMLElement | null;
       if (c2) c2.scrollTop = 0; // смена вкладки — к началу
     }));
+    if (['job','assets','world','summary'].includes(this.tab)) {
+      this.root.querySelector('.bottomnav')!.classList.add('expanded');
+      this.root.querySelector('#more')!.innerHTML='<span>⌄</span>Скрыть';
+    }
+    this.on('#more','click',()=>{
+      const nav=this.root.querySelector('.bottomnav')!;
+      const expanded=nav.classList.toggle('expanded');
+      this.root.querySelector('#more')!.innerHTML=expanded?'<span>⌄</span>Скрыть':'<span>•••</span>Ещё';
+    });
+    this.on('#vitals','click',()=>this.renderProfile());
     this.on('#g-avatar', 'click', () => { this.beep(); this.renderProfile(); });
     this.on('#g-year', 'click', () => this.endYear());
     this.bindTabEvents();
+    this.checkpoint();
     this.checkPending();
   }
 
@@ -495,18 +747,23 @@ export class Game {
         <div class="boxtitle" style="color:#ff8a80">🔒 Тюрьма</div>
         <div class="mini" style="color:#f5c6c6">Под стражей до ${p.jailedUntil} г. Активности и переезды закрыты — каждый год тюрьмы даёт свой выбор.</div>
       </div>` : '';
+    const clean=sharedLines(w);
     const log = w.log.slice(-40).reverse().map((l) => {
       const [y, t] = l.split('|');
-      return `<div class="logline"><span>${y}</span>${esc(t)}</div>`;
+      return `<div class="logline"><span>${y}</span>${esc(clean(t??''))}</div>`;
     }).join('');
-    const chronicle = w.playerChronicle.slice(-10).reverse().map((c) => `<div class="logline">${esc(c)}</div>`).join('');
+    const chronicle = w.playerChronicle.slice(-10).map(clean).reverse().map((c) => `<div class="logline">${esc(c)}</div>`).join('');
     return `
       ${jailBanner}
+      ${p.mind?.crisis?mindPanel(w,p):''}
+      ${lawPanel(w,p)}
+      ${agenda(w,p)}
+      ${diary(w,p)}
       ${this.secretFormHtml(w, p)}
       ${this.dynastyHtml(w, p)}
       <div class="box">
         <div class="boxtitle">${def.icon} ${esc(p.name)} ${esc(p.surname)} · ${def.stages[p.rank]}</div>
-        <div class="mini">Место: ${esc(p.location)} · Деньги: ${fmtMoney(p.money)} · Опыт: ${p.stats.level} ур.</div>
+        <div class="mini">Место: ${esc(regionNameOf(w,p.location))} · Деньги: ${fmtMoney(p.money)} · Опыт: ${p.stats.level} ур.</div>
         <div class="traits">${p.traits.map((t) => `<span class="tag">${esc(TRAITS[t]?.name ?? t)}</span>`).join('')}</div>
       </div>
       ${this.statsBars(p)}
@@ -525,11 +782,11 @@ export class Game {
       </div>`;
   }
 
-  private relRow(w: W, p: Person, other: Person): string {
+  private relRow(w: W, p: Person, other: Person, kinLabel?:string): string {
     const rel = getRel(p, other.id);
-    const r = RACES[other.race];
+
     const label = other.died != null ? `† ${other.died - other.born} лет` : `${ageOf(w, other)} лет`;
-    const type = rel?.type && rel.type !== 'stranger' ? rel.type : '';
+    const type = !kinLabel && rel?.type && rel.type !== 'stranger' ? rel.type : '';
     const aff = rel?.affection ?? 0;
     const typeNames: Record<string, string> = {
       friend: 'друг', bestfriend: 'лучший друг', lover: 'возлюбленный', partner: 'партнёр',
@@ -539,10 +796,10 @@ export class Game {
     };
     return `
       <div class="cardrow" data-person="${other.id}">
-        <div class="cicon">${r.icon}</div>
+        ${portrait(other,w.year,40)}
         <div class="cbody">
-          <div class="ctitle">${esc(other.name)} ${esc(other.surname)} ${type ? `<span class="reltag">${typeNames[type] ?? type}</span>` : ''}</div>
-          <div class="csub">${r.name} · ${label}</div>
+          <div class="ctitle">${esc(other.name)} ${esc(other.surname)} ${kinLabel ? `<span class="reltag">${kinLabel}</span>` : ''} ${other.life?.adoptedYear!==undefined&&other.parents.includes(p.id)?'<span class="reltag">приёмный ребёнок</span>':''} ${type ? `<span class="reltag">${typeNames[type] ?? type}</span>` : ''}</div>
+          <div class="csub">${identity(p,other)} · ${label}</div>
           ${rel && rel.met ? `<div class="relbar"><div style="width:${clamp(aff)}%"></div></div>` : ''}
         </div>
         <div class="chev">›</div>
@@ -555,32 +812,60 @@ export class Game {
     const children = kin(p.children);
     const spouses = p.spouseIds.map((id) => personAlive(w, id)).filter((x): x is Person => !!x);
     const exes = p.exIds.map((id) => w.people.get(id)).filter((x): x is Person => !!x);
-    const siblings = parents.flatMap((par) => kin(par.children)).filter((s) => s.id !== p.id);
+    const siblings = kin([...new Set(parents.flatMap(par=>par.children))]).filter(s=>s.id!==p.id);
     const friends = p.rels.filter((r) => r.met && (r.type === 'friend' || r.type === 'bestfriend')).map((r) => w.people.get(r.with)).filter((x): x is Person => !!x && x.died == null);
-    const dead = [...parents, ...children, ...spouses, ...siblings].filter((x) => x.died != null);
+    const family=relatives(w,p);
+    const dead = [...family.values()].map(r=>r.person).filter(x=>x.died!=null);
+    const extra=[...family.values()].filter(r=>r.person.id!==p.id && !r.spouse && r.person.died==null && r.up+r.down>=2 && !(r.up===1 && r.down===1)).map(r=>r.person);
     const section = (title: string, list: Person[]) => list.length ? `
       <div class="sectionbar sub">${title}</div>
-      ${list.map((x) => this.relRow(w, p, x)).join('')}` : '';
+      ${list.map((x) => this.relRow(w, p, x,family.get(x.id)?.label)).join('')}` : '';
 
-    if (this.showTree) {
-      return `
-        <div class="viewbtns"><button class="mbtn small" id="f-list">Список</button>
-          <button class="mbtn small primary" id="f-tree">Древо</button></div>
-        ${this.treeHtml(w, p)}
-        ${this.willHtml(w, p)}`;
-    }
+    const nav=`<div class="viewbtns">
+      <button class="mbtn small ${!this.showTree&&!this.archiveOpen?'primary':''}" id="f-list">Список</button>
+      <button class="mbtn small ${this.showTree?'primary':''}" id="f-tree">Древо</button>
+      <button class="mbtn small ${this.archiveOpen?'primary':''}" id="f-archive">Архив</button></div>`;
+    if(this.showTree)return nav+familyMap(w,p,this.treeZoom,this.branch)+this.willHtml(w,p);
+    if(this.archiveOpen)return nav+benchPanel(w,p,true)+landingPanel(w,p,true)+keyPanel(w,p,true)+archive(w,p);
+    const welcome=p.children.map(id=>{
+      const c=w.people.get(id),m=c?.childMove;
+      if(!c||!m||m.parent!==p.id||c.died!=null)return '';
+      return '<div class="box welcome"><div class="boxtitle">'+esc(c.name+' '+c.surname)+' · новое место</div>'+
+       (m.help?'<p class="mini">Выбрано · '+(m.help==='walk'?'прогулка':'подготовка к школе')+'</p>':
+        (['walk','school'] as const).map(kind=>{
+         const o=helpOffer(w,p,c,kind);if(!o)return '';
+         const label=kind==='walk'?'Прогуляться · настроение +5, доверие +2 при совместной жизни':'Подготовиться к школе · интеллект +3, настроение +2';
+         return '<p class="mini">'+label+'</p><button class="mbtn small" data-help-move="'+o.key+'" '+(o.reason?'disabled':'')+'>'+
+          (kind==='walk'?'Гулять':'Заниматься · '+fmtMoney(o.cost))+' · −'+o.energy+' энергии</button> '+esc(o.reason);
+        }).join(''))+'<p class="mini">Итог в '+(m.year+1)+' году. Один выбор на ребёнка.</p></div>';
+    }).join('');
+    const meetings = w.history.filter(event => (event.type === FAMILY_EVENT||event.type===SETTLING) && event.people.includes(p.id)).slice(-6).reverse();
+    const familyNews = meetings.length ? `<details class="box" open data-family-news>
+      <summary>Семейные встречи и письма</summary>
+      ${meetings.map(event => `<div class="mini">${event.year} · ${esc(historyText(event,w))}</div>`).join('')}
+    </details>` : '';
+
     return `
-      <div class="viewbtns"><button class="mbtn small primary" id="f-list">Список</button>
-        <button class="mbtn small" id="f-tree">Древо</button></div>
-      ${section('Родители', parents)}
+      ${nav}
+      ${searchBox("Найти родственника")}
+      ${welcome}
+      ${benchPanel(w,p)}
+      ${landingPanel(w,p)}
+      ${guideInbox(w,p)}
+      ${glassPanel(w,p)}
+      ${signPanel(w,p)}
+      ${familyNews}
+      ${this.willHtml(w,p)}
+      ${section('Родители', parents.filter(x=>x.died==null))}
       ${section('Супруг(а)', spouses)}
       ${spouses.length && ageOf(w, p) >= 16 && ageOf(w, p) <= 45 ? `<div class="row-actions"><button class="mbtn small" data-act="trybaby">👶 Попытаться зачать ребёнка (с 16 лет, шанс в год)</button></div>` : ''}
-      ${section('Дети', children)}
-      ${section('Братья и сёстры', siblings)}
-      ${section('Друзья', friends)}
-      ${section('Бывшие', exes)}
+      ${adoption(w,p)}
+      ${section('Дети', children.filter(x=>x.died==null))}
+      ${section('Братья и сёстры', siblings.filter(x=>x.died==null))}
+      ${section('Другие родственники',extra)}
+      ${section('Друзья', friends.filter(x=>!family.has(x.id)&&!p.exIds.includes(x.id)))}
+      ${section('Бывшие', exes.filter(x=>!family.has(x.id)))}
       ${section('Покинувшие мир', dead)}
-      ${this.willHtml(w, p)}
       ${!parents.length && !children.length && !spouses.length ? '<div class="empty">Семья ещё не создана.</div>' : ''}`;
   }
 
@@ -588,27 +873,29 @@ export class Game {
     const age = ageOf(w, p);
     const sch = SCHOOLS.find((s) => s.id === p.school);
     const job = JOBS.find((j) => j.id === p.job);
+    const employed=employmentOf(w,p);
     const eduBlock = sch ? `
       <div class="box"><div class="boxtitle">Учёба</div>
-        <div class="mini">${esc(sch.name)} · год ${age - 6 + 1}/${sch.years}</div></div>`
+        <div class="mini">${esc(sch.name)} · год ${Math.min(sch.years,age-Number(w.flags['schoolAge_'+p.id]??6)+1)}/${sch.years}</div></div>`
       : p.education ? `<div class="box"><div class="boxtitle">Образование</div><div class="mini">${esc(p.education)}</div></div>` : '';
 
-    const schoolRows = SCHOOLS.filter((s) => !p.school && age >= 6 && age < 26 && !p.education).map((s) => `
+    const schoolRows = SCHOOLS.filter((s) => !p.school && age >= 6 && !p.certificates?.includes(s.id) && p.education!==s.name && (s.id==='evermore'||s.id==='university'||(age<18&&!p.education))).map((s) => `
       <div class="cardrow" data-school="${s.id}">
         <div class="cicon">🎓</div>
         <div class="cbody"><div class="ctitle">${esc(s.name)}</div>
-          <div class="csub">${s.years} лет · ${s.cost ? fmtMoney(s.cost) : 'бесплатно'}</div></div>
+          <div class="csub">${schoolGate(w,p,s.id)?'🔒 '+schoolGate(w,p,s.id)+' · ':''}${s.years} лет · ${s.cost ? fmtMoney(s.cost) : 'бесплатно'}</div></div>
         <div class="chev">›</div>
       </div>`).join('');
 
-    const availJobs = JOBS.filter((j) => (!j.races || j.races.includes(p.race)) && j.minLevel <= Math.max(1, p.stats.level) && j.id !== p.job);
-    const jobRows = age >= 16 ? availJobs.map((j) => {
-      const gate = j.repReq && (p.rep[j.repReq.axis] ?? 0) < j.repReq.min ? j.repReq.label : null;
+    const availJobs = JOBS.filter((j) => !j.profile && (!['alchemist','teacher','hunter'].includes(j.id)||secretAccess(p)) && (!j.races || j.races.includes(p.race)) && (!j.id.startsWith('local_')||j.id==='local_'+p.location) && j.id !== p.job);
+    const jobRows = age >= 16 && !p.school && !employed ? availJobs.map((j) => {
+      const gate=jobGate(w,p,j);
+      const period=j.firstYear ? ` · ${j.lastYear ? j.firstYear+'–'+j.lastYear : 'с '+j.firstYear} г.` : '';
       return `
       <div class="cardrow ${gate ? 'off' : ''}" data-job="${j.id}">
         <div class="cicon">💼</div>
         <div class="cbody"><div class="ctitle">${esc(j.name)}</div>
-          <div class="csub">${gate ? '🔒 ' + esc(gate) : `${esc(j.desc)} · ${fmtMoney(j.pay)}/год`}</div></div>
+          <div class="csub">${gate ? '🔒 ' + esc(gate) : `${esc(j.desc)} · ${fmtMoney(pay(w,p,j,0))}/год${period}`}</div></div>
         <div class="chev">${gate ? '🔒' : '›'}</div>
       </div>`;
     }).join('') : '';
@@ -616,47 +903,30 @@ export class Game {
     return `
       <div class="box">
         <div class="boxtitle">Карьера</div>
-        <div class="kv"><span>Должность</span><b>${job ? esc(job.name) + (p.careerLevel ? ` · ур.${p.careerLevel}` : '') : 'безработный'}</b></div>
-        <div class="kv"><span>Доход</span><b>${job ? fmtMoney(Math.round(job.pay * (1 + p.careerLevel * 0.4))) : '—'}</b></div>
+        <div class="kv"><span>Должность</span><b>${employed?roles[employed.employee.role].name:job ? esc(job.name) + (p.careerLevel ? ` · ур.${p.careerLevel}` : '') : 'безработный'}</b></div>
+        <div class="kv"><span>Прошлый оклад</span><b>${fmtMoney(Number(w.flags['income_'+p.id]??0))}</b></div>
+        <div class="kv"><span>Прогноз за год</span><b>${employed?fmtMoney(staffWage(w,employed.employee)):job ? fmtMoney(pay(w,p,job)) : '—'}</b></div>
         <div class="kv"><span>Уровень</span><b>${p.stats.level}</b></div>
       </div>
-      ${eduBlock}
+      ${employmentView(w,p)}${teamPanel(w,p)}${desk(w,p,job)}${workplace(w,p)}${board(w,p)}${eduBlock}${schoolLife(w,p,esc)}${courses(w,p)}
       ${age >= 65 && p.job ? `<div class="sectionbar sub">Пенсия</div>
         <div class="cardrow" data-act="retire"><div class="cicon">🪑</div>
           <div class="cbody"><div class="ctitle">Выйти на пенсию</div>
-          <div class="csub">Годовой доход $${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)} без работы</div></div>
+          <div class="csub">Годовой доход ${fmtMoney(pensionOf(p))} без работы</div></div>
           <div class="chev">›</div></div>` : ''}
       ${w.flags[`retired_${p.id}`] === true ? `<div class="sectionbar sub">Пенсия</div>
         <div class="box"><div class="boxtitle">🪑 Заслуженный отдых</div>
-        <div class="kv"><span>Годовой доход</span><b>$${fmtMoney(1200 + (p.careerLevel ?? 0) * 900)}</b></div>
+        <div class="kv"><span>Годовой доход</span><b>${fmtMoney(pensionOf(p))}</b></div>
         <div class="mini muted">Можно вернуться к работе — найм отменяет пенсию.</div></div>` : ''}
       ${schoolRows ? `<div class="sectionbar sub">Обучение</div>${schoolRows}` : ''}
-      ${jobRows ? `<div class="sectionbar sub">Вакансии</div>${jobRows}` : ''}
-      ${!schoolRows && !jobRows && !(age >= 65 && p.job) && w.flags[`retired_${p.id}`] !== true ? '<div class="empty">Свободных вакансий нет — прокачивай характеристики.</div>' : ''}`;
+      ${jobRows ? `<div class="sectionbar sub">Местные и традиционные вакансии</div>${jobRows}` : ''}
+      ${!schoolRows && !jobRows && !employed && !(age >= 65 && p.job) && w.flags[`retired_${p.id}`] !== true ? '<div class="empty">Свободных вакансий нет — прокачивай характеристики.</div>' : ''}`;
   }
 
   private activitiesHtml(w: W, p: Person): string {
     const def = RACES[p.race];
     const age = ageOf(w, p);
-    const abilityRows = def.abilities.map((ab) => {
-      const known = p.abilities.includes(ab.id);
-      const locked = ab.unlockLevel > p.rank;
-      const cd = (w.flags[`cd_${p.id}_${ab.id}`] as number) ?? 0;
-      const onCd = w.year < cd;
-      const costGauge = ab.cost.gauge ? def.gauges.find((g) => g.id === ab.cost.gauge) : null;
-      const gval = ab.cost.gauge ? (p.gauges[ab.cost.gauge] ?? 0) : 0;
-      const disabled = !known || locked || onCd || (costGauge && gval < ab.cost.amount);
-      return `
-        <div class="cardrow ${disabled ? 'off' : ''}" data-ability="${ab.id}">
-          <div class="cicon">✨</div>
-          <div class="cbody">
-            <div class="ctitle">${esc(ab.name)}</div>
-            <div class="csub">${esc(ab.desc)}${locked ? ` · ранг ${ab.unlockLevel}` : onCd ? ` · кулдаун ${cd - w.year} г.` : costGauge ? ` · −${ab.cost.amount} ${esc(costGauge.name)}` : ''}</div>
-          </div>
-          <div class="chev">${known && !locked ? '›' : '🔒'}</div>
-        </div>`;
-    }).join('');
-
+    const abilityRows=abilityList(w,p);
     const selfImprove = `
       <div class="cardrow" data-act="train"><div class="cicon">🏃</div>
         <div class="cbody"><div class="ctitle">Тренировка</div><div class="csub">Сила, ловкость, выносливость</div></div><div class="chev">›</div></div>
@@ -674,14 +944,14 @@ export class Game {
         <div class="cbody"><div class="ctitle">Волонтёрство</div><div class="csub">−$500 · репутация среди людей</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="nightlife"><div class="cicon">🌙</div>
         <div class="cbody"><div class="ctitle">Ночная жизнь</div><div class="csub">Настроение, знакомства, подозрение</div></div><div class="chev">›</div></div>
-      <div class="cardrow" data-act="steal"><div class="cicon">🕵️</div>
-        <div class="cbody"><div class="ctitle">Кража</div><div class="csub">Ловкость против закона</div></div><div class="chev">›</div></div>
+      ${age>=18?`<div class="cardrow" data-act="steal"><div class="cicon">🕵️</div>
+        <div class="cbody"><div class="ctitle">Кража</div><div class="csub">Риск уголовного дела и штрафа</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="gamble"><div class="cicon">🎲</div>
-        <div class="cbody"><div class="ctitle">Казино</div><div class="csub">Риск и удача</div></div><div class="chev">›</div></div>
+        <div class="cbody"><div class="ctitle">Казино</div><div class="csub">Риск и удача</div></div><div class="chev">›</div></div>`:''}
       <div class="cardrow" data-act="heal"><div class="cicon">🩺</div>
         <div class="cbody"><div class="ctitle">Лечебница</div><div class="csub">Восстановить здоровье (−$1000)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="travel"><div class="cicon">🧭</div>
-        <div class="cbody"><div class="ctitle">Путешествие</div><div class="csub">Сменить регион (−$500, с транспортом −$100)</div></div><div class="chev">›</div></div>
+        <div class="cbody"><div class="ctitle">Путешествие</div><div class="csub">Сменить регион (−$500, с исправным транспортом −$100)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="legend"><div class="cicon">🗺️</div>
         <div class="cbody"><div class="ctitle">Искать по легенде</div><div class="csub">−$1000 · шанс артефакта (риск искажений)</div></div><div class="chev">›</div></div>
       <div class="cardrow" data-act="found"><div class="cicon">⚑</div>
@@ -715,10 +985,34 @@ export class Game {
         })()}` : '';
 
     return `
+      ${mindPanel(w,p)}
+      ${medicinePanel(w,p)}
+      ${everydayPanel(w,p)}
+      ${echoPanel(w,p)}
+      ${hearingPanel(w,p)}
+      ${sealPanel(w,p)}
+      ${colonyPanel(w,p)}
+      ${shoalInbox(w,p)}
+      ${bookmarkInbox(w,p)}
+      ${witnessInbox(w,p)}
+      ${songPanel(w,p)}
+      ${wingsPanel(w,p)}
+      ${dawnPanel(w,p)}
+      ${lanternPanel(w,p)}
+      ${marginPanel(w,p)}
+      ${firePanel(w,p)}
+      ${secondPanel(w,p)}
+      ${pledgePanel(w,p)}
+      ${circlePanel(w,p)}
+      ${dialPanel(w,p)}
+      ${natureView(w,p,esc)}
       <div class="sectionbar sub">${def.icon} Способности (${def.name})</div>
       ${abilityRows || '<div class="empty">У твоей природы пока нет открытых способностей.</div>'}
       ${vocation}
       <div class="sectionbar sub">Занятия</div>
+      <div class="cardrow" data-act="rest"><div class="cicon">🌙</div><div class="cbody"><div class="ctitle">Отдохнуть</div><div class="csub">Энергия +40 · настроение +5 · раз в год</div></div><div class="chev">›</div></div>
+      ${clinic(w,p)}
+      ${famePanel(w,p)}
       ${age < 6 ? kidActs : selfImprove}`;
   }
 
@@ -727,7 +1021,8 @@ export class Game {
     const statVal = m.stat ? (((p.stats as unknown as Record<string, number>)[m.stat] ?? 40)) : 40;
     const friends = p.rels.filter((r) => r.met && (r.type === 'friend' || r.type === 'bestfriend')).length;
     const friendBonus = m.id === 'friends' ? Math.min(0.3, friends * 0.05) : 0;
-    return Math.min(0.9, m.base + statVal / 400 + friendBonus);
+    const impression=introduction(p,this.w!.year)*(m.id==='friends'?.25:1);
+    return Math.max(.1,Math.min(.9,m.base+statVal/400+friendBonus+impression));
   }
 
   /** Начать отношения выбранным способом: познакомить с совпадающим по ориентации кандидатом. */
@@ -754,7 +1049,7 @@ export class Game {
       for (const par of p.parents) for (const sib of (w.people.get(par)?.children ?? [])) kin.add(sib);
       const cand = [...w.people.values()].filter((o) =>
         o.id !== p.id && o.died == null && !kin.has(o.id) && o.spouseIds.length === 0 &&
-        ageOf(w, o) >= 16 && Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
+        ageOf(w, o) >= 16 && !this.isCloseRelative(p,o) && Math.abs(o.born - p.born) <= (Math.min(ageOf(w,p),ageOf(w,o))<18 ? 1 : 30) && orientationOk(p, o));
       const fresh = cand.filter((o) => { const r = getRel(p, o.id); return !r?.met || (r.affection < 55 && r.type !== 'lover' && r.type !== 'spouse'); });
       let other: Person | null = fresh.length ? this.rng.pick(fresh) : null;
       if (!other) {
@@ -762,9 +1057,9 @@ export class Game {
           : p.orientation === 'homo' ? p.gender
           : (this.rng.chance(0.5) ? 'm' : 'f');
         const o = makePerson(w, this.rng, {
-          race: p.race === 'hybrid' ? 'human' : p.race,
+          race: civilian(this.rng),
           gender,
-          born: Math.min(p.born + this.rng.range(-8, 8), w.year - 16),
+          born: ageOf(w,p)<18 ? p.born : Math.min(p.born + this.rng.range(-8, 8), w.year - 18),
           region: p.location,
         });
         o.orientation = p.orientation;
@@ -772,7 +1067,7 @@ export class Game {
         other = o;
       }
       addRel(p, other, w.year, { affection: 35, attraction: 50, trust: 15 });
-      addRel(other, p, w.year, { affection: 30, attraction: 45, trust: 10 });
+      addRel(other, p, w.year, { affection: 30+appeal(p,other,w.year), attraction: 45+appeal(p,other,w.year), trust: 10 });
       const ra = p.rels.find((r) => r.with === other!.id);
       const rb = other.rels.find((r) => r.with === p.id);
       if (ra && (ra.type === 'stranger' || ra.type === 'acquaintance')) ra.type = 'crush';
@@ -792,7 +1087,7 @@ export class Game {
     const factions = [...w.factions.values()].sort((a, b) => b.power - a.power);
     const myF = p.factionId != null ? w.factions.get(p.factionId) : null;
     const known = p.rels.filter((r) => r.met).map((r) => w.people.get(r.with)).filter((x): x is Person => !!x && x.died == null)
-      .sort((a, b) => (getRel(p, b.id)?.affection ?? 0) - (getRel(p, a.id)?.affection ?? 0)).slice(0, 20);
+      .sort((a, b) => (getRel(p, b.id)?.affection ?? 0) - (getRel(p, a.id)?.affection ?? 0));
 
     // ── знакомства: способы зависят от эпохи ──
     const eraIdx = ERAS.indexOf(eraOfYear(w.year));
@@ -811,6 +1106,7 @@ export class Game {
     }).join('');
 
     return `
+      ${searchBox("Найти знакомого")}
       <div class="sectionbar sub">💗 Начать отношения</div>
       <div class="box">
         <div class="kv"><span>Ориентация</span><b>${orLabel}</b></div>
@@ -824,6 +1120,10 @@ export class Game {
         <div class="mini">${esc(myF.ideology)}</div>
         <div class="kv"><span>Ранг</span><b>${esc(myF.ranks[p.factionRank] ?? '—')}</b></div>
         <div class="kv"><span>Мощь</span><b>${myF.power}</b></div>
+        <div class="kv"><span>Казна</span><b>${fmtMoney(myF.treasury??2000)}</b></div>
+        <div class="mini">Союзы · ${myF.allies?.map(id=>esc(w.factions.get(id)?.name??'')).join(', ')||'нет'}</div>
+        <div class="mini">Земли · ${w.regions.filter(r=>r.factionKey===myF.key).map(r=>esc(r.name)).join(', ')||'нет'}</div>
+        ${myF.leaderId===p.id?'<button class="mbtn small" data-tab="world">Управлять на карте</button>':'<button class="mbtn small" data-contest>Выборы главы · высший ранг и влияние 45+</button>'}
         <div class="row-actions">
           <button class="mbtn small" data-fact="mission">Задание</button>
           <button class="mbtn small danger" data-fact="leave">Покинуть</button>
@@ -838,6 +1138,7 @@ export class Game {
         </div>` : ''}
       </div>` : ''}
       <div class="sectionbar sub">Фракции мира</div>
+      ${peaceNotice(w)}
       ${factions.map((f) => `
         <div class="cardrow" data-faction="${f.id}">
           <div class="cicon">⚑</div>
@@ -850,21 +1151,13 @@ export class Game {
   }
 
   private assetsHtml(w: W, p: Person): string {
-    const props = p.properties.map((id) => {
-      for (const list of Object.values(PROPERTY_CATALOG)) {
-        const found = list.find((x) => x.id === id);
-        if (found) return found;
-      }
-      return null;
-    }).filter((x): x is NonNullable<typeof x> => !!x);
+    const props = ownedAssets(w,p);
     const arts = p.artifacts.map((id) => w.artifacts.get(id)).filter((a) => a != null);
-    const income = props.reduce((s, x) => s + x.income, 0);
-    const eraIdx = ERAS.indexOf(eraOfYear(w.year));
-    const eraOk = (x: { eraFrom?: number; eraTo?: number }) =>
-      eraIdx >= (x.eraFrom ?? 0) && (x.eraTo == null || eraIdx <= x.eraTo);
+    const income = props.reduce((s, a) => s + assetIncome(w,a), 0);
+    const eraOk = (x: import('./types').Property) => !x.eventOnly&&canBuyNew(w.year,x);
     const homeRegion = w.regions.find((r) => r.id === p.location);
-    const hasHome = props.some((pr) => pr.region === p.location && pr.kind !== 'vehicle' && pr.kind !== 'collection');
-    const lifeCost = Math.round((200 + (homeRegion?.wealth ?? 50) * 3) * eraOfYear(w.year).tech * (hasHome ? 0.6 : 1));
+    const homeOwned = hasHome(w,p);
+    const lifeCost = Math.round((200 + (homeRegion?.wealth ?? 50) * 3) * eraOfYear(w.year).tech * (homeOwned ? 0.6 : 1));
 
     return `
       <div class="box">
@@ -873,7 +1166,7 @@ export class Game {
         <div class="kv"><span>Вклад</span><b>${fmtMoney(p.bank)}</b></div>
         <div class="kv"><span>Ставка банка</span><b>${(eraOfYear(w.year).bankRate * 100).toFixed(1)}% в год</b></div>
         <div class="kv"><span>Доход с имущества</span><b>${fmtMoney(income)}/год</b></div>
-        <div class="kv"><span>Расходы на жизнь</span><b>${fmtMoney(lifeCost)}/год${hasHome ? ' (свой кров)' : ''}</b></div>
+        <div class="kv"><span>Расходы на жизнь</span><b>${fmtMoney(lifeCost)}/год${homeOwned ? ' (свой кров)' : ''}</b></div>
         <div class="row-actions">
           <button class="mbtn small" data-act="deposit">Положить в банк</button>
           <button class="mbtn small" data-act="withdraw">Снять</button>
@@ -883,34 +1176,30 @@ export class Game {
           <button class="mbtn small" data-act="lifestyle">Переключить стиль жизни</button>
         </div>
       </div>
-      <div class="sectionbar sub">Имущество</div>
-      ${props.map((pr) => `
-        <div class="cardrow"><div class="cicon">${pr.icon ?? (pr.kind === 'vehicle' ? '🚗' : pr.kind === 'collection' ? '🖼️' : '🏠')}</div>
-          <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
-            <div class="csub">${pr.region === '__global__' ? 'коллекция/транспорт' : esc(w.regions.find((r) => r.id === pr.region)?.name ?? pr.region)}${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
-          <div class="chev"></div>
-        </div>`).join('') || '<div class="empty">Нет имущества.</div>'}
+      ${annualFinancePanel(p)}
+      ${credit(w,p)}
+      ${searchBox("Найти имущество или товар")}
+      ${offerPanel(w,p)}${aidBook(w,p)}${repairsView(w,p)}${assetPanel(w,p,esc)}
+      ${marketPanel(w,p,esc)}
+      ${businesses(w,p)}
       <div class="sectionbar sub">Купить · ${esc(w.regions.find((r) => r.id === p.location)?.name ?? '')}</div>
       ${(PROPERTY_CATALOG[p.location] ?? []).filter((pr) => !p.properties.includes(pr.id) && eraOk(pr)).map((pr) => `
         <div class="cardrow" data-buy="${pr.id}">
           <div class="cicon">🏗️</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
-            <div class="csub">${fmtMoney(pr.price)}${pr.income ? ` · доход ${fmtMoney(pr.income)}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
+            <div class="csub">${fmtMoney(pr.price)}${pr.income ? ` · доход ${fmtMoney(rent(w,pr.id))}/год` : ''}${propertyEffectText(pr) ? ' · ' + esc(propertyEffectText(pr)) : ''}</div></div>
           <div class="chev">›</div>
         </div>`).join('') || '<div class="empty">В этом регионе нет предложений.</div>'}
-      <div class="sectionbar sub">Всегда в продаже</div>
+      <div class="sectionbar sub">Новые товары · ${w.year} г. · ${esc(eraOfYear(w.year).name)}</div>
       ${(PROPERTY_CATALOG.__global__ ?? []).filter((pr) => !p.properties.includes(pr.id) && eraOk(pr)).map((pr) => `
         <div class="cardrow" data-buy="${pr.id}">
           <div class="cicon">${pr.icon ?? (pr.kind === 'vehicle' ? '🚗' : '🖼️')}</div>
           <div class="cbody"><div class="ctitle">${esc(pr.name)}</div>
-            <div class="csub">${fmtMoney(pr.price)} · ${esc(propertyEffectText(pr))}</div></div>
+            <div class="csub">${fmtMoney(pr.price)} · ${rarities[pr.rarity??'ordinary']} · ${seasonLabel(pr)} г.${pr.seats?' · Мест '+pr.seats:''}${propertyEffectText(pr)?' · '+esc(propertyEffectText(pr)):''}</div></div>
           <div class="chev">›</div>
-        </div>`).join('') || '<div class="empty">Всё куплено.</div>'}
-      <div class="sectionbar sub">Питомцы</div>
-      ${p.pets.length ? p.pets.map((id) => {
-        const pet = PETS.find((x) => x.id === id);
-        return `<div class="cardrow"><div class="cicon">🐾</div><div class="cbody"><div class="ctitle">${esc(pet?.name ?? id)}</div><div class="csub">${esc(pet?.desc ?? '')}</div></div><div class="chev"></div></div>`;
-      }).join('') : '<div class="empty">Питомцев нет — загляни в зоомагазин.</div>'}
+        </div>`).join('') || '<div class="empty">Нет новых предложений в этом году.</div>'}
+      ${shopCalendar(w,esc)}
+      ${companionPanel(w,p)}
       <div class="sectionbar sub">Артефакты</div>
       ${arts.map((a) => `
         <div class="cardrow" data-artifact="${a.id}"><div class="cicon">🏺</div>
@@ -931,6 +1220,10 @@ export class Game {
       .slice(0, 8);
     const raceName = (id: string) => RACES[id as keyof typeof RACES]?.name ?? id;
     return `
+      ${bellInbox(w,p)}
+      ${atlas(w,p,esc)}
+      ${festivalPanel(w,p,esc)}
+      ${keyPanel(w,p)}
       <div class="box"><div class="boxtitle">⏳ ${esc(era.name)}${nextEra ? ` · до ${nextEra.start}` : ''}</div>
         <div class="mini">${esc(era.desc)}</div>
         <div class="mini muted">${esc(era.flavor)}</div>
@@ -966,7 +1259,7 @@ export class Game {
       <div class="sectionbar sub">История мира</div>
       ${hist.map((e) => `
         <div class="histrow"><span class="histyear">${e.year}</span>
-          <div><b>${esc(e.title)}</b><div class="mini">${esc(e.text)}</div></div></div>`).join('') || '<div class="empty">История только начинается.</div>'}`;
+          <div><b>${esc(historyTitle(e,w))}</b><div class="mini">${esc(historyText(e,w))}</div></div></div>`).join('') || '<div class="empty">История только начинается.</div>'}`;
   }
 
   private summaryHtml(w: W, p: Person): string {
@@ -984,9 +1277,10 @@ export class Game {
         <div class="statrow"><span>Оценка</span><div class="statbar"><div class="statfill" style="width:${score.score}%;background:linear-gradient(90deg,#ffd54a,#ff8a65)"></div></div><b>${score.score}</b></div>
         <div class="kv"><span>Знаменитость в мире</span><b>${myPlace > 0 ? `#${myPlace} из ${alive.length}` : '—'}</b></div>
       </div>
+      ${famePanel(w,p)}
       <div class="box">
         <div class="boxtitle">🌟 Знаменитости мира</div>
-        ${fame.slice(0, 5).map((e, i) => `<div class="mini ${e.x.id === p.id ? 'achgot' : ''}">${i + 1}. ${e.x.isPlayer ? '⭐ ' : ''}${esc(e.x.name)} ${esc(e.x.surname)} — ${RACES[e.x.race].icon} известность ${e.f}</div>`).join('') || '<div class="mini">Пока никого.</div>'}
+        ${fame.slice(0, 5).map((e, i) => `<div class="mini ${e.x.id === p.id ? 'achgot' : ''}">${i + 1}. ${e.x.isPlayer ? '⭐ ' : ''}${esc(e.x.name)} ${esc(e.x.surname)} — ◆ известность ${e.f}</div>`).join('') || '<div class="mini">Пока никого.</div>'}
         ${myPlace > 5 ? `<div class="mini achgot">…</div><div class="mini achgot">${myPlace}. ⭐ ты — известность ${fameOf(p)}</div>` : ''}
       </div>
       <div class="box">
@@ -1017,13 +1311,13 @@ export class Game {
       </div>
       <div class="box">
         <div class="boxtitle">📜 Хроника жизни</div>
-        ${w.playerChronicle.slice(-20).reverse().map((c) => `<div class="mini">${esc(c)}</div>`).join('') || '<div class="mini">Пусто.</div>'}
+        ${w.playerChronicle.slice(-20).map(sharedLines(w)).reverse().map((c) => `<div class="mini">${esc(c)}</div>`).join('') || '<div class="mini">Пусто.</div>'}
       </div>
       <div class="box">
         <div class="boxtitle">🩸 Наследники</div>
-        ${p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x)
-          .map((h) => `<div class="mini">${h.died != null ? '†' : '✓'} ${esc(h.name)} ${esc(h.surname)} — ${RACES[h.race].icon} ${RACES[h.race].name}, ${h.died != null ? `умер в ${h.died}` : `${ageOf(w, h)} лет`}${w.wills[String(p.id)] === h.id ? ' · наследник по завещанию' : ''}</div>`)
-          .join('') || '<div class="mini">Пока нет детей.</div>'}
+        ${successors(w,p)
+          .map((h) => `<div class="mini">${h.died != null ? '†' : '✓'} ${esc(h.name)} ${esc(h.surname)} — ${identity(p,h)}, ${h.died != null ? `умер в ${h.died}` : `${ageOf(w, h)} лет`}${w.wills[String(p.id)] === h.id ? ' · наследник по завещанию' : ''}</div>`)
+          .join('') || '<div class="mini">Нет живых наследников.</div>'}
       </div>
       <div class="box">
         <div class="boxtitle">Мир</div>
@@ -1034,6 +1328,7 @@ export class Game {
         <div class="kv"><span>Событий истории</span><b>${w.history.length}</b></div>
         <div class="kv"><span>Фракций</span><b>${w.factions.size}</b></div>
         <div class="row-actions">
+          <button class="mbtn small" id="sum-menu">Главное меню</button>
           <button class="mbtn small" id="sum-save">Сохранить мир</button>
           <button class="mbtn small" id="sum-export">Экспорт JSON</button>
           <button class="mbtn small" id="sum-download">Скачать файл</button>
@@ -1054,56 +1349,26 @@ export class Game {
   }
 
   private secretFormHtml(w: W, p: Person): string {
-    const form = SECRET_FORMS[p.race];
-    if (!form) return '';
-    const got = w.flags[`secret_${p.race}`];
-    if (got) {
-      return `<div class="box secret"><div class="boxtitle">🌑 Секретная форма: ${esc(form.name)}</div>
-        <div class="mini">${esc(form.desc)}</div></div>`;
-    }
-    return `<div class="box secret lockedform"><div class="boxtitle">🔒 Секретная форма</div>
-      <div class="mini">${esc(form.name)}: ${form.conditions.join(' · ')}</div></div>`;
-  }
-
-  /** Родословное древо: 3 поколения вверх и вниз. */
-  private treeHtml(w: W, p: Person): string {
-    const per = (id: number) => w.people.get(id) ?? null;
-    const node = (x: Person | null, rel: string): string => {
-      if (!x) return '';
-      const def = RACES[x.race];
-      return `<div class="treenode ${x.died != null ? 'dead' : ''}" data-person="${x.id}">
-        <span class="tn-icon">${def.icon}</span>
-        <div><b>${esc(x.name)} ${esc(x.surname)}</b><span>${rel} · ${x.died != null ? `† ${x.died}` : `${ageOf(w, x)} лет`}</span></div>
-      </div>`;
-    };
-    const parents = p.parents.map(per).filter((x): x is Person => !!x);
-    const grandparents = parents.flatMap((par) => par.parents.map(per)).filter((x): x is Person => !!x);
-    const siblings = parents.flatMap((par) => par.children.map(per)).filter((x): x is Person => !!x && x.id !== p.id);
-    const spouses = p.spouseIds.map((id) => per(id)).filter((x): x is Person => !!x);
-    const children = p.children.map(per).filter((x): x is Person => !!x);
-    const grandchildren = children.flatMap((c) => c.children.map(per)).filter((x): x is Person => !!x);
-    const row = (title: string, list: Person[], rel: string) => list.length
-      ? `<div class="treerow"><div class="treelabel">${title}</div><div class="treenodes">${list.map((x) => node(x, rel)).join('')}</div></div>` : '';
-    return `
-      <div class="tree">
-        ${row('Прадеды/прабабки', grandparents, 'предок')}
-        ${row('Родители', parents, 'родитель')}
-        ${row('Братья и сёстры', siblings, 'сиблинг')}
-        <div class="treerow self"><div class="treelabel">Ты</div><div class="treenodes">${node(p, 'центр рода')}${spouses.map((x) => node(x, 'супруг(а)')).join('')}</div></div>
-        ${row('Дети', children, 'потомок')}
-        ${row('Внуки', grandchildren, 'потомок')}
-        ${!parents.length && !children.length ? '<div class="mini">Древо пока пусто — заведи семью.</div>' : ''}
-      </div>`;
+    return `<button data-tab="activities" class="nature-link">${RACES[p.race].icon} Природа · ${RACES[p.race].stages[p.rank]} ›<small>${progress(p)} · Открыто форм ${nature(p).forms.length}</small></button>`;
   }
 
   private willHtml(w: W, p: Person): string {
-    const heirs = p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null);
-    const chosenId = w.wills[String(p.id)];
-    const chosen = chosenId != null ? w.people.get(chosenId) : null;
-    if (!heirs.length) return '';
+    const plan=inheritancePlan(w,p);
+    const {primary,valid}=plan;
+    const shops=willShop(p,primary,w);
+    const shares=primary?cashPlan(w,p,plan):undefined;
+    const pets=willPets(p,primary,shares&&estateFood(w,p,shares));
+    const items=willAssets(w,p,primary);
+    if(!primary&&!shops&&!pets&&!items)return '';
     return `<div class="box"><div class="boxtitle">📜 Завещание</div>
-      <div class="mini">Наследник: ${chosen ? `<b>${esc(chosen.name)} ${esc(chosen.surname)}</b>` : 'не назначен (по умолчанию — первый ребёнок)'}</div>
-      <div class="row-actions"><button class="mbtn small" data-act="will">Выбрать наследника</button></div>
+      ${primary?`<div class="mini" data-primary="${primary.id}">${valid?'По завещанию':'По порядку родства'} · <b>${esc(primary.name+' '+primary.surname)}</b> №${primary.id}</div>`:''}
+      ${shops}
+      ${items}
+      ${pets}
+      ${shares?willCash(p,shares):''}
+      ${primary?`
+      <p class="mini">По завещанию выбранный наследник получает 70% денег, остальные дети делят 30%. При споре суд делит деньги поровну. Владения и реликвии переходят главному наследнику. Единственный наследник получает всё.</p>
+      <div class="row-actions"><button class="mbtn small" data-act="will">Выбрать наследника</button></div>`:''}
     </div>`;
   }
 
@@ -1112,37 +1377,406 @@ export class Game {
     const w = this.w!;
     const p = this.player()!;
 
+    this.root.querySelectorAll<HTMLButtonElement>('[data-landing-key]').forEach(button=>button.addEventListener('click',()=>{
+      const {place,year,guest,landingKey}=button.dataset;
+      const message=keyAction(w,p,place!,Number(year),Number(guest),landingKey!);
+      this.renderGame();
+      this.toast(message);
+    }));
+    this.on('#festival-join','click',()=>{
+      this.toast(joinFestival(w,p));
+      this.renderGame();
+    });
+
+    const dailySearch=this.root.querySelector<HTMLInputElement>('#daily-search');
+    const dailyFilter=this.root.querySelector<HTMLSelectElement>('#daily-filter');
+    if(dailySearch)dailySearch.value=this.dailyQuery;
+    if(dailyFilter)dailyFilter.value=this.dailyCategory;
+    const filterDaily=()=>{
+      const q=this.dailyQuery.toLowerCase().trim(),group=this.dailyCategory;
+      this.root.querySelectorAll<HTMLElement>('[data-daily-card]').forEach(el=>{el.hidden=!(el.textContent??'').toLowerCase().includes(q)||!!group&&el.dataset.dailyGroup!==group;});
+      this.root.querySelectorAll<HTMLDetailsElement>('[data-daily-section]').forEach(el=>{el.hidden=Array.from(el.querySelectorAll<HTMLElement>('[data-daily-card]')).every(c=>c.hidden);if((q||group)&&!el.hidden)el.open=true;});
+    };
+    this.on('#daily-search','input',e=>{this.dailyQuery=(e.target as HTMLInputElement).value;filterDaily();});
+    this.on('#daily-filter','change',e=>{this.dailyCategory=(e.target as HTMLSelectElement).value;filterDaily();});
+    if(dailySearch&&(this.dailyQuery||this.dailyCategory))filterDaily();
+    const search=this.root.querySelector<HTMLInputElement>('#every-search');
+    const searchList=()=>{
+      const q=(this.searchQueries[this.tab]??'').toLowerCase().trim();
+      const sel=this.tab==='assets'?'.asset-card,[data-buy]':'[data-person]';
+      this.root.querySelectorAll<HTMLElement>(sel).forEach(el=>{el.hidden=!(el.textContent??'').toLowerCase().includes(q);});
+    };
+    if(search){search.value=this.searchQueries[this.tab]??'';if(search.value)searchList();}
+    this.on('#every-search','input',e=>{this.searchQueries[this.tab]=(e.target as HTMLInputElement).value;searchList();});
+    this.root.querySelectorAll<HTMLElement>('[data-daily]').forEach(el=>el.addEventListener('click',()=>{
+      const id=el.dataset.daily!,choice=(this.root.querySelector('[data-daily-choice="'+id+'"]') as HTMLSelectElement|null)?.value;
+      this.toast(activity(w,p,id,choice));this.renderGame();
+    }));
+    this.root.querySelectorAll<HTMLElement>('[data-asset-name]').forEach(el=>el.addEventListener('click',()=>{
+      const id=Number(el.dataset.assetName),old=p.assetRecords?.find(a=>a.id===id);
+      const n=window.prompt('Имя вещи (до 40 символов)',old?.nickname??'');
+      if(n!==null){this.toast(renameAsset(w,p,id,n));this.renderGame();}
+    }));
+
     this.root.querySelectorAll('[data-person]').forEach((el) => el.addEventListener('click', () => {
       const id = parseInt((el as HTMLElement).dataset.person!, 10);
       this.renderPersonCard(id);
     }));
 
-    this.on('#f-tree', 'click', () => { this.showTree = true; this.beep(); this.renderGame(); });
-    this.on('#f-list', 'click', () => { this.showTree = false; this.beep(); this.renderGame(); });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-bench]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {place,year,from,bench}=button.dataset;
+      const message=benchAnswer(w,p,place!,Number(year),Number(from),bench!);
+      this.renderGame();
+      this.toast(message);
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-landing]').forEach(button=>button.addEventListener('click',()=>{
+      const {place,year,landing}=button.dataset;
+      const target=button.closest('details')?.querySelector('select');
+      const message=landingAction(w,p,place!,Number(year),landing!,Number(target?.value));
+      this.renderGame();
+      const panel=[...this.root.querySelectorAll<HTMLDetailsElement>('[data-landing-home]')].find(x=>x.dataset.landingHome===place);
+      if(panel)panel.open=true;
+      this.toast(message);
+    }));
+    this.on('#f-tree','click',()=>{this.showTree=true;this.archiveOpen=false;this.renderGame();});
+    this.root.querySelectorAll<HTMLElement>('[data-help-move]').forEach(el=>el.addEventListener('click',()=>{
+      this.toast(helpMove(w,p,el.dataset.helpMove!));this.renderGame();
+    }));
+    this.on('#f-archive','click',()=>{this.archiveOpen=true;this.showTree=false;this.renderGame();});
+    this.on('#kin-me','click',()=>this.renderProfile());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-guide-answer]').forEach(button=>button.addEventListener('click',()=>{
+      const {guideAnswer,who,start}=button.dataset;
+      this.toast(answerGuide(w,p,Number(who),Number(start),guideAnswer!));
+      this.renderGame();
+    }));
+    bindGlass(this.root,w,p,msg=>{this.toast(msg);this.renderGame();});
+    bindLessons(this.root);
+    bindChronicle(this.root,w,p);
+    this.on('#kin-search','input',e=>{
+      const q=(e.target as HTMLInputElement).value.toLowerCase().trim();
+      let count=0;
+      this.root.querySelectorAll<HTMLElement>('[data-archive]').forEach(row=>{
+        row.hidden=!(row.textContent??'').toLowerCase().includes(q);
+        if(!row.hidden)count++;
+      });
+      this.root.querySelector<HTMLElement>('#kin-empty')!.hidden=count!==0;
+    });
+    this.on('#kin-branch','change',e=>{this.branch=Number((e.target as HTMLSelectElement).value);this.renderGame();});
+    for(const [id,delta] of [['kin-in',25],['kin-out',-25],['kin-reset',0]] as const){
+      this.on('#'+id,'click',()=>{this.treeZoom=delta?clamp(this.treeZoom+delta,50,150):100;this.renderGame();});
+    }
+    const panel=this.root.querySelector<HTMLElement>('#kin-window');
+    const me=this.root.querySelector<HTMLElement>('#kin-me');
+    if(panel&&me){
+      panel.scrollLeft=(me.offsetLeft+73)*this.treeZoom/100-panel.clientWidth/2;
+      panel.scrollTop=(me.offsetTop+48)*this.treeZoom/100-panel.clientHeight/2;
+    }
+    this.on('#f-list', 'click', () => { this.showTree = false; this.archiveOpen=false; this.beep(); this.renderGame(); });
 
+    for(const [attr,action] of [
+      ['medical',medicalAction],['work',workAction],['study-life',studyAction],['loan',loanAction],['health-life',healthAction],['sell-property',sellProperty],['asset-action',manageAsset],['market-list',listAsset],['market-cancel',cancelOffer],['market-buy',buyUsed],['market-bid',bidAsset],
+      ['adopt',(world:W,person:Person,id:string)=>adopt(world,person,Number(id))]
+    ] as const){
+      this.root.querySelectorAll<HTMLElement>('[data-'+attr+']').forEach(el=>el.addEventListener('click',()=>{
+        const id=el.getAttribute('data-'+attr)!;
+        if((attr==='market-buy'||attr==='market-bid'||attr==='sell-property'||attr==='work'&&id==='quit'||attr==='adopt')&&!window.confirm(attr==='market-buy'?'Купить этот экземпляр по указанной цене?':attr==='market-bid'?'Зарезервировать указанную сумму для ставки до следующего года?':attr==='adopt'?'Подтвердить усыновление за $4 000?':attr==='work'?'Уволиться и потерять карьерный уровень?':'Продать это имущество?'))return;
+        const freightPanel=el.closest<HTMLElement>('[data-freight-panel]')?.dataset.freightPanel;
+        this.toast(action(w,p,id));this.renderGame();
+        if(freightPanel)this.root.querySelector<HTMLDetailsElement>('[data-freight-panel="'+freightPanel+'"]')?.setAttribute('open','');
+
+      }));
+    }
+    const carePanel=this.root.querySelector<HTMLDetailsElement>('[data-care-plan]');
+    if(carePanel){
+      const selection=()=>new Set(Array.from(carePanel.querySelectorAll<HTMLInputElement>('[data-care-id]:checked'),el=>Number(el.dataset.careId)));
+      let previous:Set<number>|undefined;
+      const refreshCare=(ids:Set<number>,focus:string)=>{
+        const template=document.createElement('template');
+        template.innerHTML=inheritedCareView(w,p,esc,ids);
+        const updated=template.content.querySelector('details');
+        if(!updated){this.renderGame();return;}
+        carePanel.replaceChildren(...Array.from(updated.childNodes));
+        if(previous){
+          const undo=document.createElement('button');
+          undo.type='button';undo.className='mbtn small';undo.dataset.undoCare='';
+          undo.textContent=ids.size?'Вернуть прежний выбор':'Ничего не подходит · вернуть выбор';
+          carePanel.querySelector('[data-resume-care]')?.before(undo);
+        }
+        carePanel.querySelector<HTMLElement>(focus)?.focus({preventScroll:true});
+      };
+      carePanel.addEventListener('change',event=>{
+        const target=event.target;
+        if(!(target instanceof HTMLInputElement)||!target.dataset.careId)return;
+        previous=undefined;
+        refreshCare(selection(),'[data-care-id="'+target.dataset.careId+'"]');
+      });
+      carePanel.addEventListener('click',event=>{
+        if(event.target instanceof Element&&event.target.closest('[data-fit-care]')){
+          previous=selection();
+          refreshCare(fitInheritedCare(w,p,previous),'[data-undo-care]');
+          return;
+        }
+        if(previous&&event.target instanceof Element&&event.target.closest('[data-undo-care]')){
+          const restore=previous;previous=undefined;
+          refreshCare(restore,'[data-fit-care]');
+          return;
+        }
+        const button=event.target instanceof Element?event.target.closest<HTMLButtonElement>('[data-resume-care]'):null;
+        if(!button||button.disabled)return;
+        const chosen=selection();
+        const warning=carePanel.querySelector('[data-care-warning]')?.textContent?.trim();
+        if(!window.confirm((warning?warning+'\n':'')+'Возобновить ежегодный уход? Выбрано объектов · '+chosen.size+'. '+button.textContent+' со следующего года.'))return;
+        this.toast(resumeCare(w,p,button.dataset.resumeCare!,chosen));this.renderGame();
+      });
+    }
+    this.root.querySelectorAll<HTMLElement>('[data-vet-gift]').forEach(el=>el.addEventListener('click',()=>{
+      this.toast(giveVet(w,p,el.dataset.vetGift!));this.renderGame();
+      this.root.querySelector('[data-vet-help]')?.setAttribute('open','');
+    }));
+    this.root.querySelectorAll<HTMLElement>('[data-food-gift]').forEach(el=>el.addEventListener('click',()=>{
+      this.toast(giveFood(w,p,el.dataset.foodGift!));this.renderGame();
+    }));
+    this.root.querySelectorAll<HTMLElement>('[data-talk-kin]').forEach(el=>el.onclick=()=>{
+      this.toast(replyToKin(w,p,Number(el.dataset.kin),el.dataset.talkKin!));this.renderGame();
+      this.root.querySelector('[data-sign-done]')?.setAttribute('open','');
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-sign-act]').forEach(el=>el.onclick=()=>{this.toast(answerSign(w,p,Number(el.dataset.kin),el.dataset.signAct!));this.renderGame();});
+    this.root.querySelectorAll<HTMLElement>('[data-family-walk]').forEach(el=>el.addEventListener('click',()=>{
+      const id=el.dataset.familyWalk!;
+      const guest=this.root.querySelector<HTMLSelectElement>('#walk-'+id)?.value;
+      this.toast(familyWalk(w,p,id+':'+guest));this.renderGame();
+    }));
+    this.root.querySelectorAll<HTMLElement>('[data-pet-care]').forEach(el=>el.addEventListener('click',()=>{
+      const [id,act]=el.dataset.petCare!.split(':');
+      let name:string|undefined;
+      if(act==='rename'){
+        const value=window.prompt('Новая кличка',p.companions?.find(c=>c.id===Number(id))?.name??'');
+        if(value===null)return;name=value;
+      }
+      if(act==='shelter'&&!window.confirm('Передать питомца в приют? Вернуть его можно через архив в год передачи и следующие два года, если позволяет возраст. Запас корма будет списан.'))return;
+      this.toast(petAction(w,p,Number(id),act,name));checkAchievements(w,p);this.renderGame();
+      if(act==='food-first'||act==='stock-food')this.root.querySelector('[data-pet-forecast]')?.setAttribute('open','');
+    }));
+    this.root.querySelectorAll<HTMLElement>('[data-court]').forEach(el=>el.addEventListener('click',()=>{
+      const choice=el.dataset.court;
+      // The diplomacy panels also carry a numeric court ID. Only a defence button may resolve a case.
+      if(choice!=='accept'&&choice!=='contest'&&choice!=='counsel')return;
+      if(choice==='accept'&&!window.confirm('Признать вину? Решение суда будет окончательным.'))return;
+      this.toast(court(w,p,worldRng(w),choice));checkAchievements(w,p);this.renderGame();
+    }));
+    this.root.querySelectorAll<HTMLElement>('[data-publicity]').forEach(el=>el.addEventListener('click',()=>{
+      this.toast(publicityAction(w,p,el.dataset.publicity!));checkAchievements(w,p);this.renderGame();
+    }));
     // работа / учёба
+    this.root.querySelectorAll('[data-course]').forEach(el=>el.addEventListener('click',()=>{
+      this.toast(tuition(w,p,(el as HTMLElement).dataset.course!));this.renderGame();
+    }));
+    this.root.querySelectorAll<HTMLSelectElement>('[data-order-filter]').forEach(select=>{
+      const shelf=select.closest('[data-order-shelf]')!;
+      const refresh=()=>{
+        shelf.querySelectorAll<HTMLElement>('[data-filters]').forEach(el=>el.hidden=el.dataset.filters![Number(select.value)]!=='1');
+        shelf.querySelectorAll<HTMLElement>('[data-archive-total]').forEach(el=>el.hidden=el.dataset.archiveTotal!==select.value);
+      };
+      select.addEventListener('change',refresh);refresh();
+    });
+    this.root.querySelectorAll<HTMLSelectElement>('[data-priority]').forEach(select=>{
+      const panel=select.closest('[data-procurement]')!;
+      const floor=panel.querySelector<HTMLInputElement>('[data-cash-floor]')!;
+      const checkCash=()=>{
+        const amount=floor.valueAsNumber,ok=Number.isSafeInteger(amount)&&amount>=0;
+        const lines=panel.querySelectorAll<HTMLElement>('[data-low]');
+        let count=0;
+        lines.forEach(line=>{
+          const gap=Math.ceil(amount-Number(line.dataset.low)),debt=Number(line.dataset.newDebt);
+          if(ok&&gap<=0&&!debt)count++;
+          line.textContent=!ok?'':(gap>0?'До запаса не хватает '+fmtMoney(gap):'Запас сохранится')+
+            (debt>0?' · новый долг '+fmtMoney(debt):' · без новых долгов');
+        });
+        panel.querySelector('[data-cash-count]')!.textContent=ok?
+          'Сохранят запас без новых долгов · '+count+' из '+lines.length+'. Проверка не меняет приоритет.':
+          'Введите целую сумму от нуля.';
+      };
+      floor.addEventListener('input',checkCash);checkCash();
+      const refresh=()=>{
+        const list=panel.querySelector('[data-ranked]')!;
+        const cards=Array.from(list.querySelectorAll<HTMLElement>('[data-option]'));
+        const best=panel.querySelector<HTMLElement>('[data-best="'+select.value+'"]')!;
+        panel.querySelectorAll<HTMLElement>('[data-best]').forEach(el=>el.hidden=el!==best);
+        cards.sort((a,b)=>Number(a.dataset.option)-Number(b.dataset.option));
+        list.append(...cards);
+        list.prepend(cards[Number(best.dataset.index)]);
+      };
+      select.addEventListener('change',refresh);refresh();
+    });
+    this.root.querySelectorAll<HTMLDetailsElement>('[data-replace]').forEach(panel=>{
+      const v=p.ventures?.find(v=>v.detail?.id===Number(panel.dataset.replace));
+      if(!v)return;
+      const out=panel.querySelector<HTMLElement>('[data-offers]')!;
+      const external=panel.querySelector<HTMLSelectElement>('[data-external]');
+      const internal=panel.querySelector<HTMLSelectElement>('[data-internal]');
+      const floor=panel.querySelector<HTMLInputElement>('[data-replace-floor]')!;
+      const checkFloor=()=>{
+        const amount=floor.valueAsNumber;
+        out.querySelectorAll<HTMLElement>('[data-minimum]').forEach(line=>{
+          const gap=Math.ceil(amount-Number(line.dataset.minimum));
+          const debt=Number(line.dataset.newDebt);
+          line.querySelector('span')!.textContent=!Number.isSafeInteger(amount)||amount<0?
+            'Введите целую сумму от нуля.':(gap>0?'До запаса не хватает '+fmtMoney(gap):'Запас сохранится')+
+            (debt>0?' · появится долг':' · без новых долгов');
+        });
+      };
+      floor.addEventListener('input',checkFloor);
+      const refresh=()=>{
+        if(!panel.open||!panel.isConnected)return;
+        const a=Number(external?.value),b=Number(internal?.value);
+        const html=replacementTable(w,p,v,a,b);
+        const expanded=!!out.querySelector('[data-unchanged][open]');
+        out.innerHTML=html;
+        if(expanded)out.querySelector('[data-unchanged]')?.setAttribute('open','');
+        checkFloor();
+        out.querySelectorAll<HTMLButtonElement>('[data-appoint]').forEach(button=>button.onclick=()=>{
+          if(!button.isConnected||!panel.open)return;
+          const plan=replacements(w,p,v,a,b);
+          const hire=button.dataset.appoint==='hire';
+          if(!plan||!(hire?plan.hire:plan.move)||html!==replacementTable(w,p,v,a,b)){refresh();return;}
+          this.toast(manageEnterprise(w,p,v,hire?'hire':'role',hire?a:b,plan.role));
+          checkAchievements(w,p);this.renderGame();
+        });
+      };
+      panel.addEventListener('toggle',refresh);
+      external?.addEventListener('change',refresh);internal?.addEventListener('change',refresh);
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-role-orders]').forEach(box=>{
+      const panel=box.closest<HTMLDetailsElement>('[data-role-preview]')!;
+      panel.addEventListener('toggle',()=>{
+        if(panel.open&&panel.isConnected)box.innerHTML=roleContracts(w,p,Number(box.dataset.roleOrders),Number(panel.dataset.rolePreview));
+      });
+    });
+    this.root.querySelectorAll<HTMLSelectElement>('.hiring select[aria-label]').forEach(select=>{
+      const card=select.closest('.hiring')!;
+      const panel=card.querySelector<HTMLDetailsElement>('[data-worker-panel]');
+      const compare=()=>{
+        if(!panel?.open)return;
+        const second=panel.querySelector<HTMLSelectElement>('[data-pair-id]')!;
+        const role=panel.querySelector<HTMLSelectElement>('[data-pair-role]')!;
+        const result=panel.querySelector<HTMLElement>('[data-pair-result]')!;
+        for(const item of Array.from(second.options))item.disabled=item.value===select.value;
+        if(second.value===select.value)second.value=Array.from(second.options).find(o=>!o.disabled)?.value??'';
+        const v=p.ventures?.[Number(card.getAttribute('data-shop-index'))];
+        const render=()=>v?compareWorkers(w,p,v,Number(select.value),Number(second.value),role.value):'';
+        result.innerHTML=render()||'Кандидат больше недоступен.';
+        result.querySelector('[data-use-worker]')?.addEventListener('click',()=>{
+          if(!render()){compare();return;}
+          const old=select.value;
+          select.value=second.value;second.value=old;
+          select.dispatchEvent(new Event('change'));
+        });
+      };
+      panel?.addEventListener('toggle',compare);
+      panel?.addEventListener('change',compare);
+      const refresh=()=>{
+        compare();
+        const comparison=card.querySelector<HTMLElement>('[data-hire-options]')!;
+        const expanded=!!comparison.querySelector('details[open]');
+        comparison.innerHTML=hiringComparison(w,p,Number(card.getAttribute('data-shop-index')),Number(select.value));
+        if(expanded)comparison.querySelector('details')?.setAttribute('open','');
+        card.querySelector('.candidate-info')!.textContent=select.selectedOptions[0]?.dataset.info??'';
+        card.querySelectorAll<HTMLElement>('[data-enterprise]').forEach(button=>{
+          const parts=button.dataset.enterprise!.split(':');
+          parts[2]=select.value;
+          button.dataset.enterprise=parts.join(':');
+        });
+      };
+      select.addEventListener('change',refresh);refresh();
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-enterprise]').forEach(el=>el.addEventListener('click',()=>{
+      const [index,act,target,value]=el.dataset.enterprise!.split(':');
+      const v=p.ventures?.[Number(index)];if(!v)return;
+      const choosing=act==='procure'||act==='temporary';
+      const dropsReserve=v.detail?.order?.reserve&&(act==='supply'&&value==='automatic'||choosing&&!value.startsWith('0_')||act==='restoreSupply'&&v.detail.restoreSupply?.supply==='automatic');
+      if((choosing||dropsReserve||act==='keepSupply'||act==='restoreSupply')&&!window.confirm((dropsReserve?'Резерв второй партии будет снят. Товар станет доступен для розницы. ':'')+(act==='temporary'?'Применить режим до конца заказа?':act==='restoreSupply'?'Вернуть прежние настройки сейчас?':act==='keepSupply'?'Оставить текущий режим после заказа?':'Изменить режим закупок предприятия?')))return;
+      if(act==='familyLesson'&&!window.confirm('Провести семейный урок для сотрудника №'+target+'? Вы потратите 15 энергии, сотрудник — 8. Повторное обучение возможно со следующего года.'))return;
+      if(act==='wholesale'&&!window.confirm(el.textContent+'? Оплата сразу, товар поступит на склад.'))return;
+      if(act==='baseline'&&!window.confirm('Сохранить текущий прогноз для сравнения с результатом? Заменить его в этом договоре нельзя.'))return;
+      if(act==='retain'&&!window.confirm('Подтвердить действие «'+el.textContent+'» для сотрудника №'+target+'?'))return;
+      if(act==='planShifts'&&!window.confirm('Изменить график и оклады сотрудников по предложенному плану?'))return;
+      if(act==='fire'&&!window.confirm('Прекратить договор с сотрудником?'))return;
+      const choice=act==='budget'&&value==='apply'?this.root.querySelector<HTMLInputElement>('#budget-'+v.detail?.id)?.value.trim():value;
+      this.toast(manageEnterprise(w,p,v,act,target?Number(target):undefined,choice||undefined));
+      checkAchievements(w,p);this.renderGame();
+      if(choosing||act==='retain'||act==='baseline')this.root.querySelectorAll('.enterprise-card')[Number(index)]?.querySelector('[data-procurement]')?.setAttribute('open','');
+    }));
+    this.root.querySelector('[data-enterprise-leave]')?.addEventListener('click',()=>{
+      if(!window.confirm('Расторгнуть трудовой договор?'))return;
+      this.toast(leaveEnterprise(w,p));this.renderGame();
+    });
+    this.root.querySelectorAll('[data-biz]').forEach(el=>el.addEventListener('click',()=>{
+      const act=(el as HTMLElement).dataset.biz!;
+      if(act.startsWith('sell_')&&!window.confirm('Продать предприятие? Доход от него прекратится.'))return;
+      this.toast(business(w,p,act));this.renderGame();
+    }));
     this.root.querySelectorAll('[data-school]').forEach((el) => el.addEventListener('click', () => {
       const id = (el as HTMLElement).dataset.school!;
       const s = SCHOOLS.find((x) => x.id === id);
       if (!s) return;
-      if (p.money < s.cost) { this.toast('Не хватает денег'); return; }
-      p.money -= s.cost;
-      p.school = id;
-      w.flags[`schoolAge_${p.id}`] = ageOf(w, p);
-      w.flags[`retired_${p.id}`] = false; // учёба — не пенсия
-      p.bio.push({ year: w.year, text: `Поступил(а) в ${s.name}.` });
-      this.toast(`Поступление: ${s.name}`);
+      if(!schoolGate(w,p,id)&&p.money>=s.cost&&p.job&&!window.confirm('Очное обучение потребует уйти с работы. Поступить?'))return;
+      this.toast(enroll(w,p,id));
       this.beep();
       this.renderGame();
     }));
+    this.on('[data-meet-team]','click',()=>{this.toast(meetTeam(w,p));this.renderGame();});
+    this.root.querySelectorAll<HTMLButtonElement>('[data-home-yes],[data-home-no]').forEach(button=>button.addEventListener('click',()=>{
+      const yes=button.dataset.homeYes!==undefined;
+      if(yes&&!window.confirm('Принять помощь и отремонтировать жильё за счёт родственника?'))return;
+      this.toast(respondHome(w,p,button.dataset.homeYes??button.dataset.homeNo!,yes));this.renderGame();
+    }));
+    bindRepairs(this.root,w,p,msg=>{this.toast(msg);this.renderGame();});
+    const boardEl=this.root.querySelector<HTMLElement>('.career-board');
+    const jobSearch=boardEl?.querySelector<HTMLInputElement>('[data-job-search]');
+    const sector=boardEl?.querySelector<HTMLSelectElement>('[data-sector]');
+    const ready=boardEl?.querySelector<HTMLInputElement>('[data-ready]');
+    let limit=10;
+    const updateJobs=()=>{
+      const list=boardEl?.querySelector<HTMLElement>('[data-vacancies]');
+      if(list)list.innerHTML=listings(w,p,sector?.value,jobSearch?.value,ready?.checked,limit);
+    };
+    for(const input of [jobSearch,sector,ready])input?.addEventListener('input',()=>{limit=10;updateJobs();});
+    const careerClick=(event:Event)=>{
+      const b=(event.target as Element).closest<HTMLButtonElement>('button');
+      if(!b||b.disabled)return;
+      if(b.hasAttribute('data-load-jobs')){limit+=10;updateJobs();return;}
+      const id=b.dataset.apply,act=b.dataset.career;
+      if(!id&&!act)return;
+      const j=JOBS.find(a=>a.id===id);
+      if(j&&(p.job||manualOnly(j))&&!window.confirm(j.name+' · '+(manualOnly(j)?'Участие добровольное. Условия и риски понятны? ':'')+'При успешном найме прежняя работа и её надбавки будут потеряны. Продолжить?'))return;
+      this.toast(id?applyCareer(w,p,id,true):careerAction(w,p,act!));
+      this.renderGame();
+      const next=this.root.querySelector<HTMLInputElement>('[data-job-search]');
+      if(next&&jobSearch&&sector&&ready){
+        next.value=jobSearch.value;
+        this.root.querySelector<HTMLSelectElement>('[data-sector]')!.value=sector.value;
+        this.root.querySelector<HTMLInputElement>('[data-ready]')!.checked=ready.checked;
+        next.dispatchEvent(new Event('input'));
+      }
+    };
+    boardEl?.addEventListener('click',careerClick);
+    this.root.querySelector('[data-desk]')?.addEventListener('click',careerClick);
     this.root.querySelectorAll('[data-job]').forEach((el) => el.addEventListener('click', () => {
       const id = (el as HTMLElement).dataset.job!;
       const jobDef = JOBS.find((x) => x.id === id);
+      if(!jobDef||jobDef.profile)return;
+      if(manualOnly(jobDef)&&!window.confirm('Есть риск уголовного дела. Продолжить?'))return;
+      const reason=jobGate(w,p,jobDef);
+      if(reason){this.toast(reason);return;}
+      w.flags['retired_'+p.id]=false;
       if (jobDef?.repReq && (p.rep[jobDef.repReq.axis] ?? 0) < jobDef.repReq.min) {
         this.toast(`Требование: ${jobDef.repReq.label}`);
         return;
       }
+      if((p.jailedUntil??0)>w.year||w.pending){this.toast('Работа сейчас недоступна');return;}
       p.job = id;
+      if(p.life){delete p.life.work;delete p.life.quitYear;}
       p.careerLevel = 0;
       p.bio.push({ year: w.year, text: `Устроился(лась): ${JOBS.find((j) => j.id === id)?.name}.` });
       this.toast('Ты принят(а) на работу!');
@@ -1151,6 +1785,349 @@ export class Game {
     }));
 
     // способности
+    this.root.querySelectorAll<HTMLButtonElement>('[data-print-scale]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {year,original,printScale:source}=button.dataset;
+      this.natureUpdate(printScale(w,p,Number(year),Number(source),Number(original)));
+      this.root.querySelector('#dragon-pass')?.setAttribute('open','');
+      this.root.querySelector('#scale-print')?.scrollIntoView?.({block:'nearest'});
+    }));
+    const focus=this.root.querySelector<HTMLSelectElement>('#decoy-to');
+    const veil=this.root.querySelector<HTMLElement>('#decoy-choice');
+    if(focus&&veil){
+      focus.addEventListener('change',()=>{veil.innerHTML=decoyOptions(w,p,Number(focus.value));});
+      veil.addEventListener('click',event=>{
+        const button=(event.target as Element).closest<HTMLButtonElement>('[data-decoy]');
+        if(!button?.isConnected||button.disabled)return;
+        const {year,end,target,decoy}=button.dataset;
+        this.natureUpdate(divert(w,p,Number(year),Number(end),Number(target),decoy!));
+        this.root.querySelector('#fox-decoy')?.setAttribute('open','');
+      });
+    }
+    const pass=this.root.querySelector<HTMLSelectElement>('#pass-to');
+    const choices=this.root.querySelector<HTMLElement>('#pass-choices');
+    if(pass&&choices){
+      pass.addEventListener('change',()=>{choices.innerHTML=passChoices(w,p,pass.value);});
+      choices.addEventListener('click',event=>{
+        const button=(event.target as Element).closest<HTMLButtonElement>('[data-pass-mode]');
+        if(!button?.isConnected || button.disabled)return;
+        const {year,from,to,passMode}=button.dataset;
+        this.natureUpdate(crossPass(w,p,Number(year),from!,to!,passMode!));
+        this.root.querySelector('#dragon-pass')?.setAttribute('open','');
+      });
+    }
+    this.root.querySelectorAll<HTMLButtonElement>('[data-breath]').forEach(button=>button.addEventListener('click',()=>{
+      this.natureUpdate(takeBreath(w,p,button.dataset.breath!));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#siren-coast');
+      if(panel)panel.open=true;
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-siren-dive]').forEach(button=>button.addEventListener('click',()=>{
+      this.natureUpdate(exploreCoast(w,p,button.dataset.sirenDive!));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#siren-coast');
+      if(panel)panel.open=true;
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-nest]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {home,start,nest}=button.dataset;
+      const id=Number(button.closest('details')?.querySelector<HTMLSelectElement>('[data-kin]')?.value);
+      const msg=nest==='take'?takeSpindle(w,p,home!,Number(start)):nest==='invite'?inviteColony(w,p,home!,Number(start),id):replyColony(w,p,home!,Number(start),nest!);
+      this.renderGame();this.toast(msg);
+      const box=document.getElementById('colony-'+home) as HTMLDetailsElement|null;
+      if(box){box.open=true;box.scrollIntoView({block:'nearest'});}
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-shoal-find],[data-shoal-read]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {shoalFind,shoalRead,court,year}=button.dataset;
+      const reader=this.root.querySelector<HTMLSelectElement>('#shoal-reader');
+      const message=shoalRead?readChest(w,p,Number(court),Number(year),shoalRead):
+        findChest(w,p,Number(shoalFind),Number(year),Number(reader?.value));
+      this.natureUpdate(message);
+      const box=this.root.querySelector<HTMLDetailsElement>('#shoal-letter');
+      if(box){box.open=true;box.scrollIntoView({block:'nearest'});}
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-tide-pact]').forEach(button=>button.addEventListener('click',()=>{
+      this.natureUpdate(signChart(w,p,Number(button.dataset.court),button.dataset.tidePact!));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#siren-coast');
+      if(panel)panel.open=true;
+    }));
+    this.on('#council-hold','click',()=>{
+      const first=this.root.querySelector<HTMLSelectElement>('#council-member-0');
+      const second=this.root.querySelector<HTMLSelectElement>('#council-member-1');
+      if(!first||!second)return;
+      this.natureUpdate(holdCouncil(w,p,Number(first.value),Number(second.value)));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#hybrid-council');
+      if(panel)panel.open=true;
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-ink]').forEach(button=>button.addEventListener('click',()=>{
+      const {court,year,sides,ink}=button.dataset;
+      const [a,b]=sides!.split(',').map(Number);
+      this.natureUpdate(requestPeace(w,p,Number(court),a,b,Number(year),ink!));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#ink-court');
+      if(panel)panel.open=true;
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-court-debt]').forEach(button=>button.addEventListener('click',()=>{
+      const action=button.dataset.courtDebt;
+      if(action!=='pay'&&action!=='defer')return;
+      this.natureUpdate(settleCourtDebt(w,p,Number(button.dataset.debtIndex),action));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#court-debt');
+      if(panel)panel.open=true;
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-fallen-trial]').forEach(button=>button.addEventListener('click',()=>{
+      this.natureUpdate(takeFallenTrial(w,p,button.dataset.fallenTrial!));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#fallen-trials');
+      if(panel)panel.open=true;
+    }));
+    const updateWeave=(message:string)=>{
+      this.natureUpdate(message);
+      const panel=this.root.querySelector<HTMLDetailsElement>('#weave-shop');
+      if(panel)panel.open=true;
+    };
+    this.on('#weave-open','click',()=>{
+      const client=this.root.querySelector<HTMLSelectElement>('#weave-client');
+      const product=this.root.querySelector<HTMLSelectElement>('#weave-product');
+      if(client&&product)updateWeave(openWeaveOrder(w,p,Number(client.value),product.value));
+    });
+    this.on('#weave-finish','click',()=>updateWeave(closeWeaveOrder(w,p)));
+    this.on('#weave-cancel','click',()=>updateWeave(closeWeaveOrder(w,p,true)));
+    for(const action of ['store','take'] as const){
+      this.on('#cache-'+action,'click',()=>{
+        this.natureUpdate(useCache(w,p,action));
+        const panel=this.root.querySelector<HTMLDetailsElement>('#winter-cache');
+        if(panel)panel.open=true;
+      });
+    }
+    const showFrost=(text:string)=>{
+      this.natureUpdate(text);
+      const panel=this.root.querySelector<HTMLDetailsElement>('#frost-trail');
+      if(panel)panel.open=true;
+    };
+    this.on('#frost-ask','click',()=>{
+      const target=this.root.querySelector<HTMLSelectElement>('#frost-guide');
+      if(target)showFrost(askGuide(w,p,Number(target.value)));
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-frost-path]').forEach(button=>button.addEventListener('click',()=>{
+      const {start,guide,frostPath}=button.dataset;
+      showFrost(chooseTrail(w,p,Number(guide),Number(start),frostPath!));
+    }));
+    const showWarning=(text:string)=>{
+      this.natureUpdate(text);
+      const panel=this.root.querySelector<HTMLDetailsElement>('#banshee-warning');
+      if(panel)panel.open=true;
+    };
+    for(const [selector,fn] of [['#read-vision',readVision],['#warn-resident',giveWarning]] as const){
+      this.on(selector,'click',()=>{
+        const select=this.root.querySelector<HTMLSelectElement>('#warning-target');
+        if(select)showWarning(fn(w,p,Number(select.value)));
+      });
+    }
+    this.root.querySelectorAll<HTMLButtonElement>('[data-vision]').forEach(button=>button.addEventListener('click',()=>{
+      const {vision,target,year}=button.dataset;
+      showWarning(weighVision(w,p,Number(target),Number(year),vision!));
+    }));
+    const guideButton=this.root.querySelector<HTMLButtonElement>('#wolf-guide');
+    if(guideButton){
+      const friend=this.root.querySelector<HTMLSelectElement>('#patrol-partner')!;
+      const month=this.root.querySelector<HTMLSelectElement>('#patrol-month')!;
+      const update=()=>{
+        const g=moonGuide(w,p,Number(friend.value),Number(month.value));
+        guideButton.hidden=!g;
+        guideButton.style.display=g?'':'none';
+        guideButton.textContent=g?'Выйти вместе · наставник №'+g.mentor.id+' −'+(g.energy+8)+' энергии, ученик №'+g.pupil.id+' −'+g.energy+' энергии и +6 контроля':'';
+      };
+      friend.addEventListener('change',update);month.addEventListener('change',update);update();
+      guideButton.onclick=()=>{
+        this.natureUpdate(patrolRegion(w,p,Number(friend.value),Number(month.value),true));
+        const panel=this.root.querySelector<HTMLDetailsElement>('#patrol-panel');
+        if(panel)panel.open=true;
+      };
+    }
+    this.on('#wolf-patrol','click',()=>{
+      const partner=this.root.querySelector<HTMLSelectElement>('#patrol-partner');
+      const month=this.root.querySelector<HTMLSelectElement>('#patrol-month');
+      if(!partner || !month)return;
+      this.natureUpdate(patrolRegion(w,p,Number(partner.value),Number(month.value)));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#patrol-panel');
+      if(panel)panel.open=true;
+    });
+    for(const action of ['bind','move','release'] as const){
+      this.on('#memorial-'+action,'click',()=>{
+        const select=this.root.querySelector<HTMLSelectElement>('#memorial-witness');
+        this.natureUpdate(changeMemorial(w,p,action,Number(select?.value)));
+        const panel=this.root.querySelector<HTMLDetailsElement>('#ghost-memorial');
+        if(panel)panel.open=true;
+      });
+    }
+    this.root.querySelectorAll<HTMLButtonElement>('[data-equinox]').forEach(button=>button.addEventListener('click',()=>{
+      const {assembly,year,equinox}=button.dataset;
+      this.natureUpdate(callEquinox(w,p,Number(assembly),Number(year),equinox!));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#fairy-orders');
+      if(panel)panel.open=true;
+    }));
+    this.on('#fairy-order','click',()=>{
+      this.natureUpdate(completeCourtOrder(w,p));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#fairy-orders');
+      if(panel)panel.open=true;
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-build-lair]').forEach(button=>button.addEventListener('click',()=>{
+      this.natureUpdate(startLairProject(w,p,Number(button.dataset.buildLair)));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#dragon-lair');
+      if(panel)panel.open=true;
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-line-way]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected||button.disabled)return;
+      const {lineWay,year,volume}=button.dataset;
+      const message=recoverLine(w,p,Number(year),Number(volume),lineWay!);
+      this.renderGame();
+      this.root.querySelector('#memory-archive')?.setAttribute('open','');
+      this.root.querySelector('#lost-line')?.scrollIntoView?.({block:'nearest'});
+      this.toast(message);
+    }));
+    bindMargins(this.root,w,p,msg=>{
+      this.natureUpdate(msg);
+      const panel=this.root.querySelector<HTMLDetailsElement>('#memory-archive');
+      if(panel)panel.open=true;
+    });
+    for(const action of ['family','restore'] as const){
+      this.root.querySelectorAll<HTMLButtonElement>('[data-memory-'+action+']').forEach(button=>button.addEventListener('click',()=>{
+        this.natureUpdate(useVolume(w,p,Number(button.getAttribute('data-memory-'+action)),action));
+        const panel=this.root.querySelector<HTMLDetailsElement>('#memory-archive');
+        if(panel)panel.open=true;
+      }));
+    }
+    this.root.querySelectorAll<HTMLButtonElement>('[data-verse]').forEach(button=>button.addEventListener('click',()=>{
+      const {sourceId,date,verse}=button.dataset;
+      const who=button.closest('section')?.querySelector('select');
+      this.natureUpdate(passVerse(w,p,Number(sourceId),Number(date),verse!,Number(who?.value)));
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-wings]').forEach(button=>button.addEventListener('click',()=>{
+      const {ownerId,date,wings}=button.dataset;
+      const who=button.closest('section')?.querySelector('select');
+      this.natureUpdate(wingsAction(w,p,Number(ownerId),Number(date),wings!,Number(who?.value)));
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-dawn]').forEach(button=>button.addEventListener('click',()=>{
+      const {dawn,spirit,date}=button.dataset;
+      const target=button.closest('section')?.querySelector('select');
+      this.natureUpdate(dawnAction(w,p,Number(spirit),Number(date),dawn!,Number(button.dataset.witness??target?.value)));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#dawn');
+      if(panel)panel.open=true;
+    }));
+    bindLantern(this.root,w,p,this.rng,(message,teacher)=>{
+      this.natureUpdate(message);
+      const panel=this.root.querySelector<HTMLDetailsElement>('#shrine-teaching');
+      if(teacher&&panel)panel.open=true;
+    });
+    this.on('#shrine-lesson','click',()=>{
+      const select=this.root.querySelector<HTMLSelectElement>('#shrine-pupil');
+      if(!select)return;
+      this.natureUpdate(teachAtShrine(w,p,Number(select.value)));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#shrine-teaching');
+      if(panel)panel.open=true;
+    });
+    const showMountain=(msg:string)=>{
+      this.natureUpdate(msg);
+      const panel=this.root.querySelector<HTMLDetailsElement>('#mountain');
+      if(panel)panel.open=true;
+    };
+    bindMountain(this.root,w,p,showMountain);
+    bindBell(this.root,w,p,showMountain);
+    bindBook(this.root,w,p,msg=>{
+      this.natureUpdate(msg);
+      const book=this.root.querySelector<HTMLDetailsElement>('#witch-book');
+      if(book){
+        book.open=true;
+        book.querySelector('#bookmark-send [data-bookmark-send]')?.closest('section')?.scrollIntoView?.({block:'nearest'});
+      }
+    });
+    this.on('#witch-lesson','click',()=>{
+      const select=this.root.querySelector<HTMLSelectElement>('#witch-mentor');
+      if(!select)return;
+      this.natureUpdate(takeWitchLesson(w,p,Number(select.value)));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#witch-mentoring');
+      if(panel)panel.open=true;
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-echo-answer]').forEach(button=>button.addEventListener('click',()=>{
+      const {echoSeal,imprint,receiver,echoAnswer}=button.dataset;
+      this.natureUpdate(answerEcho(w,p,Number(echoSeal),Number(imprint),Number(receiver),echoAnswer!));
+    }));
+    this.on('[data-watch-collect]','click',()=>this.natureUpdate(collectSeal(w,p)));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-protect]').forEach(button=>button.addEventListener('click',()=>{
+      const id=Number(button.dataset.protect);
+      const target=this.root.querySelector<HTMLSelectElement>('[data-protect-target="'+id+'"]');
+      if(target)this.natureUpdate(protect(w,p,id,Number(target.value)));
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-hearing]').forEach(button=>button.addEventListener('click',()=>{
+      const {factionKey,opened,hearing}=button.dataset;
+      this.natureUpdate(respondHearing(w,p,Number(factionKey),Number(opened),hearing!));
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-bookmark-reply]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {sender,year,bookmarkReply}=button.dataset;
+      const message=receiveBookmark(w,p,Number(sender),Number(year),bookmarkReply!);
+      this.renderGame();
+      this.root.querySelector('[data-bookmark-from="'+Number(sender)+'"]')?.setAttribute('open','');
+      this.toast(message);
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-archive-reply]').forEach(button=>button.addEventListener('click',()=>{
+      const {owner,year,archiveReply}=button.dataset;
+      this.natureUpdate(replyToArchive(w,p,Number(owner),Number(year),archiveReply!));
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-margin]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {opened,court,margin}=button.dataset;
+      const message=signMargin(w,p,Number(court),Number(opened),margin!);
+      this.renderGame();
+      this.root.querySelector('#ink-margin')?.setAttribute('open','');
+      this.toast(message);
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-fire-choice]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {start,guide,fireChoice:action}=button.dataset;
+      const message=fireChoice(w,p,Number(start),Number(guide),action!);
+      this.renderGame();
+      this.root.querySelector('#return-fire')?.setAttribute('open','');
+      this.toast(message);
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-second]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {seer,issued,second}=button.dataset;
+      const message=answerSecond(w,p,Number(seer),Number(issued),second!);
+      this.renderGame();
+      this.root.querySelector('#second-voice')?.setAttribute('open','');
+      this.toast(message);
+    }));
+    this.on('[data-pledge-place]','click',()=>{
+      const place=pledgePlace(w,p);
+      if(place)this.renderRegionCard(place);
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-circle]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      this.natureUpdate(circleAction(w,p,Number(button.dataset.group),Number(button.dataset.year),button.dataset.circle!));
+      this.root.querySelector('#moon-circle')?.setAttribute('open','');
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-dial]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      this.natureUpdate(setDial(w,p,Number(button.dataset.year),button.dataset.dial!));
+      this.root.querySelector('#sundial')?.setAttribute('open','');
+    }));
+    this.on('#identity-stay','click',()=>{
+      const offer=this.root.querySelector<HTMLButtonElement>('#identity-stay');
+      const target=this.root.querySelector<HTMLSelectElement>('#identity-close');
+      if(!offer||!target)return;
+      this.natureUpdate(standBy(w,p,Number(target.value),Number(offer.dataset.year)));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#vampire-identity');
+      if(panel)panel.open=true;
+    });
+    this.on('#identity-rename','click',()=>{
+      const input=this.root.querySelector<HTMLInputElement>('#identity-name');
+      if(!input)return;
+      const witness=this.root.querySelector<HTMLSelectElement>('#identity-witness')?.value;
+      this.natureUpdate(changeIdentity(w,p,input.value,witness?Number(witness):undefined));
+      const panel=this.root.querySelector<HTMLDetailsElement>('#vampire-identity');
+      if(panel)panel.open=true;
+    });
+    this.root.querySelectorAll('[data-ritual]').forEach(el=>el.addEventListener('click',()=>this.natureUpdate(ritual(w,p,(el as HTMLElement).dataset.ritual!))));
+    this.on('#magic-school','change',e=>{nature(p).school=schools[Number((e.target as HTMLSelectElement).value)];this.natureUpdate('Школа · '+nature(p).school);});
+    this.on('#nature-focus','change',e=>{nature(p).focus=Number((e.target as HTMLSelectElement).value);this.checkpoint();});
     this.root.querySelectorAll('[data-ability]').forEach((el) => el.addEventListener('click', () => {
       this.useAbility((el as HTMLElement).dataset.ability!);
     }));
@@ -1164,6 +2141,14 @@ export class Game {
     this.root.querySelectorAll('[data-faction]').forEach((el) => el.addEventListener('click', () => {
       this.renderFactionCard(parseInt((el as HTMLElement).dataset.faction!, 10));
     }));
+    this.on('[data-contest]','click',()=>{
+      const f=w.factions.get(p.factionId??-1);
+      if(!f||p.factionRank<f.ranks.length-1||p.stats.influence<45||ageOf(w,p)<18){this.toast('Нужны 18 лет, высший ранг и влияние 45+');return;}
+      if(f.decision===w.year){this.toast('Совет уже заседал');return;}
+      f.leaderId=p.id;f.decision=w.year;
+      f.history.push(w.year+' · Совет избрал главой '+p.name);
+      recordHistory(w,'Выборы',f.name,'Новый глава · '+p.name,[p.id]);this.renderGame();this.toast('Совет избрал тебя главой');
+    });
     this.root.querySelectorAll('[data-fact]').forEach((el) => el.addEventListener('click', (e) => {
       e.stopPropagation();
       const act = (el as HTMLElement).dataset.fact!;
@@ -1190,6 +2175,7 @@ export class Game {
           return;
         }
         if (act === 'tax') {
+          if(w.flags['tribute_'+f.id]===w.year){this.toast('Дань в этом году уже собрана');return;}
           const take = factionTax(w, f, p.id);
           this.toast(take ? `💰 Дань собрана: +$${take} (члены недовольны).` : 'Некого облагать — ты один в фракции.');
           this.renderGame();
@@ -1199,6 +2185,7 @@ export class Game {
           if (p.money < 1000) { this.toast('Нужно $1000 на вербовку'); return; }
           p.money -= 1000;
           const n = factionRecruit(w, this.rng, f, p.id);
+          if(!n)p.money+=1000;
           this.toast(n ? `🤝 Вербовано ${n} чел. (−$1000), мощь +${n * 3}.` : 'Некого вербовать.');
           this.renderGame();
           return;
@@ -1207,9 +2194,7 @@ export class Game {
       if (act === 'leave') {
         if (p.factionId != null) {
           const f = w.factions.get(p.factionId);
-          if (f) f.members = f.members.filter((id) => id !== p.id);
-          p.factionId = null;
-          p.factionRank = 0;
+          leave(w,p);
           this.toast('Ты покинул(а) фракцию');
           this.renderGame();
         }
@@ -1219,15 +2204,7 @@ export class Game {
     // имущество
     this.root.querySelectorAll('[data-buy]').forEach((el) => el.addEventListener('click', () => {
       const id = (el as HTMLElement).dataset.buy!;
-      const pr = PROPERTY_BY_ID.get(id);
-      if (!pr) return;
-      const eIdx = ERAS.indexOf(eraOfYear(w.year));
-      if (eIdx < (pr.eraFrom ?? 0) || (pr.eraTo != null && eIdx > pr.eraTo)) { this.toast('Недоступно в эту эпоху'); return; }
-      if (p.money < pr.price) { this.toast('Не хватает денег'); return; }
-      p.money -= pr.price;
-      p.properties.push(pr.id);
-      p.bio.push({ year: w.year, text: `Купил(а) «${pr.name}».` });
-      this.toast(`Куплено: ${pr.name}`);
+      this.toast(purchaseAsset(w,p,id));
       this.beep();
       this.renderGame();
     }));
@@ -1239,7 +2216,9 @@ export class Game {
       this.renderRegionCard((el as HTMLElement).dataset.region!);
     }));
 
+    this.on('#sum-menu','click',()=>{ if (this.checkpoint() || window.confirm('Сохранить не удалось. Выйти без сохранения?')) this.renderMenu(); });
     this.on('#sum-save', 'click', () => {
+      if (listSlots().length >= MAX_SLOTS) { this.toast('Все слоты заняты. Освободи слот в меню «Миры».'); return; }
       const okSave = saveSlot(`slot_${Date.now()}`, w);
       this.toast(okSave ? 'Мир сохранён в слот' : 'Нет места в хранилище — удали старый слот');
     });
@@ -1260,10 +2239,10 @@ export class Game {
         this.toast('Скачивание недоступно — используй экспорт в буфер');
       }
     });
-    this.on('#sum-export', 'click', () => {
+    this.on('#sum-export', 'click', async () => {
       const json = exportJson(w);
       try {
-        navigator.clipboard.writeText(json);
+        await navigator.clipboard.writeText(json);
         this.toast('JSON скопирован в буфер');
       } catch {
         this.toast('Скопируйте через настройки');
@@ -1274,18 +2253,50 @@ export class Game {
   private willModal(): void {
     const w = this.w!;
     const p = this.player()!;
-    const heirs = p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null);
+    const links=relatives(w,p);
+    const heirs=successors(w,p,links);
     if (!heirs.length) { this.toast('Наследников нет'); return; }
+    const previews=candidatePreviews(w,p,heirs);
     const root = this.modal();
     root.innerHTML = `
       <div class="modalcard">
         <div class="phead"><div class="picon">📜</div><div><b>Завещание</b><span>Кто получит наследство?</span></div></div>
+        <div class="will-tools">
+        <input type="search" id="heir-find" placeholder="Имя, родство или номер" aria-label="Найти наследника">
+        ${previews.some(x=>x.placement.moving.length||x.placement.shelter.length)?'<label class="repair-item"><input type="checkbox" id="heir-safe"><span>Примет всех питомцев и сможет кормить даже при споре</span></label>':''}
+        <div class="kv"><span role="status" id="heir-count"></span><button class="mbtn small" id="heir-reset" hidden>Сбросить</button></div>
+        <p class="mini">Прогноз по текущим деньгам и доле наследства. Другие доходы и расходы года не учтены.</p></div>
         <div class="modal-opts">
-          ${heirs.map((h) => `<button class="btn ${w.wills[String(p.id)] === h.id ? 'primary' : ''}" data-heir="${h.id}">${RACES[h.race].icon} ${esc(h.name)} ${esc(h.surname)} · ${ageOf(w, h)} лет</button>`).join('')}
-          <button class="btn ghost" data-close>Отмена</button>
+          ${previews.map(({h,hint,shares}) => `<button class="btn ${w.wills[String(p.id)] === h.id ? 'primary' : ''}" data-heir="${h.id}">◆ ${esc(h.name)} ${esc(h.surname)} №${h.id} · ${links.get(h.id)?.label} · ${years(ageOf(w,h))}<span class="hint">Доля · ${fmtMoney(shares.normal[0])}${shares.disputed?" · при споре "+fmtMoney(shares.disputed[0]):""}</span>${hint}${successionHint(w,p,h)}</button>`).join('')}
+          ${w.wills[String(p.id)]?'<button class="btn danger" id="will-clear">Отменить завещание</button>':''}
+          <button class="btn ghost" data-close>Назад</button>
         </div>
       </div>`;
+    const query=root.querySelector<HTMLInputElement>('#heir-find')!;
+    const safe=root.querySelector<HTMLInputElement>('#heir-safe');
+    const reset=root.querySelector<HTMLButtonElement>('#heir-reset')!;
+    const count=root.querySelector<HTMLElement>('#heir-count')!;
+    const rows=Array.from(root.querySelectorAll<HTMLButtonElement>('[data-heir]'));
+    const fold=(value:string)=>value.toLowerCase().replace(/ё/g,'е').trim();
+    const names=previews.map(({h})=>fold(h.name+' '+h.surname+' '+links.get(h.id)?.label));
+    const filter=()=>{
+      const q=fold(query.value??""),number=q.match(/^№?\s*(\d+)$/);
+      let shown=0;
+      rows.forEach((row,i)=>{
+        const matches=number?previews[i].h.id===Number(number[1]):names[i].includes(q);
+        row.hidden=!matches||!!safe?.checked&&!previews[i].supportsAll;
+        if(!row.hidden)shown++;
+      });
+      count.textContent=shown?'Найдено '+shown+' из '+rows.length:'Нет подходящих наследников';
+      reset.hidden=!query.value&&!safe?.checked;
+    };
+    query.addEventListener('input',filter);
+    safe?.addEventListener('change',filter);
+    reset.addEventListener('click',()=>{query.value='';if(safe)safe.checked=false;filter();query.focus();});
+    filter();
+    this.on('#will-clear','click',()=>{delete w.wills[String(p.id)];bioLine(w,p,'Завещание отменено.');this.closeModal();this.renderGame();});
     root.querySelectorAll('[data-heir]').forEach((b) => b.addEventListener('click', () => {
+      if((b as HTMLElement).hidden)return;
       const id = parseInt((b as HTMLElement).dataset.heir!, 10);
       w.wills[String(p.id)] = id;
       const heir = w.people.get(id)!;
@@ -1320,18 +2331,18 @@ export class Game {
     root.querySelectorAll('[data-found]').forEach((b) => b.addEventListener('click', () => {
       const el = b as HTMLElement;
       p.money -= 20000;
-      const id = w.nextId++;
+      const id = nextFaction(w);
       const f = {
         id, key: `player_${id}`, name: `${el.dataset.name} ${p.surname}`,
         type: el.dataset.type!, ideology: el.dataset.ideol!,
         leaderId: p.id, members: [p.id], power: 40, rep: 30, founded: w.year,
         history: [`${w.year}: основана ${p.name} ${p.surname}.`],
-        ranks: ['Основатель', 'Соратник', 'Страж', 'Советник', 'Владыка'],
-        atWarWith: [] as number[],
+        ranks: ['Новичок', 'Соратник', 'Страж', 'Советник', 'Основатель'],
+        treasury:2000,allies:[],atWarWith: [] as number[],
       };
       w.factions.set(id, f);
       p.factionId = id;
-      p.factionRank = 0;
+      p.factionRank = f.ranks.length-1;
       p.stats.influence = clamp(p.stats.influence + 10);
       p.bio.push({ year: w.year, text: `Основал(а) организацию «${f.name}».` });
       recordHistory(w, 'Фракции', `Основана «${f.name}»`, `${p.name} ${p.surname} вложил(а) $20 000 в новую силу.`, [p.id]);
@@ -1344,32 +2355,22 @@ export class Game {
   }
 
   private petsModal(): void {
-    const w = this.w!;
-    const p = this.player()!;
-    const root = this.modal();
-    root.innerHTML = `
+    const w=this.w!,p=this.player()!,root=this.modal();
+    syncContract(w,p);migrateCompanions(w,p);
+    const count=p.companions?.filter(c=>c.status==='home').length??0;
+    root.innerHTML=`
       <div class="modalcard">
-        <div class="phead"><div class="picon">🐾</div><div><b>Зоомагазин</b><span>Питомцы поднимают настроение каждый год</span></div></div>
+        <div class="phead"><div class="picon">🐾</div><div><b>Зоомагазин</b><span>Питомцы в семье · ${count}/8</span></div></div>
         <div class="modal-opts">
-          ${PETS.map((pet) => `<button class="btn" data-pet="${pet.id}" ${p.money < pet.price ? 'disabled' : ''}>${esc(pet.name)} — ${fmtMoney(pet.price)}<span class="hint">${esc(pet.desc)}</span></button>`).join('')}
-          ${p.pets.length ? `<div class="boxtitle" style="margin-top:8px">Твои питомцы</div><div class="mini">${p.pets.map((id) => esc(PETS.find((x) => x.id === id)?.name ?? id)).join(', ')}</div>` : ''}
+          ${PETS.map(pet=>`<button class="btn" data-pet="${pet.id}" ${p.money<pet.price||count>=8||(pet.id==='phoenix'&&(p.stats.magic<55||p.location!=='evermore'))?'disabled':''}>${esc(pet.name)} — ${fmtMoney(pet.price)}<span class="hint">${esc(pet.desc)} · уход ${fmtMoney(careCatalog[pet.id].food)}/год${pet.id==='phoenix'?' · Эвермор, магия 55+':''}</span></button>`).join('')}
           <button class="btn ghost" data-close>Закрыть</button>
         </div>
       </div>`;
-    root.querySelectorAll('[data-pet]').forEach((b) => b.addEventListener('click', () => {
-      const id = (b as HTMLElement).dataset.pet!;
-      const pet = PETS.find((x) => x.id === id);
-      if (!pet || p.money < pet.price) { this.toast('Не хватает денег'); return; }
-      p.money -= pet.price;
-      p.pets.push(id);
-      p.needs.mood = clamp(p.needs.mood + 10);
-      p.bio.push({ year: w.year, text: `Завёл(а) питомца: ${pet.name}.` });
-      this.toast(`${pet.name} теперь с тобой`);
-      this.beep('event');
-      this.closeModal();
-      this.renderGame();
+    root.querySelectorAll<HTMLElement>('[data-pet]').forEach(b=>b.addEventListener('click',()=>{
+      const msg=buyCompanion(w,p,b.dataset.pet!);
+      this.toast(msg);this.closeModal();this.tab='assets';checkAchievements(w,p);this.renderGame();
     }));
-    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+    root.querySelector('[data-close]')?.addEventListener('click',()=>this.closeModal());
   }
 
   // ── карточки ──
@@ -1380,17 +2381,21 @@ export class Game {
     if (!other || !p) return;
     const rel = getRel(p, other.id);
     const def = RACES[other.race];
+    const clean=publicLines(w);
+    const blocked=pairBlock(w,p,other);
     const age = ageOf(w, other);
     const root = this.modal();
     root.innerHTML = `
       <div class="modalcard person">
         <div class="phead ${other.died != null ? 'dead' : ''}">
-          <div class="picon">${def.icon}</div>
-          <div><b>${esc(other.name)} ${esc(other.surname)}</b><span>${def.name} · ${other.died != null ? `† ${other.died}` : `${age} лет`}</span></div>
+          ${portrait(other,w.year,68)}
+          <div><b>${esc(other.name)} ${esc(other.surname)}</b><span>${identity(p,other)} · ${other.died != null ? `† ${other.died}` : `${age} лет`}</span></div>
         </div>
-        <div class="kv"><span>Ранг</span><b>${def.stages[other.rank] ?? '—'}</b></div>
-        <div class="kv"><span>Место</span><b>${esc(other.location)}</b></div>
-        <div class="kv"><span>Работа</span><b>${other.job ? esc(JOBS.find((j) => j.id === other.job)?.name ?? other.job) : '—'}</b></div>
+        ${kinInfo(w,p,other)}
+         ${measurements(other,w.year)}
+        ${known(p,other)?'<div class="kv"><span>Ранг</span><b>'+def.stages[other.rank]+'</b></div>':other.died==null?'<button class="btn" data-talk="secret" '+((getRel(other,p.id)?.trust??0)<50?'disabled':'')+'>Спросить о природе · доверие '+Math.floor(getRel(other,p.id)?.trust??0)+'/50</button>':''}
+        <div class="kv"><span>Место</span><b>${esc(regionNameOf(w,other.location))}</b></div>
+        <div class="kv"><span>Работа</span><b>${esc(employeeTitle(w,other)??(other.job ? (JOBS.find((j) => j.id === other.job)?.name ?? other.job) : '—'))}</b></div>
         <div class="kv"><span>Знаешь о нём(ней)</span><b>${esc(KNOWLEDGE_LABEL[rel?.knowledge ?? 'none'] ?? 'не знает')}</b></div>
         ${rel ? `
         <div class="statrow"><span>Доверие</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.trust)}%"></div></div><b>${Math.round(rel.trust)}</b></div>
@@ -1401,7 +2406,17 @@ export class Game {
         <div class="statrow"><span>Обида</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.grudge)}%;background:#d93025"></div></div><b>${Math.round(rel.grudge)}</b></div>
         <div class="statrow"><span>Страх</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.fear)}%;background:#7a5ad9"></div></div><b>${Math.round(rel.fear)}</b></div>
         <div class="statrow"><span>Преданность</span><div class="statbar"><div class="statfill" style="width:${clamp(rel.loyalty)}%;background:#22a55b"></div></div><b>${Math.round(rel.loyalty)}</b></div>` : '<div class="mini">Вы ещё не знакомы.</div>'}
+        ${rel?.met?lookView(other):''}
+        ${rel?.met&&age>=18&&ageOf(w,p)>=18&&other.died==null&&!this.isCloseRelative(p,other)&&orientationOk(p,other)?'<div class="mini">Первое впечатление · '+(appeal(p,other,w.year)>3?'Ваша внешность нравится собеседнику':appeal(p,other,w.year)<-3?'Симпатия может вырасти со временем':'Важнее общение')+'<br>Ответная симпатия · '+Math.round(getRel(other,p.id)?.affection??0)+'/100</div>':''}
+        ${rel?.met&&p.school&&other.school&&other.died==null?`<div class="box" id="pair-info">
+          <div class="boxtitle">Совместная учёба</div>
+          <p class="mini">Каждому · −12 энергии, +6 к успеваемости, +10 к доверию и +14 к симпатии. Одно занятие в год вместо подготовки.</p>
+          <button class="btn" id="study-pair" ${blocked?'disabled':''}>Учиться вместе</button>
+          <div class="mini">${esc(blocked)}</div></div>`:''}
+        ${familyRepairView(w,p,other)}
+        ${socialPanel(w,p,other)}
         <div class="modal-opts">
+          ${related(w,p,other) && !rel?.met && rel?.knowledge!=='documents' ? `<button id="kin-doc" class="btn" data-document="${other.id}">Изучить семейные документы</button>` : ''}
           ${other.died == null && !other.isPlayer && this.isCloseRelative(p, other) ? '<button class="btn primary" data-switch>Управлять этим персонажем</button>' : ''}
           ${other.died == null && rel && rel.knowledge !== 'personal' ? '<button class="btn" data-talk="research">Разузнать (−$200)</button>' : ''}
           ${other.died == null && RACES[p.race] && this.racialTalkLabel(p.race) ? `<button class="btn" data-talk="racial">${esc(this.racialTalkLabel(p.race))}</button>` : ''}
@@ -1409,26 +2424,51 @@ export class Game {
           <button class="btn" data-talk="chat">Поговорить</button>
           <button class="btn" data-talk="gift">Подарок (−$500)</button>
           <button class="btn" data-talk="help">Помочь</button>
-          <button class="btn" data-talk="confess">Признаться в симпатии</button>
+          ${!['lover','partner'].includes(rel?.type??'')&&orientationOk(p,other)&&!p.spouseIds.length&&!other.spouseIds.length&&!this.isCloseRelative(p,other) && Math.min(ageOf(w,p),ageOf(w,other))>=16 && (Math.min(ageOf(w,p),ageOf(w,other))>=18 || Math.abs(p.born-other.born)<=1) ? '<button class="btn" data-talk="confess">Признаться в симпатии</button>' : ''}
           ${ageOf(w, p) >= 25 && ageOf(w, other) <= ageOf(w, p) - 5 && p.stats.influence >= 40 && rel?.type !== 'mentor' && rel?.type !== 'student' ? '<button class="btn" data-talk="mentor">Взять в ученики</button>' : ''}
           ${rel?.type === 'mentor' || rel?.type === 'student' ? `<button class="btn" data-talk="mentor">${rel.type === 'student' ? 'Мой ученик' : 'Мой наставник'}</button>` : ''}
           ${p.spouseIds.includes(other.id) ? '<button class="btn danger" data-talk="divorce">Развод</button>' : ''}
-          ${!p.spouseIds.length && other.spouseIds.length === 0 && rel && rel.affection > 60 && ageOf(w, p) >= 18 && ageOf(w, other) >= 18 ? '<button class="btn primary" data-talk="marry">Предложить брак (с 18 лет)</button>' : ''}
+          ${!this.isCloseRelative(p,other) && !p.spouseIds.length && other.spouseIds.length === 0 && rel && ['lover','partner'].includes(rel.type) && rel.affection > 60 && ageOf(w, p) >= 18 && ageOf(w, other) >= 18 ? '<button class="btn primary" data-talk="marry">Предложить брак (с 18 лет)</button>' : ''}
           ` : `<div class="mini">Умер(ла) в ${other.died}. Причина: ${esc(other.deathCause ?? 'неизвестна')}.</div>`}
           <button class="btn ghost" data-close>Закрыть</button>
         </div>
-        ${other.bio.length ? `<div class="boxtitle">Биография</div><div class="log">${other.bio.slice(-8).reverse().map((b) => `<div class="logline"><span>${b.year}</span>${esc(b.text)}</div>`).join('')}</div>` : ''}
+        ${known(p,other)&&other.memories.length ? `<div class="boxtitle">Воспоминания</div>${other.memories.slice(-4).map(t=>`<p class="mini">${esc(clean(t))}</p>`).join('')}` : ''}
+        ${known(p,other)&&other.bio.length ? `<div class="boxtitle">Биография</div><div class="log">${other.bio.slice(-8).reverse().map((b) => `<div class="logline"><span>${b.year}</span>${esc(clean(b.text))}</div>`).join('')}</div>` : ''}
       </div>`;
+    root.querySelectorAll<HTMLButtonElement>('[data-help-home]').forEach(button=>button.addEventListener('click',()=>{
+      if(!window.confirm('Оплатить ремонт жилья родственника со своего счёта? '+button.textContent))return;
+      this.toast(payFamilyRepair(w,p,other,button.dataset.helpHome!));
+      this.closeModal();this.renderGame();this.renderPersonCard(id);
+    }));
+    this.on('#study-pair','click',()=>{
+      this.toast(studyPair(w,p,id));this.closeModal();this.renderGame();this.renderPersonCard(id);
+      this.root.querySelector('#pair-info')?.scrollIntoView({block:'center'});
+    });
+    this.on('#kin-doc','click',()=>{
+      const key=this.root.querySelector<HTMLElement>('#kin-doc')?.dataset.document;
+      const subject=w.people.get(Number(key));
+      if(!subject || subject===p || !related(w,p,subject))return;
+      const {a}=ensureRel(p,subject,w.year);
+      if(a.met || a.knowledge==='documents')return;
+      a.knowledge='documents';
+      p.memories.push(`Архив · ${subject.name} ${subject.surname}, ${subject.born} г.`);
+      bioLine(w,p,`Изучены документы · ${subject.name} ${subject.surname}.`);
+      this.checkpoint();
+      this.renderPersonCard(subject.id);
+    });
+    root.querySelectorAll<HTMLElement>('[data-daily-social]').forEach(el=>el.addEventListener('click',()=>{
+      this.toast(socialAction(w,p,other,el.dataset.dailySocial!));this.closeModal();this.renderGame();this.renderPersonCard(other.id);const panel=this.root.querySelector<HTMLDetailsElement>('.every-social');if(panel)panel.open=true;
+    }));
+    root.querySelector('#daily-gift')?.addEventListener('click',()=>{
+      const val=(root.querySelector('#daily-gift-choice') as HTMLSelectElement|null)?.value;
+      if(val&&window.confirm('Подарить этот экземпляр безвозвратно?')){this.toast(giftAsset(w,p,other,Number(val)));this.closeModal();this.renderGame();this.renderPersonCard(other.id);}
+    });
     root.querySelectorAll('[data-talk]').forEach((b) => b.addEventListener('click', () => {
       this.talkAction((b as HTMLElement).dataset.talk!, other.id);
     }));
     root.querySelector('[data-switch]')?.addEventListener('click', () => {
-      const cur = this.player();
-      if (cur) cur.isPlayer = false;
-      other.isPlayer = true;
-      w.playerId = other.id;
-      w.playerDead = false;
-      autosave(w);
+      if(!switchHero(w,other.id))return;
+      this.branch=0;
       this.closeModal();
       this.toast(`Теперь ты: ${other.name} ${other.surname}`);
       this.beep('event');
@@ -1438,8 +2478,9 @@ export class Game {
   }
 
   /** null = можно; иначе текст требования. */
-  private gateLabel(p: Person, needs?: { trait?: string; stat?: string; min?: number; rep?: keyof Person['rep']; repMin?: number }): string | null {
+  private gateLabel(p: Person, needs?: { money?: number; trait?: string; stat?: string; min?: number; rep?: keyof Person['rep']; repMin?: number }): string | null {
     if (!needs) return null;
+    if (needs.money && p.money<needs.money) return `нужно ${fmtMoney(needs.money)}`;
     if (needs.trait && !p.traits.includes(needs.trait)) return `нужна черта: ${TRAITS[needs.trait]?.name ?? needs.trait}`;
     if (needs.stat && needs.min != null) {
       const v = (p.stats as unknown as Record<string, number>)[needs.stat] ?? 0;
@@ -1473,19 +2514,8 @@ export class Game {
     return map[race] ?? '';
   }
 
-  private isCloseRelative(p: Person, other: Person): boolean {
-    const w = this.w!;
-    if (p.parents.includes(other.id) || p.children.includes(other.id) || p.spouseIds.includes(other.id)) return true;
-    // сиблинги и дедушки/бабушки
-    for (const parId of p.parents) {
-      const par = w.people.get(parId);
-      if (par && (par.children.includes(other.id) || par.parents.includes(other.id))) return true;
-    }
-    for (const oParId of other.parents) {
-      const oPar = w.people.get(oParId);
-      if (oPar && (oPar.children.includes(p.id) || oPar.parents.includes(p.id))) return true;
-    }
-    return false;
+  private isCloseRelative(p:Person,other:Person):boolean{
+    return related(this.w!,p,other);
   }
 
   private talkAction(kind: string, otherId: number): void {
@@ -1496,7 +2526,11 @@ export class Game {
     const { a } = ensureRel(p, other, w.year);
     let msg = '';
     switch (kind) {
+      case 'secret':
+        if((getRel(other,p.id)?.trust??0)<50)return;
+        a.confided=true;this.renderGame();this.renderPersonCard(other.id);return;
       case 'chat':
+        addRel(other,p,w.year,{affection:5,trust:4});
         addRel(p, other, w.year, { affection: 5, trust: 3 });
         msg = 'Вы поговорили. Симпатия чуть выросла.';
         break;
@@ -1505,10 +2539,15 @@ export class Game {
         p.money -= 500;
         addRel(p, other, w.year, { affection: 15, trust: 8 });
         addRel(other, p, w.year, { affection: 12 });
+        other.money+=500;
+        other.memories.push(`${w.year} · ${p.name} подарил(а) мне $500.`);
         msg = `${other.name} принял(а) подарок. Симпатия выросла.`;
         break;
       case 'help':
         addRel(p, other, w.year, { loyalty: 12, affection: 8 });
+        addRel(other,p,w.year,{trust:8,loyalty:12});
+        other.needs.mood=clamp(other.needs.mood+8);
+        other.memories.push(`${w.year} · ${p.name} помог(ла) мне в трудный день.`);
         p.needs.energy = clamp(p.needs.energy - 10);
         msg = 'Ты помог(ла) близкому. Преданность растёт.';
         break;
@@ -1536,19 +2575,25 @@ export class Game {
         this.beep('event');
         break;
       }
-      case 'confess':
-        if (a.affection > 55) {
+      case 'confess': {
+        if(['lover','partner'].includes(a.type))return;
+        const min=Math.min(ageOf(w,p),ageOf(w,other));
+        if(min<16||min<18&&Math.abs(p.born-other.born)>1||this.isCloseRelative(p,other)||!orientationOk(p,other)||p.spouseIds.length||other.spouseIds.length)return;
+        const back=ensureRel(p,other,w.year).b;
+        if(reciprocates(p,other,w.year)){
+          back.type='lover';
           a.type = a.type === 'spouse' ? 'spouse' : 'lover';
           a.attraction = Math.max(a.attraction, 60);
           addRel(other, p, w.year, { affection: 15, attraction: 20 });
           msg = `${other.name} ответил(а) взаимностью!`;
           this.beep('event');
         } else {
-          addRel(other, p, w.year, { affection: -8 });
-          msg = 'Тебя отвергли. Обида.';
+          msg = 'Сейчас чувства не взаимны. Нужно больше доверия и общения.';
         }
         break;
+      }
       case 'marry':
+        if(!['lover','partner'].includes(a.type)||!orientationOk(p,other)||this.isCloseRelative(p,other)||p.spouseIds.length||other.spouseIds.length)return;
         if (ageOf(w, p) < 18 || ageOf(w, other) < 18) { this.toast('Брак доступен с 18 лет'); return; }
         if (p.money < 1000) { this.toast('Нужно $1000 на свадьбу'); return; }
         p.money -= 1000;
@@ -1620,6 +2665,7 @@ export class Game {
         } else if (race === 'fallen') {
           other.stats.health = clamp(other.stats.health + 12);
           p.gauges.holy = clamp((p.gauges.holy ?? 0) + 5);
+          p.gauges.balance=wingBalance(p.gauges);
           addRel(other, p, w.year, { affection: 12, trust: 8 });
           msg = 'Небесное благословение коснулось близкого.';
         } else if (race === 'ghost') {
@@ -1657,7 +2703,7 @@ export class Game {
       default:
         return;
     }
-    p.bio.push({ year: w.year, text: `${kind === 'chat' ? 'Разговор' : kind}: ${other.name} ${other.surname}.` });
+    p.bio.push({ year: w.year, text: `${kind === 'chat' ? 'Разговор' : kind==='confess'?'Признание в симпатии':kind}: ${other.name} ${other.surname}.` });
     this.toast(msg);
     this.closeModal();
     this.renderGame();
@@ -1680,20 +2726,15 @@ export class Game {
         <div class="kv"><span>Мощь / Репутация</span><b>${f.power} / ${f.rep}</b></div>
         <div class="kv"><span>Войны</span><b>${f.atWarWith.length ? '⚔️ ' + f.atWarWith.map((id) => w.factions.get(id)?.name).filter(Boolean).map(esc).join(', ') : 'нет — мир'}</b></div>
         <div class="boxtitle">Хроника</div>
-        <div class="log">${f.history.slice(-6).reverse().map((h) => `<div class="logline">${esc(h)}</div>`).join('') || '<div class="mini">Пока тихо.</div>'}</div>
+        <div class="log">${f.history.slice(-6).reverse().map((h) => `<div class="logline">${esc(publicLines(w)(h))}</div>`).join('') || '<div class="mini">Пока тихо.</div>'}</div>
         <div class="modal-opts">
           ${p.factionId === f.id ? '' : `<button class="btn primary" data-join>Вступить</button>`}
           <button class="btn ghost" data-close>Закрыть</button>
         </div>
       </div>`;
     root.querySelector('[data-join]')?.addEventListener('click', () => {
-      if (p.factionId != null) {
-        const old = w.factions.get(p.factionId);
-        if (old) old.members = old.members.filter((m) => m !== p.id);
-      }
-      f.members.push(p.id);
-      p.factionId = f.id;
-      p.factionRank = 0;
+      if(p.factionId!=null&&!window.confirm('Покинуть текущую организацию и вступить в новую?'))return;
+      join(w,p,f);
       f.history.push(`${w.year}: ${p.name} ${p.surname} вступил(а).`);
       recordHistory(w, 'Фракции', `${p.name} → ${f.name}`, 'Новый член.', [p.id]);
       this.toast(`Ты вступил(а) в «${f.name}»`);
@@ -1709,15 +2750,18 @@ export class Game {
     const p = this.player()!;
     if (!r) return;
     const root = this.modal();
-    const canMove = p.location !== regionId && p.money >= 500;
+
     root.innerHTML = `
       <div class="modalcard">
+        <button class="dismiss-region" data-close aria-label="Закрыть регион">×</button>
         <div class="phead"><div class="picon">📍</div><div><b>${esc(r.name)}</b><span>${p.location === regionId ? 'ты здесь' : p.visited.includes(regionId) ? 'посещён' : 'регион'}</span></div></div>
         <p>${esc(r.desc)}</p>
         <div class="kv"><span>Население</span><b>${r.population}</b></div>
         <div class="kv"><span>Опасность</span><b>${r.danger}/100</b></div>
         <div class="kv"><span>Богатство</span><b>${r.wealth}/100</b></div>
         <div class="kv"><span>Фракция</span><b>${r.factionKey ? esc(w.factions.get([...w.factions.values()].find((f) => f.key === r.factionKey)?.id ?? 0)?.name ?? r.factionKey) : '—'}</b></div>
+        ${province(w,p,r,esc)}
+        ${r.id==="silvercoast"?coastNotice(w):""}
         <div class="boxtitle">Секреты</div>
         ${r.secrets.map((sec, i) => {
           const known = r.knownSecrets.includes(sec);
@@ -1733,8 +2777,8 @@ export class Game {
           return `<div class="kv"><span>${esc(f.name)}</span><b>${wars.length ? '⚔️ война: ' + wars.map(esc).join(', ') : 'мир'}</b></div>`;
         })()}
         <div class="modal-opts">
-          ${r.knownSecrets.length < r.secrets.length ? '<button class="btn primary" data-study>Изучить тайны (−$300, −20 энергии)</button>' : ''}
-          ${canMove ? '<button class="btn" data-move>Переехать (−$500)</button>' : ''}
+          ${p.location===r.id&&r.knownSecrets.length < r.secrets.length ? '<button class="btn primary" data-study>Изучить тайны (−$300, −20 энергии)</button>' : ''}
+
           <button class="btn ghost" data-close>Закрыть</button>
         </div>
       </div>`;
@@ -1769,17 +2813,36 @@ export class Game {
       this.renderRegionCard(regionId);
       return;
     });
-    root.querySelector('[data-move]')?.addEventListener('click', () => {
-      if (p.jailedUntil != null && p.jailedUntil > w.year) { this.toast('Из тюрьмы не переезжают'); return; }
-      p.money -= 500;
-      p.location = regionId;
-      if (!p.visited.includes(regionId)) p.visited.push(regionId);
-      p.bio.push({ year: w.year, text: `Переезд в ${r.name}.` });
-      this.toast(`Теперь ты в ${r.name}`);
-      this.closeModal();
-      this.renderGame();
+    const done=(msg:string)=>{this.closeModal();this.renderGame();this.toast(msg);};
+    root.querySelectorAll('[data-go]').forEach(el=>el.addEventListener('click',()=>{
+      this.tab=(el as HTMLElement).dataset.go as TabId;done(r.name);
+      this.root.querySelector('#g-content')!.scrollTop=0;
+    }));
+    root.querySelector('[data-owner]')?.addEventListener('click',()=>{
+      const owner=[...w.factions.values()].find(x=>x.key===r.factionKey);
+      if(owner)this.renderFactionCard(owner.id);
     });
-    root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+    root.querySelector('[data-commission]')?.addEventListener('click',()=>done(commission(w,p,r)));
+    root.querySelectorAll('[data-policy]').forEach(el=>el.addEventListener('click',()=>{
+      const act=(el as HTMLElement).dataset.policy!;
+      if(act==='claim'&&!window.confirm('Начать войну за регион? Это изменит доходы и подвергнет членов фракции риску.'))return;
+      done(council(w,p,r,act));
+    }));
+    const depart=(visit:boolean)=>{
+      if((p.jailedUntil??0)>w.year){this.toast('Недоступно в заключении');return;}
+      const cost=Math.ceil(fare(w,p,r.id)/(visit?2:1));
+      if(p.money<cost){this.toast('Недостаточно денег');return;}
+      p.money-=cost;
+      if(!p.visited.includes(regionId))p.visited.push(regionId);
+      const vehicle=wearTravel(w,p);
+      const msg=visit?'Поездка · '+r.name+'. '+travelArrival(w,this.rng,p,r,!!vehicle).join(' '):'Переезд · '+r.name;
+      if(!visit)relocateWithWarning(p,regionId);
+      bioLine(w,p,msg+' · −$'+cost);
+      recordHistory(w,'Дорога',p.name+' · '+r.name,msg,[p.id]);done(msg);
+    };
+    root.querySelector('[data-move]')?.addEventListener('click',()=>depart(false));
+    root.querySelector('[data-visit]')?.addEventListener('click',()=>depart(true));
+    root.querySelectorAll('[data-close]').forEach(el=>el.addEventListener('click', () => this.closeModal()));
   }
 
   private renderArtifactCard(id: number): void {
@@ -1795,7 +2858,7 @@ export class Game {
         <div class="kv"><span>Состояние</span><b>${a.ownerId == null ? (a.region ? 'свободен · ' + esc(w.regions.find((r) => r.id === a.region)?.name ?? a.region) : 'спит') : (a.ownerId === this.player()?.id ? 'у тебя' : 'у другого владельца')}</b></div>
         <div class="kv"><span>Происхождение</span><b>${esc(a.origin)}</b></div>
         <div class="boxtitle">История владельцев</div>
-        <div class="log">${a.history.slice(-8).reverse().map((h) => `<div class="logline"><span>${h.year}</span>${esc(h.text)}</div>`).join('')}</div>
+        ${isSeal(a)?sealHistory(a):`<div class="log">${a.history.slice(-8).reverse().map((h) => `<div class="logline"><span>${h.year}</span>${esc(publicLines(w)(h.text))}</div>`).join('')}</div>`}
         <div class="modal-opts"><button class="btn ghost" data-close>Закрыть</button></div>
       </div>`;
     root.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
@@ -1814,24 +2877,37 @@ export class Game {
     root.innerHTML = `
       <div class="modalcard profile">
         <div class="phead red">
-          <div class="picon">${def.icon}</div>
+          ${portrait(p,w.year,78)}
           <div><b>${esc(p.name)} ${esc(p.surname)}</b></div>
           <span class="you">ТЫ</span>
         </div>
         <div class="plogo">🔍 Профиль</div>
         <div class="kv"><span>Пол</span><b>${p.gender === 'm' ? 'Мужской' : 'Женский'}</b></div>
+        ${kinInfo(w,p,p)}
+        ${measurements(p,w.year)}<div class="kv"><span>Особые приметы</span><b>${esc(p.appearance ?? 'Не указана')}</b></div>${lookView(p)}
+        <div class="kv"><span>Рождение</span><b>${p.born} г. · ${esc(p.birthplace ? regionNameOf(w,p.birthplace) : 'неизвестно')}</b></div>
         <div class="kv"><span>Возраст</span><b>${age}</b></div>
         <div class="kv"><span>Раса</span><b>${def.name} · ${def.stages[p.rank]}</b></div>
         <div class="kv"><span>Ориентация</span><b>${p.orientation === 'hetero' ? 'Гетеро' : p.orientation === 'homo' ? 'Гомо' : 'Би'}</b></div>
         <div class="kv"><span>Семейное положение</span><b>${p.spouseIds.length ? 'В браке' : p.rels.some((r) => r.type === 'lover') ? 'В отношениях' : 'Один(одна)'}</b></div>
         <div class="kv"><span>Дети</span><b>${p.children.length ? `${p.children.length} чел.` : 'нет'}</b></div>
         <div class="kv"><span>Образование</span><b>${esc(p.education ?? (p.school ? 'учится' : 'нет'))}</b></div>
-        <div class="kv"><span>Работа</span><b>${p.job ? esc(JOBS.find((j) => j.id === p.job)?.name ?? p.job) : 'нет'}</b></div>
-        <div class="kv"><span>Место</span><b>${esc(p.location)}</b></div>
+        <div class="kv"><span>Работа</span><b>${esc(employeeTitle(w,p)??(p.job ? (JOBS.find((j) => j.id === p.job)?.name ?? p.job) : 'нет'))}</b></div>
+        <div class="kv"><span>Место</span><b>${esc(regionNameOf(w,p.location))}</b></div>
         ${bar('Здоровье', p.stats.health, '#22a55b')}
         ${bar('Интеллект', p.stats.intelligence, '#2b7de9')}
         ${bar('Сила', p.stats.strength, '#d9822b')}
         ${bar('Магия', p.stats.magic, '#a13bd9')}
+        ${bar('Ловкость', p.stats.agility, '#7a5ad9')}
+        ${bar('Выносливость', p.stats.endurance, '#1fa3a3')}
+        ${bar('Привлекательность', p.stats.beauty, '#e05a8a')}
+        ${bar('Человечность', p.stats.humanity, '#17a778')}
+        ${bar('Жестокость', p.stats.cruelty, '#d93025')}
+        ${bar('Самоконтроль', p.stats.selfControl, '#1fa3a3')}
+        ${bar('Устойчивость', p.stats.stability, '#2b7de9')}
+        ${bar('Подозрения', p.stats.suspicion, '#d93025')}
+        ${bar('Влияние', p.stats.influence, '#9960db')}
+        <div class="kv"><span>Уровень ${p.stats.level}</span><b>${p.stats.xp} опыта</b></div>
         <div class="boxtitle" style="margin-top:10px">Репутация</div>
         ${bar('Люди', p.rep.people, '#2b7de9')}
         ${bar('Существа', p.rep.creatures, '#a13bd9')}
@@ -1873,160 +2949,42 @@ export class Game {
   }
 
   // ── действия ──
-  private useAbility(id: string): void {
-    const w = this.w!;
-    const p = this.player()!;
-    const def = RACES[p.race];
-    const ab = def.abilities.find((x) => x.id === id);
-    if (!ab) return;
-    if (!p.abilities.includes(id)) { this.toast('Способность закрыта'); return; }
-    if (ab.unlockLevel > p.rank) { this.toast(`Нужен ранг: ${def.stages[ab.unlockLevel]}`); return; }
-    const cdKey = `cd_${p.id}_${ab.id}`;
-    const cd = (w.flags[cdKey] as number) ?? 0;
-    if (w.year < cd) { this.toast(`Перезарядка: ${cd - w.year} г.`); return; }
-    if (ab.cost.gauge) {
-      const gval = p.gauges[ab.cost.gauge] ?? 0;
-      if (gval < ab.cost.amount) { this.toast('Не хватает сил'); return; }
-      p.gauges[ab.cost.gauge] = clamp(gval - ab.cost.amount);
-    }
-    w.flags[cdKey] = w.year + ab.cooldownYears;
-    p.stats.xp += 25;
+  private useAbility(id:string):void {
+    const w=this.w!,p=this.player()!;
+    const result=cast(w,p,id,this.rng);
+    if(result.ok){
+      this.natureUpdate(result.msg);
+      if(id==='illusionK'&&(p.nature?.masks??0)>w.year){
+        const pane=this.root.querySelector<HTMLDetailsElement>('#fox-decoy');
+        if(pane){pane.open=true;pane.scrollIntoView?.({block:'start'});}
+      }
+      if(id==='dragonForm'){
+        const box=this.root.querySelector<HTMLDetailsElement>('#dragon-pass');
+        if(box){box.open=true;box.scrollIntoView?.({block:'start'});}
+      }
+      if(id==='breath'&&p.nature?.ember?.year===w.year){
+        const panel=this.root.querySelector<HTMLDetailsElement>('#mountain');
+        if(panel){
+          panel.open=true;
+          if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>panel.scrollIntoView?.({block:'start'}));
+        }
+      }
+      if(id==='spell'&&p.nature?.folio?.trace?.year===w.year){
+        const book=this.root.querySelector<HTMLDetailsElement>('#witch-book');
+        if(book){
+          book.open=true;
+          if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>book.querySelector('button[data-write-page]')?.scrollIntoView?.({block:'center'}));
+        }
+      }
+    }else this.toast(result.msg);
+  }
 
-    let msg = '';
-    switch (id) {
-      case 'bloodPower':
-        p.gauges.thirst = clamp((p.gauges.thirst ?? 0) - 50);
-        p.gauges.blood = clamp((p.gauges.blood ?? 0) + 20);
-        msg = 'Жажда утихла, кровь налилась силой.';
-        break;
-      case 'mindControl':
-        p.stats.influence = clamp(p.stats.influence + 4);
-        p.stats.suspicion = clamp(p.stats.suspicion + 3);
-        msg = 'Разум податлив: влияние выросло.';
-        break;
-      case 'transform':
-        p.gauges.moon = clamp((p.gauges.moon ?? 0) - 30);
-        p.stats.strength = clamp(p.stats.strength + 4);
-        msg = 'Зверь принял облик. Ты сильнее.';
-        break;
-      case 'packCall':
-        p.gauges.pack = clamp((p.gauges.pack ?? 0) + 15);
-        msg = 'Стая отозвалась. Связь крепнет.';
-        break;
-      case 'deathSense': {
-        const kin = p.rels.filter((r) => r.met).map((r) => w.people.get(r.with)).find((x) => x && x.died == null);
-        msg = kin ? `Видение: ${kin.name} ${kin.surname} в опасности. Предупреди.` : 'Видение пустое — никого рядом.';
-        break;
-      }
-      case 'wail':
-        p.stats.reputation = clamp(p.stats.reputation + 4);
-        msg = 'Крик банши разнёсся по ночи. Все услышали.';
-        break;
-      case 'fear':
-        p.stats.influence = clamp(p.stats.influence + 3);
-        msg = 'Страх проник в сердца окружающих.';
-        break;
-      case 'contract':
-        p.money += 8000;
-        p.gauges.pact = clamp((p.gauges.pact ?? 0) + 1);
-        p.secrets.push('договор с Бездной');
-        msg = 'Договор заключён: +$8000 и вечное обязательство.';
-        break;
-      case 'spell':
-        p.stats.magic = clamp(p.stats.magic + 3);
-        msg = 'Заклинание сработало. Магия откликнулась.';
-        break;
-      case 'potion':
-        p.money += 1500;
-        msg = 'Зелье готово: +$1500 от продажи.';
-        break;
-      case 'songCharm': {
-        const other = p.rels.filter((r) => r.met).map((r) => w.people.get(r.with)).find((x) => x && x.died == null);
-        if (other) addRel(other, p, w.year, { affection: 20 });
-        msg = other ? `Песня очаровала ${other.name} ${other.surname}.` : 'Песня растворилась в пустоте.';
-        break;
-      }
-      case 'dragonForm':
-        p.stats.strength = clamp(p.stats.strength + 6);
-        msg = 'Драконий облик: чешуя и огонь.';
-        break;
-      case 'treasure': {
-        const free = [...w.artifacts.values()].filter((a) => a.ownerId == null);
-        if (free.length && this.rng.chance(0.5)) {
-          const a = this.rng.pick(free);
-          a.ownerId = p.id;
-          p.artifacts.push(a.id);
-          a.history.push({ year: w.year, text: 'Найден по чутью сокровищ.' });
-          msg = `Найден артефакт: ${a.name}.`;
-        } else msg = 'Чутьё повело вглубь — сокровище ещё далеко.';
-        break;
-      }
-      case 'raise':
-        msg = 'Духи откликнулись и прошептали тайну.';
-        p.stats.intelligence = clamp(p.stats.intelligence + 2);
-        break;
-      case 'anchorRepair':
-        p.gauges.anchor = clamp((p.gauges.anchor ?? 0) + 30);
-        msg = 'Якорь укреплён. Ты чувствуешь опору.';
-        break;
-      case 'foxForm':
-        p.stats.agility = clamp(p.stats.agility + 3);
-        msg = 'Лисий облик: ловкость и тишина.';
-        break;
-      case 'illusionK':
-        p.stats.suspicion = clamp(p.stats.suspicion - 5);
-        msg = 'Иллюзия запутала следы.';
-        break;
-      case 'newTail':
-        p.stats.magic = clamp(p.stats.magic + 8);
-        p.stats.level++;
-        msg = 'Новый хвост! Сила выросла навсегда.';
-        break;
-      case 'buildWeb':
-        p.gauges.web = clamp((p.gauges.web ?? 0) + 10);
-        msg = 'Паутина оплела укрытие.';
-        break;
-      case 'heal':
-        p.stats.health = clamp(p.stats.health + 25);
-        msg = 'Исцеление: здоровье восстановлено.';
-        break;
-      case 'wingForm':
-        p.stats.agility = clamp(p.stats.agility + 4);
-        msg = 'Крылья раскрыты — полёт свободен.';
-        break;
-      case 'invis':
-        p.stats.suspicion = clamp(p.stats.suspicion - 6);
-        msg = 'Ты растворился(ась) в воздухе.';
-        break;
-      case 'dream':
-        p.stats.xp += 30;
-        msg = 'Ты вошёл(ла) в чужой сон и оставил знак.';
-        break;
-      case 'fairyForm':
-        p.stats.agility = clamp(p.stats.agility + 3);
-        msg = 'Крылья феи несут тебя над землёй.';
-        break;
-      case 'plantGrow':
-        p.needs.mood = clamp(p.needs.mood + 8);
-        msg = 'Сад зацвёл: настроение поднялось.';
-        break;
-      case 'dualNature':
-        p.stats.magic = clamp(p.stats.magic + 5);
-        p.stats.strength = clamp(p.stats.strength + 3);
-        msg = 'Обе природы зазвучали в унисон.';
-        break;
-      case 'awakenSecond':
-        p.gauges.second = clamp((p.gauges.second ?? 0) + 25);
-        p.stats.magic = clamp(p.stats.magic + 6);
-        msg = 'Вторая природа пробудилась!';
-        break;
-      default:
-        msg = `${ab.name}: сила проявлена.`;
-    }
-    p.bio.push({ year: w.year, text: `Способность: ${ab.name}.` });
-    this.toast(msg);
-    this.beep('event');
+  private natureUpdate(msg:string){
+    const w=this.w!,p=this.player()!;
+    const forms=unlockForms(w,p);
+    checkAchievements(w,p);checkUnlocks(w,p);
     this.renderGame();
+    this.toast([msg,...forms].join(' · '));
   }
 
   private bankModal(): void {
@@ -2144,13 +3102,19 @@ export class Game {
     if (w.year < cost) { this.toast('Уже заняты этим в этом году'); return; }
     let msg = '';
     switch (act) {
+      case 'rest':
+        p.needs.energy=clamp(p.needs.energy+40);
+        p.needs.mood=clamp(p.needs.mood+5);
+        msg='После отдыха силы вернулись.';
+        break;
       case 'retire': {
         const age = ageOf(w, p);
         if (age < 65) { this.toast('Пенсия с 65 лет'); return; }
         if (!p.job) { this.toast('Ты и так не работаешь'); return; }
         p.job = null;
+        if(p.life)delete p.life.work;
         w.flags[`retired_${p.id}`] = true;
-        const pens = 1200 + (p.careerLevel ?? 0) * 900;
+        const pens = pensionOf(p);
         bioLine(w, p, 'Вышел(ла) на пенсию.');
         recordHistory(w, 'Карьера', `${p.name} ${p.surname}: пенсия`, `Годовой доход $${pens}.`, [p.id]);
         msg = `Выход на пенсию: теперь $${pens}/год без работы.`;
@@ -2298,21 +3262,21 @@ export class Game {
         break;
       }
       case 'steal': {
-        p.needs.energy = clamp(p.needs.energy - 10);
-        const sChance = 0.4 + p.stats.agility / 250;
-        if (this.rng.chance(sChance)) {
-          const loot = Math.round(this.rng.range(800, 4000));
-          p.money += loot;
-          p.rep.criminal = clamp(p.rep.criminal + 5);
-          msg = `Кража удалась: +${fmtMoney(loot)}.`;
-        } else {
-          p.stats.suspicion = clamp(p.stats.suspicion + 20);
-          p.stats.reputation = clamp(p.stats.reputation - 3);
-          p.stats.health = clamp(p.stats.health - this.rng.range(3, 10), 1, 100);
-          msg = 'Тебя поймали на краже! Подозрение резко выросло.';
-          this.beep('event');
+        if(ageOf(w,p)<18){this.toast('Доступно с 18 лет');return;}
+        if(currentCase(p)){this.toast('Сначала реши открытое судебное дело');return;}
+        if(p.needs.energy<10){this.toast('Нужно 10 энергии');return;}
+        p.needs.energy-=10;
+        p.stats.humanity=clamp(p.stats.humanity-3);
+        if(this.rng.chance(0.4+p.stats.agility/250)){
+          const loot=this.rng.range(800,4000);p.money+=loot;
+          p.rep.criminal=clamp(p.rep.criminal+5);p.stats.suspicion=clamp(p.stats.suspicion+8);
+          msg='Кража · '+fmtMoney(loot)+'. Подозрения выросли.';
+        }else{
+          p.stats.suspicion=clamp(p.stats.suspicion+20);
+          openCase(w,p,'theft',this.rng.range(35,95));
+          msg='Возбуждено дело. Выбери защиту в разделе «Жизнь».';
+          this.tab='life';
         }
-        p.bio.push({ year: w.year, text: 'Совершил(а) кражу.' });
         break;
       }
       case 'meditate':
@@ -2322,6 +3286,7 @@ export class Game {
         msg = 'Медитация умиротворила разум.';
         break;
       case 'gamble': {
+        if(ageOf(w,p)<18){this.toast('Доступно с 18 лет');return;}
         const stake = Math.min(p.money, 2000);
         if (stake < 100) { this.toast('Мало денег'); return; }
         p.money -= stake;
@@ -2353,15 +3318,16 @@ export class Game {
         break;
       }
       case 'travel': {
-        const hasVehicle = p.properties.some((id) => PROPERTY_BY_ID.get(id)?.kind === 'vehicle');
+        const hasVehicle = !!bestTransport(w,p);
         const cost = hasVehicle ? 100 : 500;
         if (p.money < cost) { this.toast(`Нужно $${cost}`); return; }
         p.money -= cost;
-        const dest = this.rng.pick(w.regions);
-        p.location = dest.id;
+        const dest = this.rng.pick(w.regions.filter(r=>r.id!==p.location));
         if (!p.visited.includes(dest.id)) p.visited.push(dest.id);
         const rname = dest.name;
+        if(hasVehicle)wearTravel(w,p);
         const arrival = travelArrival(w, this.rng, p, dest, hasVehicle);
+        relocateWithWarning(p,dest.id);
         msg = `Путешествие${hasVehicle ? ' на своём транспорте' : ''}: ты теперь в ${rname}. ${arrival.join(' ')}`;
         p.needs.mood = clamp(p.needs.mood + (hasVehicle ? 9 : 6));
         break;
@@ -2375,11 +3341,11 @@ export class Game {
           for (const par of p.parents) for (const sib of (w.people.get(par)?.children ?? [])) kin.add(sib);
           const cand = [...w.people.values()].filter((o) =>
             o.id !== p.id && o.died == null && !kin.has(o.id) && o.spouseIds.length === 0 &&
-            ageOf(w, o) >= 16 && Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
+            ageOf(w, o) >= 16 && !this.isCloseRelative(p,o) && Math.abs(o.born - p.born) <= (Math.min(ageOf(w,p),ageOf(w,o))<18 ? 1 : 30) && orientationOk(p, o));
           if (cand.length) {
             const other = this.rng.pick(cand);
             addRel(p, other, w.year, { affection: 25, attraction: 35, trust: 10 });
-            addRel(other, p, w.year, { affection: 20, attraction: 30, trust: 8 });
+            addRel(other, p, w.year, { affection: 20+appeal(p,other,w.year), attraction: 30+appeal(p,other,w.year), trust: 8 });
             msg = `🚶 На прогулке встретил(а) ${other.name} ${other.surname} — знакомство!`;
           } else {
             p.needs.mood = clamp(p.needs.mood + 5);
@@ -2434,7 +3400,10 @@ export class Game {
         if (p.factionId == null) { this.toast('Ты не в фракции'); return; }
         if (this.rng.chance(0.6)) {
           p.money += 3000;
-          p.factionRank = clamp(p.factionRank + 1, 0, 4);
+          const faction=w.factions.get(p.factionId)!;
+          p.factionRank=clamp(p.factionRank+1,0,faction.ranks.length-1);
+          faction.power=clamp(faction.power+4);faction.treasury=(faction.treasury??2000)+500;
+          if(p.factionRank===faction.ranks.length-1&&w.year-p.born>=18&&faction.leaderId==null)faction.leaderId=p.id;
           p.stats.xp += 40;
           msg = 'Задание фракции выполнено: +$3000 и ранг.';
         } else {
@@ -2446,7 +3415,7 @@ export class Game {
         return;
     }
     w.flags[`act_${p.id}_${act}`] = w.year + 1;
-    p.bio.push({ year: w.year, text: `Активность: ${act}.` });
+    if (msg) bioLine(w,p,msg);
     this.toast(msg);
     this.beep();
     this.renderGame();
@@ -2456,15 +3425,15 @@ export class Game {
   private endYear(): void {
     const w = this.w!;
     const p = this.player()!;
-    if (!p || p.died != null) return;
+    if (!p || p.died != null || w.pending || this.root.querySelector('#modal.show')) return;
     this.beep('year');
     const money0 = p.money;
     const hp0 = p.stats.health;
     const res = yearTick(w);
-    autosave(w);
 
     const np = this.player();
     if (!np || np.died != null || w.playerDead) {
+
       this.renderDeath();
       return;
     }
@@ -2489,6 +3458,9 @@ export class Game {
     }
 
     const ev = res.playerEvent ?? this.pickEvent();
+    if (!ev) bioLine(w,np,`Здоровье: ${Math.round(np.stats.health)} из 100. На руках ${fmtMoney(np.money)}.`);
+    w.pending = ev ? {id:ev.id,title:ev.title ?? '',text:ev.text(w,np),options:ev.options.map(o=>({label:o.label}))} : null;
+    this.checkpoint();
     const finish = (): void => {
       if (ev) this.showEvent(ev);
       else this.renderGame();
@@ -2531,6 +3503,7 @@ export class Game {
     const p = this.player()!;
     const age = ageOf(w, p);
     const pool = PLAYER_EVENTS.filter((e) => {
+      if (w.flags['lastEvent_'+p.id]===e.id) return false;
       if (e.minAge != null && age < e.minAge) return false;
       if (e.maxAge != null && age > e.maxAge) return false;
       if (e.race && e.race !== p.race) return false;
@@ -2545,12 +3518,20 @@ export class Game {
   private showEvent(ev: GameEvent): void {
     const w = this.w!;
     const p = this.player()!;
-    const text = ev.text(w, p);
+    const text = ev.id==='sealed_letter'?ev.text(w,p):w.pending?.text ?? ev.text(w, p);
+    const available=ev.options.some(o=>(!o.when || o.when(w,p)) && !this.gateLabel(p,o.needs));
+    if (!available) {
+      w.pending=null;
+      bioLine(w,p,`${ev.title ?? 'Событие'} · Не хватило возможностей вмешаться.`);
+      this.renderGame();
+      return;
+    }
     const root = this.modal();
     root.innerHTML = `
       <div class="modalcard event">
         <div class="phead"><div class="picon">${RACES[p.race].icon}</div>
           <div><b>${esc(ev.title ?? 'Событие')}</b><span>${esc(p.name)} ${esc(p.surname)} · ${ageOf(w, p)} лет</span></div></div>
+        <div class="mini">Здоровье ${Math.round(p.stats.health)} · Самоконтроль ${Math.round(p.stats.selfControl)} · Подозрения ${Math.round(p.stats.suspicion)}</div>
         <p class="eventtext">${esc(text)}</p>
         <div class="modal-opts">
           ${ev.options.map((o, i) => ({ o, i }))
@@ -2565,7 +3546,15 @@ export class Game {
       </div>`;
     root.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => {
       const i = parseInt((b as HTMLElement).dataset.opt!, 10);
+      w.pending=null;
       const lines = resolveEvent(w, this.rng, p, ev, i);
+      if(p.died==null){
+        for(const name of unlockForms(w,p))lines.push('Открыта форма · '+name);
+        checkAchievements(w,p);checkUnlocks(w,p);
+      }
+      w.flags['lastEvent_'+p.id]=ev.id;
+      bioLine(w,p,`${ev.title ?? 'Событие'} · ${ev.options[i].label}. ${lines.join(' ')}`);
+      this.checkpoint();
       this.beep('event');
       root.innerHTML = `
         <div class="modalcard event">
@@ -2575,7 +3564,6 @@ export class Game {
         </div>`;
       root.querySelector('[data-close]')?.addEventListener('click', () => {
         this.closeModal();
-        autosave(w);
         if (w.playerDead || this.player()?.died != null) this.renderDeath();
         else this.renderGame();
       });
@@ -2589,7 +3577,11 @@ export class Game {
     this.screen = 'death';
     this.beep('death');
     w.flags['player_ever_died'] = true;
-    const heirs = p ? p.children.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null) : [];
+    if(p){checkUnlocks(w,p);checkAchievements(w,p);}
+    w.pending = null;
+    this.checkpoint();
+    const family=p?continuationFamily(w,p):null;
+    const heirs=p&&family?successors(w,p,family):[];
     const ghost = p ? [...w.people.values()].find((x) => x.ghostOf === p.id && x.died == null) ?? null : null;
     const def = p ? RACES[p.race] : null;
     const age = p ? ageOf(w, p) : 0;
@@ -2599,17 +3591,18 @@ export class Game {
         <div class="death-card">
           <div class="death-icon">${def?.icon ?? '☠️'}</div>
           <h2>${p ? `${esc(p.name)} ${esc(p.surname)}` : 'Путешествие окончено'}</h2>
-          <div class="death-sub">${p ? `${def?.name ?? ''} · ${age} лет · ${p.deathCause ?? ''}` : ''}</div>
+          <div class="death-sub">${p ? `${def?.name ?? ''} · ${years(age)} · ${esc(p.deathCause ?? '')}` : ''}</div>
           <div class="death-stats">
             <div class="kv"><span>Год смерти</span><b>${w.year}</b></div>
             <div class="kv"><span>Достижений</span><b>${Object.keys(w.achievements).length}</b></div>
             <div class="kv"><span>Событий истории</span><b>${w.history.length}</b></div>
-            <div class="kv"><span>Богатство</span><b>${p ? fmtMoney(p.money) : '—'}</b></div>
+            <div class="kv"><span>Богатство</span><b>${p ? fmtMoney(p.estate?.total ?? p.money+p.bank) : '—'}</b></div>
             ${p ? (() => { const sc = lifeScore(w, p); return `<div class="kv"><span>Оценка жизни</span><b>${sc.score}/100 — ${esc(sc.label)}</b></div>`; })() : ''}
           </div>
-          ${p ? `<div class="boxtitle">Биография</div><div class="log deathlog">${p.bio.slice(-12).reverse().map((b) => `<div class="logline"><span>${b.year}</span>${esc(b.text)}</div>`).join('')}</div>` : ''}
+          ${p ? `<div class="boxtitle">Биография</div><div class="log deathlog">${p.bio.slice(-12).reverse().map((b) => `<div class="logline"><span>${b.year}</span>${esc(publicLines(w)(b.text))}</div>`).join('')}</div>` : ''}
+          ${p?.estate?`<div class="estate-note"><b>Раздел наследства</b><br/>${esc(p.estate.summary)}</div>`:''}
           <div class="death-btns">
-            ${heirs.length ? `<button class="mbtn primary" id="d-heir">Продолжить за ${esc(heirs[0].name)} ${esc(heirs[0].surname)} (${RACES[heirs[0].race].icon})</button>` : ''}
+            ${p ? heirs.map((h,i)=>`<button class="mbtn primary" ${i===0?'id="d-heir"':''} data-heir-play="${h.id}">Продолжить за ${esc(h.name)} ${esc(h.surname)} · ${family?.get(h.id)?.label} · ${years(ageOf(w,h))}${placementHint(p,h)}</button>`).join('') : ''}
             ${ghost ? `<button class="mbtn" id="d-ghost">👻 Существовать как призрак</button>` : ''}
             ${p && (p.stats.level >= 15 || Object.keys(w.achievements).length >= 4) ? `<button class="mbtn" id="d-reborn">♻️ Переродиться (память прошлой жизни)</button>` : ''}
             <button class="mbtn" id="d-new-same">Новая жизнь в этом мире</button>
@@ -2618,28 +3611,25 @@ export class Game {
           </div>
         </div>
       </div>`;
-    root.querySelector('#d-heir')?.addEventListener('click', () => {
-      const heir = heirs[0];
-      heir.isPlayer = true;
-      if (p) p.isPlayer = false;
-      w.playerId = heir.id;
-      w.playerDead = false;
+    root.querySelectorAll('[data-heir-play]').forEach(button=>button.addEventListener('click', () => {
+      const heir = w.people.get(Number((button as HTMLElement).dataset.heirPlay))!;
+      if (!heir || heir.died!=null) return;
+      if(!switchHero(w,heir.id))return;
       w.flags['heir_year'] = w.year;
       recordHistory(w, 'Наследие', `${heir.name} ${heir.surname} продолжает род`, 'Новая глава династии.', [heir.id]);
-      autosave(w);
       this.startWorld(w);
-    });
+    }));
     root.querySelector('#d-new')?.addEventListener('click', () => {
       this.sameWorld = false;
       this.renderMenu();
     });
     root.querySelector('#d-ghost')?.addEventListener('click', () => {
       if (!ghost || !p) return;
+      p.isPlayer = false;
       ghost.isPlayer = true;
       w.playerId = ghost.id;
       w.playerDead = false;
       recordHistory(w, 'Тьма', `${ghost.name} ${ghost.surname} остался духом`, 'Дух отказался уходить из мира живых.', [ghost.id]);
-      autosave(w);
       this.startWorld(w);
     });
     root.querySelector('#d-reborn')?.addEventListener('click', () => {
@@ -2648,7 +3638,6 @@ export class Game {
       const old = p;
       const baby = rebirth(w, rng, old);
       recordHistory(w, 'Перерождение', `${old.name} ${old.surname} переродился(ась)`, `Новая жизнь: ${baby.name} ${baby.surname}, память прошлого.`, [old.id, baby.id]);
-      autosave(w);
       this.startWorld(w);
     });
     root.querySelector('#d-new-same')?.addEventListener('click', () => {
@@ -2658,7 +3647,13 @@ export class Game {
     root.querySelector('#d-menu')?.addEventListener('click', () => this.renderMenu());
   }
 
-  private checkPending(): void { /* события обрабатываются в endYear */ }
+  private checkPending(): void {
+    const w=this.w!, p=this.player();
+    if (!w.pending || !p) return;
+    const ev=pickPlayerEvent(w,this.rng,p,w.pending.id);
+    if (ev) this.showEvent(ev);
+    else { w.pending=null; this.checkpoint(); this.toast('Событие из старой версии недоступно'); }
+  }
 }
 
 export function mountGame(root: HTMLElement): Game {

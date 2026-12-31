@@ -1,12 +1,66 @@
+import {loseLine} from './lostLine';
+import {tickPledges} from './packPledge';
+import {tickCircles} from './moonCircle';
+import {tickBenches} from './benches';
+import {tickKeys} from './landingKey';
+import {tickLandings} from './landing';
+import {tickEquinox} from './equinox';
+import {tickDawns} from './dawn';
+import {tickLanterns} from './shrineLantern';
+import {tickBells} from './bell';
+import {tickVeins} from './skyLegacy';
+import {tickMountains} from './mountain';
+import {tickBookmarks} from './bookmark';
+import {tickFolios} from './witchBook';
+import {tickMargins} from './inkMargin';
+import {armistice,tickInk} from './inkCourt';
+import {tickColonies} from './colony';
+import {tickShoal} from './shoal';
+import {tickChart} from './tideChart';
+import {tickFire} from './returnFire';
+import {tickFrost,winterReflex} from './frostTrail';
+import {tickSecond} from './secondVoice';
+import {tickVisions} from './bansheeVision';
+import {tickEchoes} from './echo';
+import {closeForDeath,tickHearings} from './vampireHearing';
+import {latestRecord} from './identityRecords';
+import {tickWitnesses} from './witness';
+import {tickSigns} from './thresholdStory';
+import {proposeHome} from './familyRepair';
+import {syncContract} from './team';
+import {careerYear,manualOnly} from './careers';
+import {civilian,appeal} from './portrait';
+import {tickMedicine} from './medicine';
+import {tickMind} from './mind';
+import {openAnnualFinance,closeAnnualFinance,recordFamilyExpense} from './annualFinance';
+import {spendGlass} from './glassMemory';
+import {expireWarning,relocateWithWarning,spendWarning} from './bansheeWarning';
+import { tickResidentFestivals } from './festivals';
+import { tickFamilyEvents } from './familyEvents';
+import {cancelMarketForDeath,tickAssetMarket} from './assetMarket';
+import {canBuyNew,purchaseAsset,hasHome,tickAssets} from './assets';
+import {leaveEnterprise} from './enterprise';
+import {tickCompanions,migrateCompanions} from './companions';
+import {registerSentence,tickJustice} from './justice';
+import {tickPublicity} from './publicity';
+import {tickWork,tickStudy,tickLoan,workInfo} from './life';
+import {pursuit} from './pursuit';
+import {business,payslip,rent,runVentures,graduate,jobGate} from './markets';
+import {territories,endWar,join} from './territories';
+import {nature,threshold,yearlyNature,syncPowers} from './lineage';
+import {unlockForms} from './forms';
+import {journeyEvent} from './journeys';
+import { distribute, related, relatives } from './family';
 // ─── Симуляция: единая временная шкала, автономная жизнь NPC, расы ──────────
 import { clamp, fmtMoney, makeRng, type Rng } from './core';
-import { CALLINGS, CRESTS, ERAS, JOBS, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
+import { CALLINGS, CRESTS, ERAS, JOBS, jobInYear, MOTTOES, SCHOOLS, TRAITS, eraOfYear, ARTIFACT_EFFECTS, PROPERTY_BY_ID, ILLNESSES, illnessById, PROPERTY_CATALOG } from './data';
 import { RACES, SECRET_FORMS, type RaceDef } from './races';
 import {
-  addRel, ageOf, ensureRel, lifespanOf, personAlive,
+  addRel, ageOf, makePerson, relationLabel, ensureRel, lifespanOf, personAlive,
   spawnChild, worldRng, type World,
 } from './model';
 import type { GameEvent, Person, World as W, Faction } from './types';
+import { crossroads } from './crossroads';
 import { RACE_STORIES } from './events';
 
 export { ageOf, addRel, ensureRel, getRel, personAlive } from './model';
@@ -34,12 +88,13 @@ function tickNeeds(w: W, rng: Rng, p: Person): void {
   const age = ageOf(w, p);
   const growth = age < 18 ? 1.6 : 1.1;
   p.needs.hunger = clamp(p.needs.hunger + 22 * growth);
-  p.needs.energy = clamp(p.needs.energy - rng.range(6, 16));
+  p.needs.energy = clamp(p.needs.energy + (p.needs.energy < 30 ? 25 : 0) - rng.range(6, 16));
   if (p.needs.hunger > 70) p.stats.health = clamp(p.stats.health - rng.range(3, 9));
   if (p.needs.hunger > 85) p.stats.selfControl = clamp(p.stats.selfControl - rng.range(2, 6));
   if (p.needs.hunger < 30 && p.needs.energy > 50) p.stats.health = clamp(p.stats.health + rng.range(1, 3));
   if (p.needs.mood > 60 && p.needs.hunger < 50) p.stats.stability = clamp(p.stats.stability + 1);
-  if (p.pets.length) p.needs.mood = clamp(p.needs.mood + Math.min(6, p.pets.length * 2));
+  const happyPets=p.companions?p.companions.filter(c=>c.status==='home'&&c.health>=40&&c.hunger<=65).length:p.pets.length;
+  if (happyPets) p.needs.mood = clamp(p.needs.mood + Math.min(6, happyPets * 2));
   const season = w.year % 4;
   if (season === 0) p.needs.energy = clamp(p.needs.energy - 3);   // зима
   if (season === 2) p.needs.mood = clamp(p.needs.mood + 2);      // лето
@@ -56,9 +111,9 @@ function tickNeeds(w: W, rng: Rng, p: Person): void {
 }
 
 // ─── Расовые механики ───────────────────────────────────────────────────────
-function tickRace(w: W, rng: Rng, p: Person): void {
+export function tickRace(w: W, rng: Rng, p: Person): void {
   const def: RaceDef = RACES[p.race];
-  if (p.race === 'human') return;
+  if (p.race === 'human') {if(p.nature)yearlyNature(w,p);return;}
   const age = ageOf(w, p);
 
   for (const g of def.gauges) {
@@ -66,6 +121,7 @@ function tickRace(w: W, rng: Rng, p: Person): void {
     if (growth != null) p.gauges[g.id] = clamp((p.gauges[g.id] ?? 0) + growth + rng.range(-2, 2));
   }
 
+  yearlyNature(w,p);
   switch (p.race) {
     case 'vampire': {
       // жажда тянет самоконтроль
@@ -82,7 +138,9 @@ function tickRace(w: W, rng: Rng, p: Person): void {
         p.gauges.thirst = 40;
       }
       if (age > 120 && (p.gauges.sunResist ?? 0) < 40 && rng.chance(0.05)) {
-        // редкое событие: солнце настигло
+        p.stats.health=clamp(p.stats.health-12);
+        p.gauges.sunResist=clamp(p.gauges.sunResist+2);
+        bioLine(w,p,'Рассвет застал меня на дороге. Здоровье −12, сопротивление солнцу +2.');
       }
       break;
     }
@@ -99,6 +157,7 @@ function tickRace(w: W, rng: Rng, p: Person): void {
       break;
     }
     case 'wendigo': {
+      winterReflex(w,p);
       const hunger = p.gauges.hunger ?? 0;
       if (hunger > 80) {
         p.stats.selfControl = clamp(p.stats.selfControl - rng.range(3, 8));
@@ -118,7 +177,9 @@ function tickRace(w: W, rng: Rng, p: Person): void {
       if ((p.gauges.mind ?? 75) < 25 && rng.chance(0.12)) {
         p.memories.push('забыл(а) важное воспоминание');
         bioLine(w, p, 'Память начала подводить: воспоминания тают.');
-        p.stats.intelligence = clamp(p.stats.intelligence - 3);
+        const prior=p.stats.intelligence;
+        p.stats.intelligence=clamp(prior-3);
+        loseLine(w,p,prior-p.stats.intelligence);
       }
       if ((p.gauges.anchor ?? 80) <= 5) {
         killPerson(w, rng, p, 'Якорь жизни разрушен');
@@ -148,33 +209,29 @@ function tickRace(w: W, rng: Rng, p: Person): void {
 
   // эволюция рангов
   const stageCount = def.stages.length;
-  const neededXp = 80 + p.rank * 120;
-  if (p.rank < stageCount - 1 && p.stats.xp >= neededXp && age > 16 + p.rank * 12) {
+  if(p.died!=null)return;
+  const n=nature(p),goal=threshold(p);
+  if (p.rank < stageCount - 1 && n.mastery >= goal.points && age >= goal.age &&
+      (p.race!=='kitsune'||p.gauges.tails>=[1,1,3,5,7,9,9][p.rank+1])) {
     p.rank++;
-    p.stats.xp = 0;
+    n.mastery-=goal.points;
     p.stats.level++;
     recordHistory(w, 'Сила', `${p.name} ${p.surname}: новый ранг — ${def.stages[p.rank]}`, 'Сила расы открыла новый уровень.', [p.id]);
     bioLine(w, p, `Достигнут ранг «${def.stages[p.rank]}».`);
     if (p.isPlayer) w.flags['rank_up'] = w.year;
-    // открываются способности нового ранга
-    for (const ab of def.abilities) {
-      if (ab.unlockLevel === p.rank && !p.abilities.includes(ab.id)) p.abilities.push(ab.id);
-    }
   }
-  // стартовые способности
-  for (const ab of def.abilities) {
-    if (ab.unlockLevel === 0 && !p.abilities.includes(ab.id) && (age >= 10 || p.race !== 'hybrid')) p.abilities.push(ab.id);
-  }
+  syncPowers(p);
 }
 
 // ─── Работа, учёба, деньги ──────────────────────────────────────────────────
 /** Годовой доход пенсионера: зависит от карьерного роста. */
 export function pensionOf(p: Person): number {
-  return 1200 + (p.careerLevel ?? 0) * 900;
+  return 1200 + (p.careerLevel ?? 0) * 900 + Math.floor((p.life?.pensionFund??0)/20);
 }
 
 function tickJob(w: W, rng: Rng, p: Person): void {
   if (p.jailedUntil != null && p.jailedUntil > w.year) return; // в тюрьме
+  if(p.employment)return; // зарплата рассчитывается в общем цикле предприятий
   const age = ageOf(w, p);
   // пенсия: кто вышел на пенсию — получает годовой доход без работы
   if (w.flags[`retired_${p.id}`] === true) {
@@ -188,17 +245,21 @@ function tickJob(w: W, rng: Rng, p: Person): void {
   if (p.school) {
     const sch = SCHOOLS.find((s) => s.id === p.school);
     if (sch) {
+      tickStudy(w,p);
       if (age >= 6 + (sch.id === 'university' ? 12 : 0) && rng.chance(0.9)) {
         // учится — учится
         p.stats.intelligence = clamp(p.stats.intelligence + rng.range(1, 4));
         p.stats.xp += 20;
-        p.money = Math.max(0, p.money - sch.cost / 10);
+        if(sch.id==='evermore')p.stats.magic=clamp(p.stats.magic+3);
+        if(sch.id==='university')p.stats.intelligence=clamp(p.stats.intelligence+3);
       }
       const yearsIn = w.year - (w.flags[`school_${p.id}`] as number ?? w.year);
       const startAge = (w.flags[`schoolAge_${p.id}`] as number) ?? 6;
       if (age >= startAge + sch.years) {
-        p.school = null;
-        p.education = sch.name;
+        if(!graduate(w,p,sch.id)){
+          if(p.isPlayer)logLine(w,'Экзамен не сдан. Подготовься с наставником до следующего года.');
+          return;
+        }
         bioLine(w, p, `Окончил(а) ${sch.name}.`);
         if (p.isPlayer) logLine(w, `Ты окончил(а) ${sch.name}!`);
         void yearsIn;
@@ -206,10 +267,41 @@ function tickJob(w: W, rng: Rng, p: Person): void {
     }
     return;
   }
+  const currentJob = JOBS.find(job => job.id === p.job);
+  if (currentJob && !jobInYear(currentJob, w.year)) {
+    const successor = JOBS.find(job => job.id === currentJob.successor);
+    const previousWork = workInfo(p);
+    const retainedRank = Math.floor(p.careerLevel / 2);
+    p.job = null;
+    p.careerLevel = 0;
+    if (p.life) delete p.life.work;
+    if (w.year > (currentJob.lastYear ?? Infinity) && successor && !jobGate(w, p, successor)) {
+      p.job = successor.id;
+      p.careerLevel = retainedRank;
+      if (previousWork) (p.life ??= {}).work = {
+        job: successor.id,
+        performance: previousWork.performance,
+        schedule: previousWork.schedule,
+        raises: 0,
+      };
+    }
+    const news = 'Историческая смена профессии · ' + currentJob.name +
+      (p.job && successor ? ' → ' + successor.name + '.' : ' · подходящей должности нет.');
+    bioLine(w, p, news);
+    if (p.isPlayer) logLine(w, news);
+    recordHistory(w, 'Карьера', currentJob.name, news, [p.id]);
+    // Новый оклад начисляется в следующем рабочем году.
+    return;
+  }
   if (p.job) {
+    if(currentJob?.profile?.key==='adult'&&['evermore','forgotten'].includes(p.location)){
+      p.job=null;p.careerLevel=0;if(p.life)delete p.life.work;
+      bioLine(w,p,'Контракт расторгнут по местным правилам после переезда.');return;
+    }
     // NPC уходят на пенсию в 65+
     if (!p.isPlayer && age >= 65 && rng.chance(0.3)) {
       p.job = null;
+      if(p.life)delete p.life.work;
       w.flags[`retired_${p.id}`] = true;
       bioLine(w, p, 'Вышел(ла) на пенсию.');
       return;
@@ -217,33 +309,39 @@ function tickJob(w: W, rng: Rng, p: Person): void {
     // NPC увольняют: экономика не жалеет (авто-поиск найдёт новое место)
     if (!p.isPlayer && age < 65 && rng.chance(0.04)) {
       p.job = null;
+      if(p.life)delete p.life.work;
+      p.careerLevel=0;
       bioLine(w, p, 'Уволен(а) с работы.');
       return;
     }
     const job = JOBS.find((j) => j.id === p.job);
     if (job) {
       const statVal = (p.stats as unknown as Record<string, number>)[job.stat] ?? 30;
-      const era = eraOfYear(w.year);
-      const mult = (1 + p.careerLevel * 0.4 + statVal / 200) * era.tech;
-      p.money += Math.round(job.pay * mult);
+      if(!tickWork(w,p,statVal))return;
+      const {net:wages,saving}=payslip(w,p,job);
+      if(saving)(p.life??={}).pensionFund=(p.life?.pensionFund??0)+saving;
+      p.money+=wages;
+      const shift=workInfo(p);
+      if(shift)careerYear(w,p,job,shift);
+      w.flags['income_'+p.id]=wages;
       p.stats.xp += 15;
-      if (p.careerLevel < 5 && rng.chance(0.08 + statVal / 800)) {
+      if (p.careerLevel < 5 && shift?.promotion!==w.year-1 && rng.chance((0.08 + statVal / 800)*((workInfo(p)?.performance??55)/55))) {
         p.careerLevel++;
         bioLine(w, p, `Повышение на работе: ${job.name}.`);
         if (p.isPlayer) logLine(w, `Повышение! Теперь ты ${job.name} (ур.${p.careerLevel}).`);
       }
     }
-  } else if (age >= 18 && age < 75 && p.education !== null && w.flags[`retired_${p.id}`] !== true) {
+  } else if ((p.life?.quitYear==null||!p.isPlayer&&p.life.quitYear!==w.year) && age >= 18 && age < 75 && p.education !== null && w.flags[`retired_${p.id}`] !== true) {
     // ищет работу сам
-    const avail = JOBS.filter((j) => (!j.races || j.races.includes(p.race)) && j.minLevel <= Math.max(1, Math.floor(p.stats.level + (p.stats as unknown as Record<string, number>)[j.stat] / 40)));
+    const avail = JOBS.filter((j) => !manualOnly(j) && !jobGate(w,p,j) && (!j.races || j.races.includes(p.race)) && j.minLevel <= Math.max(1, Math.floor(p.stats.level + (p.stats as unknown as Record<string, number>)[j.stat] / 40)));
     if (avail.length && rng.chance(0.5)) {
       const job = rng.pick(avail);
       p.job = job.id;
       bioLine(w, p, `Устроился(лась) на работу: ${job.name}.`);
       if (p.isPlayer) logLine(w, `Новая работа: ${job.name}.`);
     }
-  } else if (age >= 18 && age < 75 && p.education === null && w.flags[`retired_${p.id}`] !== true && rng.chance(0.3)) {
-    const avail = JOBS.filter((j) => (!j.races || j.races.includes(p.race)) && j.minLevel <= 1);
+  } else if ((p.life?.quitYear==null||!p.isPlayer&&p.life.quitYear!==w.year) && age >= 18 && age < 75 && p.education === null && w.flags[`retired_${p.id}`] !== true && rng.chance(0.3)) {
+    const avail = JOBS.filter((j) => !manualOnly(j) && !jobGate(w,p,j) && (!j.races || j.races.includes(p.race)) && j.minLevel <= 1);
     if (avail.length) {
       p.job = rng.pick(avail).id;
       bioLine(w, p, `Нашёл(ла) работу без образования: ${JOBS.find((j) => j.id === p.job)?.name}.`);
@@ -257,13 +355,13 @@ const REL_ORDER: Record<string, number> = { crush: 1.5, ex: 0.5,
   lover: 4, partner: 4, spouse: 5, relative: 4, mentor: 3, student: 3, ally: 3, faction: 3,
 };
 
-function upgradeRel(a: Person, b: Person, year: number): void {
+function upgradeRel(a: Person, b: Person, year: number, canDate:boolean): void {
   const { a: ra } = ensureRel(a, b, year);
   const score = ra.trust * 0.4 + ra.affection * 0.4 + ra.respect * 0.2;
   const cur = REL_ORDER[ra.type] ?? 0;
   if (ra.grudge > 70 && cur < 4) {
     ra.type = 'enemy';
-  } else if (ra.attraction > 65 && ra.affection > 40 && cur < 3 && ra.met && ageOfSafe(a, b)) {
+  } else if (ra.attraction > 65 && ra.affection > 40 && cur < 3 && ra.met && canDate) {
     ra.type = 'crush';
   } else if (ra.met && ra.affection >= 65 && ra.trust >= 40 && cur < 3) {
     // крепкая привязанность и доверие — дружба даже без «скорости» score
@@ -271,15 +369,9 @@ function upgradeRel(a: Person, b: Person, year: number): void {
   } else if (score > 75 && cur < 4 && ra.met && ra.type !== 'crush') {
     ra.type = 'friend';
     if (score > 90 && cur < 3) ra.type = 'bestfriend';
-  } else if (score > 85 && cur < 5 && ra.affection > 70 && ra.attraction > 50 && ageOfSafe(a, b) && cur >= 3) {
+  } else if (score > 85 && cur < 5 && ra.affection > 70 && ra.attraction > 50 && canDate && cur >= 3) {
     ra.type = ra.type === 'spouse' ? 'spouse' : 'partner';
   }
-}
-
-function ageOfSafe(a: Person, b: Person): boolean {
-  const ya = a.born;
-  const yb = b.born;
-  return Math.abs(ya - yb) < 120 || Math.max(ya, yb) - Math.min(ya, yb) < 120;
 }
 
 function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void {
@@ -310,7 +402,10 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     const other = w.people.get(r.with);
     if (!other) continue;
     if (r.met && r.affection > 0 && rng.chance(0.4)) r.affection = clamp(r.affection + rng.range(-3, 3));
-    if (r.met && r.affection >= 55 && age >= 16 && rng.chance(0.3)) r.attraction = clamp(r.attraction + rng.range(1, 5));
+    const canDate=other.died==null && age>=16 && ageOf(w,other)>=16 &&
+      (Math.min(age,ageOf(w,other))>=18 || Math.abs(p.born-other.born)<=1) &&
+      (r.affection>=40 || r.attraction>0) && orientationOk(p,other) && !related(w,p,other);
+    if (r.met && r.affection >= 55 && canDate && rng.chance(0.3)) r.attraction = clamp(r.attraction + rng.range(1, 5));
     // доверие растёт к тем, кого любишь: без этого дружба не случается никогда
     if (r.met && r.affection >= 60 && r.trust < 95 && rng.chance(0.25)) r.trust = clamp(r.trust + rng.range(1, 4));
     if (r.type === 'student' && other.died == null && ageOf(w, other) < 70) {
@@ -322,14 +417,14 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     if (r.met && r.affection < 25 && rng.chance(0.2)) r.attraction = clamp(r.attraction - 2);
     if (r.trust > 0 && rng.chance(0.2)) r.trust = clamp(r.trust - 1);
     if (other.died != null) r.fear = clamp(r.fear - 1);
-    upgradeRel(p, other, w.year);
+    upgradeRel(p, other, w.year,canDate);
   }
   // брак и дети у NPC (игрок женится только по своему решению)
-  if (!p.isPlayer && age >= 18 && age < 70 && p.spouseIds.length === 0 && p.children.length < 6 && rng.chance(0.12)) {
+  if (!p.isPlayer && p.ghostOf==null && age >= 18 && age < 70 && p.spouseIds.length === 0 && p.children.length < 6 && rng.chance(0.12)) {
     const candidates: Person[] = [];
     for (let i = 0; i < 15 && aliveList.length > 0; i++) {
       const o = aliveList[rng.range(0, aliveList.length - 1)];
-      if (o.id !== p.id && !o.isPlayer && o.spouseIds.length === 0 && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 25 &&
+      if (o.id !== p.id && !o.isPlayer && o.ghostOf==null && o.died == null && ageOf(w,o)>=18 && !related(w,p,o) && o.spouseIds.length === 0 && canMeetSimple(p, o) && Math.abs(o.born - p.born) < 25 &&
           orientationOk(p, o)) candidates.push(o);
     }
     if (candidates.length) {
@@ -338,16 +433,8 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
     }
   }
   const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((s): s is Person => !!s);
-  if (spouse && !p.isPlayer && !spouse.isPlayer && (w.flags['_alive'] as number) < POP_CAP && rng.chance(0.12)) {
-    if (ageOf(w, p) >= 18 && ageOf(w, spouse) >= 18 && p.children.length < 5 && spouse.children.length < 5 && rng.chance(0.4)) {
-      spawnChild(w, rng, p, spouse);
-      bioLine(w, p, `Родился ребёнок в семье ${p.surname}.`);
-      if (p.isPlayer) logLine(w, `Родился ребёнок: ${p.children.length}-й по счёту!`);
-      w.flags['_alive'] = (w.flags['_alive'] as number) + 1;
-    }
-  }
   // разводы
-  if (spouse && !p.isPlayer && !spouse.isPlayer && rng.chance(0.04)) {
+  if (spouse && p.id<spouse.id && !p.isPlayer && !spouse.isPlayer && rng.chance(0.04)) {
     divorce(w, rng, p, spouse);
   }
   // ограничение числа связей: семья и знакомства важнее случайных
@@ -358,7 +445,10 @@ function tickRelationships(w: W, rng: Rng, p: Person, aliveList: Person[]): void
       const pb = (keep.has(b.with) ? 1000 : 0) + (b.met ? 500 : 0) + b.affection + b.trust;
       return pb - pa;
     });
-    p.rels = p.rels.slice(0, 90);
+    const s=latestRecord(p)?.witness;
+    const pending=s?.resolved==null?s:undefined;
+    // Свидетели помнят признания и после очистки списка случайных встреч.
+    p.rels = p.rels.filter((r,i)=>i<90 || r.confided || r.with===pending?.id);
   }
 }
 
@@ -383,7 +473,11 @@ export function marry(w: W, rng: Rng, a: Person, b: Person): void {
   a.spouseIds.push(b.id);
   b.spouseIds.push(a.id);
   w.marriages++;
-  const { a: ra } = ensureRel(a, b, w.year);
+  const { a: ra, b: rb } = ensureRel(a, b, w.year);
+  rb.type = 'spouse';
+  rb.trust = clamp(rb.trust+30);
+  rb.affection = clamp(rb.affection+40);
+  rb.loyalty = clamp(rb.loyalty+40);
   ra.type = 'spouse';
   ra.trust = clamp(ra.trust + 30);
   ra.affection = clamp(ra.affection + 40);
@@ -412,7 +506,12 @@ export function divorce(w: W, rng: Rng, a: Person, b: Person): void {
 // ─── Смерть и наследование ──────────────────────────────────────────────────
 export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
   if (p.died != null) return;
-  p.died = w.year;
+  cancelMarketForDeath(w,p);
+  migrateCompanions(w,p);
+  if(p.employment)leaveEnterprise(w,p,true);
+  p.died = w.year;syncContract(w,p);
+  closeForDeath(w,p);
+  expireWarning(w,p);
   p.deathCause = cause;
   p.isPlayer = false;
   if (w.playerId === p.id) w.playerDead = true;
@@ -429,7 +528,7 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
   if (p.factionId != null) {
     const f = w.factions.get(p.factionId);
     if (f && f.leaderId === p.id) {
-      const heir = f.members.map((id) => w.people.get(id)).find((m) => m && m.died == null && m.id !== p.id);
+      const heir = f.members.map((id) => w.people.get(id)).find((m) => m && m.died == null && m.id !== p.id && ageOf(w,m)>=18);
       f.leaderId = heir?.id ?? null;
       f.history.push(`${w.year}: ${p.name} ${p.surname} покинул(а) фракцию — новым лидером ${heir ? `${heir.name} ${heir.surname}` : 'никто'}.`);
       recordHistory(w, 'Фракции', `Смена власти: ${f.name}`, heir ? `Новый лидер: ${heir.name} ${heir.surname}.` : 'Фракция осталась без лидера.', [p.id]);
@@ -437,45 +536,22 @@ export function killPerson(w: W, rng: Rng, p: Person, cause: string): void {
     if (f) f.members = f.members.filter((id) => id !== p.id);
   }
 
-  // наследование
-  const heirs = p.children.map((id) => w.people.get(id)).filter((c): c is Person => !!c && c.died == null);
-  if (heirs.length) {
-    const willId = w.wills[String(p.id)];
-    const chosen = willId ? heirs.find((h) => h.id === willId) : null;
-    if (chosen) {
-      // спор наследников: половина решается в суде
-      const contested = heirs.length > 1 && rng.chance(0.5);
-      const shareMain = contested ? 0.5 : 0.7;
-      if (contested) {
-        recordHistory(w, 'Наследство', `Спор о наследстве ${p.surname}`, `${heirs.length} наследника оспорили волю. Суд поделил имущество поровну.`, heirs.map((h) => h.id));
-        for (const h of heirs) {
-          if (h.id === chosen.id) continue;
-          const rel = h.rels.find((x) => x.with === chosen.id);
-          if (rel) rel.grudge = clamp(rel.grudge + 35);
-          else h.rels.push({ with: chosen.id, type: 'rival', trust: 5, affection: 0, respect: 0, jealousy: 20, grudge: 35, fear: 0, loyalty: 0, attraction: 0, since: w.year, knowledge: 'personal', met: true });
-        }
-      }
-      // завещание: основная доля наследнику
-      const main = Math.round(p.money * shareMain);
-      chosen.money += main;
-      const others = heirs.filter((h) => h.id !== chosen.id);
-      const share = others.length ? Math.round((p.money - main) / others.length) : 0;
-      others.forEach((h) => { h.money += share; });
-    } else {
-      const share = Math.round(p.money / heirs.length);
-      heirs.forEach((h) => { h.money += share; });
+  const appointed=w.wills[String(p.id)];
+  distribute(w,p,!!appointed && p.children.some(id=>id!==appointed && w.people.get(id)?.died==null) && rng.chance(.5));
+  for(const spouseId of p.spouseIds){
+    const widow=w.people.get(spouseId);
+    if(widow && widow.died==null){
+      widow.spouseIds=widow.spouseIds.filter(id=>id!==p.id);
+      widow.widowed=[...new Set([...(widow.widowed??[]),p.id])];
+      bioLine(w,widow,`Потеря супруга · ${p.name} ${p.surname}.`);
     }
-    const primary = chosen ?? heirs[0];
-    primary.artifacts.push(...p.artifacts);
-    p.artifacts = [];
-    primary.properties.push(...p.properties);
-    p.properties = [];
-    recordHistory(w, 'Наследство', `${p.name} ${p.surname} оставил(а) наследство`, `Наследник: ${primary.name} ${primary.surname}.`, [p.id, primary.id]);
   }
   // привязанность призрака: игрок всегда получает шанс существовать дальше
   const wasPlayer = w.playerId === p.id;
-  if (p.race !== 'ghost' && (wasPlayer || (w.people.size < 800 && rng.chance(0.05)))) {
-    const ghost = spawnChild(w, rng, p, null, { forceRace: 'ghost' });
+  if (p.race !== 'ghost' && (wasPlayer || (w.people.size < 800 && rng.chance(0.003)))) {
+    const ghost = makePerson(w,rng,{race:'ghost',name:p.name,surname:p.surname,gender:p.gender,region:p.location,born:w.year});
+    if(p.face)ghost.face={...p.face};
+    ghost.memories=p.memories.slice(-8);
     ghost.ghostOf = p.id;
     ghost.name = p.name;
     ghost.origin = 'привязанность';
@@ -546,7 +622,7 @@ function tickIllnesses(w: W, rng: Rng, p: Person): void {
   if (age < 5) return;
   const region = w.regions.find((r) => r.id === p.location);
   // заражение
-  if (p.illnesses.length < 3 && rng.chance(0.05 + (age > 55 ? 0.02 : 0) + (region?.danger ?? 30) / 1500 + (p.stats.health < 40 ? 0.03 : 0))) {
+  if (p.illnesses.length < 3 && rng.chance((0.05 + (age > 55 ? 0.02 : 0) + (region?.danger ?? 30) / 1500 + (p.stats.health < 40 ? 0.03 : 0))*(p.life?.checkupYear===w.year-1?.45:1))) {
     const pool = ILLNESSES.filter((d) => (d.minAge ?? 0) <= age);
     if (pool.length) {
       const total = pool.reduce((s, d) => s + d.freq, 0);
@@ -583,8 +659,11 @@ function tickIllnesses(w: W, rng: Rng, p: Person): void {
 
 /** Последствие для NPC: арест, потеря работы, чистка подозрения. */
 export function arrestNpc(w: W, rng: Rng, p: Person): void {
+  if((p.jailedUntil??0)>w.year)return;
   p.job = null;
-  p.jailedUntil = w.year + rng.range(1, 3);
+  p.careerLevel=0;if(p.life)delete p.life.work;
+  const term=rng.range(1,3);p.jailedUntil = w.year + term;
+  registerSentence(w,p,term);
   p.stats.suspicion = clamp(p.stats.suspicion - 45);
   p.needs.mood = clamp(p.needs.mood - 20);
   p.bio.push({ year: w.year, text: `Арестован(а) на ${p.jailedUntil - w.year} г.` });
@@ -608,7 +687,7 @@ function applyArtifacts(w: W, p: Person): void {
 }
 
 // ─── Война и мир фракций ───────────────────────────────────────────────────
-function tickFactionWars(w: W, rng: Rng, lines: string[]): void {
+export function tickFactionWars(w: W, rng: Rng, lines: string[]): void {
   const facs = [...w.factions.values()];
   const aliveIn = (f: Faction): Person[] =>
     f.members.map((id) => w.people.get(id)).filter((x): x is Person => !!x && x.died == null);
@@ -620,8 +699,7 @@ function tickFactionWars(w: W, rng: Rng, lines: string[]): void {
       const other = w.factions.get(otherId);
       if (!other) { f.atWarWith = f.atWarWith.filter((x) => x !== otherId); continue; }
       if (rng.chance(0.16)) {
-        f.atWarWith = f.atWarWith.filter((x) => x !== otherId);
-        other.atWarWith = other.atWarWith.filter((x) => x !== f.id);
+        endWar(w,f,other);
         f.history.push(`${w.year}: мир с «${other.name}».`);
         other.history.push(`${w.year}: мир с «${f.name}».`);
         recordHistory(w, 'Фракции', `Мир: ${f.name} ↔ ${other.name}`, 'Переговоры завершились мирным договором.', []);
@@ -634,7 +712,7 @@ function tickFactionWars(w: W, rng: Rng, lines: string[]): void {
   for (let i = 0; i < facs.length; i++) {
     for (let j = i + 1; j < facs.length; j++) {
       const a = facs[i]; const b = facs[j];
-      if (a.atWarWith.includes(b.id)) continue;
+      if (a.atWarWith.includes(b.id)||a.allies?.includes(b.id)||armistice(w,a.id,b.id)) continue;
       if (rng.chance(0.03) && aliveIn(a).length >= 2 && aliveIn(b).length >= 2) {
         a.atWarWith.push(b.id);
         b.atWarWith.push(a.id);
@@ -655,6 +733,8 @@ function tickFactionWars(w: W, rng: Rng, lines: string[]): void {
       const victims = aliveIn(other).filter((x) => !x.isPlayer && ageOf(w, x) >= 16);
       if (!victims.length) continue;
       const victim = rng.pick(victims);
+      const warning = spendWarning(w,victim,'faction',[f.id,other.id])??spendGlass(w,victim,'faction',[f.id,other.id]);
+      if(warning){lines.push(warning);break;}
       if (rng.chance(0.45)) {
         killPerson(w, rng, victim, 'Убит во время войны фракций');
         recordHistory(w, 'Война', `Убийство: ${victim.name} ${victim.surname}`, `Жертва конфликта «${f.name}» ↔ «${other.name}».`, [victim.id]);
@@ -671,10 +751,20 @@ function tickFactionWars(w: W, rng: Rng, lines: string[]): void {
 }
 
 export function yearTick(w: W): YearResult {
+  const housed=new Set<number>();
+  for(const owner of w.people.values())for(const v of owner.ventures??[])
+   for(const e of v.detail?.staff??[])if(e.homeId)housed.add(e.personId);
+  const reports=openAnnualFinance(w);
   const rng = worldRng(w);
   w.year++;
-  const lines: string[] = [];
+  const visions:string[]=[];
+  tickVisions(w,visions);
+  tickSecond(w,visions);
+  for(const person of w.people.values()){expireWarning(w,person);delete person.homeOffer;}
+  const lines: string[] = [...visions,...tickAssetMarket(w,worldRng(w))];
+  for(const [id,r] of reports)r.market=w.people.get(id)!.money-r.openingCash;
 
+  const population=[...w.people.values()].filter(x=>x.died==null).length;
   // смерти старых и слабых
   for (const p of [...w.people.values()]) {
     if (p.died != null) continue;
@@ -683,12 +773,17 @@ export function yearTick(w: W): YearResult {
     const isImmortal = p.race !== 'human' && p.race !== 'hybrid';
     const maxAge = isImmortal ? 400 + p.rank * 80 : lifespanOf(rng, p.race, p.rank * 5);
 
+    const beforeMedicine=p.money;
+    const complication=tickMedicine(w,p);
+    const account=reports.get(p.id);
+    if(account)account.estate-=p.money-beforeMedicine;
+    if(complication){killPerson(w,rng,p,complication);continue;}
     if (age > maxAge && rng.chance(0.3 + (age - maxAge) * 0.05)) {
       killPerson(w, rng, p, 'Старость');
       continue;
     }
     // перенаселение ускоряет уход старших
-    if (w.people.size > 750 && age > 45 && rng.chance(0.03)) {
+    if (population > 750 && age > 45 && rng.chance(0.03)) {
       killPerson(w, rng, p, 'Старость');
       continue;
     }
@@ -704,13 +799,65 @@ export function yearTick(w: W): YearResult {
     void race;
   }
 
+  for(const [id,r] of reports)r.estate+=w.people.get(id)!.money-r.openingCash-r.market;
+
   // обновление всех
+  // Новые соседи появляются постепенно в малонаселённых игровых мирах.
+  if(w.flags.settlement && population<60 && (w.year-Number(w.flags.settlement)<=10 ||
+     (w.year%3===0 && [...w.people.values()].filter(x=>x.died==null && ageOf(w,x)<35).length<14))){
+    const hero=w.playerId!=null?w.people.get(w.playerId):null;
+    if(hero)for(const gender of ['m','f'] as const){
+      const newcomer=makePerson(w,rng,{gender,race:civilian(rng),
+        born:w.year-rng.range(5,28),region:hero.location});
+      bioLine(w,newcomer,'Переезд в новый регион.');
+    }
+  }
   const aliveList = [...w.people.values()].filter((p) => p.died != null ? false : true);
   w.flags['_alive'] = aliveList.length;
+  for(const worker of aliveList)delete w.flags['income_'+worker.id];
+  for(const owner of aliveList){
+    const before=owner.money;
+    runVentures(w,owner,(worker,wage)=>{
+      const r=reports.get(worker.id);
+      if(r)r.payroll+=wage;
+    });
+    const r=reports.get(owner.id);
+    if(r)r.business=owner.money-before;
+  }
   for (const p of aliveList) {
+    const finance=reports.get(p.id);
+    if(p.gift && !p.gift.active && ageOf(w,p)>=12){
+      const gift=p.gift;
+      const source=w.people.get(gift.from);
+      gift.active=true;
+      p.stats[gift.stat]=clamp(p.stats[gift.stat]+12);
+      const talent={strength:'сила',magic:'магия',intelligence:'интеллект',agility:'ловкость'}[gift.stat];
+      const message=`Открылся родовой дар «${talent}». Источник — ${source?source.name+' '+source.surname:'дальний предок'}.`;
+      bioLine(w,p,message);
+      recordHistory(w,'Род',`Дар рода · ${p.name} ${p.surname}`,message,[p.id,gift.from]);
+      if(p.isPlayer)lines.push(message);
+    }
+    const preFood=p.money;
     tickNeeds(w, rng, p);
+    if(finance)finance.living+=p.money-preFood;
+    tickJustice(w,p,rng);
     tickRace(w, rng, p);
-    tickJob(w, rng, p);
+    if(p.died!=null)continue;
+    if(!p.isPlayer && !p.employment && p.ghostOf==null && ageOf(w,p)>=18 && !p.spouseIds.length && p.money>900 && w.regions.length>1){
+      const towns=w.regions.filter(r=>r.id!==p.location);
+      if(towns.length && ((p.id*31+w.year*13+w.seed) % 42===0)){
+        const dest=towns[(p.id+w.year)%towns.length];
+        p.money-=400;relocateWithWarning(p,dest.id);
+        if(!p.visited.includes(dest.id))p.visited.push(dest.id);
+        bioLine(w,p,`Переезд · ${dest.name}.`);
+        recordHistory(w,'Переезд',`${p.name} ${p.surname} · ${dest.name}`,'Новый дом и новые знакомства.',[p.id]);
+      }
+    }
+    if(!p.isPlayer&&ageOf(w,p)>=20&&p.money>=45000&&!p.ventures?.length&&((w.year+p.id*37)%29===0))business(w,p,'open');
+    const preJob=p.money;
+    const retired=w.flags[`retired_${p.id}`]===true && ageOf(w,p)>=65;
+    tickJob(w, rng, p);syncContract(w,p);
+    if(finance)finance[retired?'pension':'wages']+=p.money-preJob;
     tickRelationships(w, rng, p, aliveList);
     p.lastActiveYear = w.year;
     // опыт и уровень
@@ -738,7 +885,7 @@ export function yearTick(w: W): YearResult {
       p.school = 'town_school';
       w.flags[`schoolAge_${p.id}`] = 6;
     }
-    if (age === 10 && !p.school && !p.education && p.stats.magic >= 50 && rng.chance(0.6)) {
+    if (age === 10 && !p.isPlayer && !p.school && !p.education && p.stats.magic >= 50 && rng.chance(0.6)) {
       p.school = 'evermore';
       w.flags[`schoolAge_${p.id}`] = 10;
     }
@@ -751,6 +898,7 @@ export function yearTick(w: W): YearResult {
 
     // болезни и мечты
     tickIllnesses(w, rng, p);
+    tickMind(w,p);
     tickAspirations(w, rng, p);
 
     // освобождение
@@ -766,30 +914,28 @@ export function yearTick(w: W): YearResult {
     // богатые NPC покупают имущество
     if (!p.isPlayer && age >= 25 && p.properties.length < 3 && rng.chance(0.05)) {
       const region = w.regions.find((r) => r.id === p.location);
-      const offers = (PROPERTY_CATALOG[region?.id ?? ''] ?? []).filter((x) => x.price <= p.money * 0.6);
-      if (offers.length && p.money > 50000) {
-        const buy = rng.pick(offers);
-        p.money -= buy.price;
-        p.properties.push(buy.id);
-        bioLine(w, p, `Купил(а) «${buy.name}».`);
-      }
+      const offers = [...(PROPERTY_CATALOG[region?.id ?? ''] ?? []), ...(PROPERTY_CATALOG.__global__??[])].filter(x=>!x.eventOnly&&canBuyNew(w.year,x)&&!p.properties.includes(x.id)&&x.price<=p.money*.6);
+      if (offers.length && p.money > 50000) purchaseAsset(w,p,rng.pick(offers).id);
     }
 
     // расходы на жизнь (взрослые)
     if (age >= 18) {
       const region = w.regions.find((r) => r.id === p.location);
-      const hasHome = p.properties.some((id) => {
-        const d = PROPERTY_BY_ID.get(id);
-        return !!d && d.region === p.location && d.kind !== 'vehicle' && d.kind !== 'collection';
-      });
+      const owns=hasHome(w,p),homeOwned=housed.has(p.id)||owns;
       const luxury = w.flags[`life_${p.id}`] === 'luxury';
-      const lifeCost = Math.round((200 + (region?.wealth ?? 50) * 3) * era.tech * (hasHome ? 0.6 : 1) * (luxury ? 2 : 1));
+      const standard=(200+(region?.wealth??50)*3)*era.tech*(luxury?2:1);
+      const lifeCost=Math.round(standard*(homeOwned?0.6:1));
+      if(finance&&housed.has(p.id)){
+        const cash=Math.max(0,p.money);
+        finance.housingSaved=owns?0:Math.min(cash,Math.round(standard))-Math.min(cash,lifeCost);
+      }
       if (luxury && p.isPlayer) {
         p.needs.mood = clamp(p.needs.mood + 2);
         p.stats.reputation = clamp(p.stats.reputation + 0.4);
       }
       const before = p.money;
       p.money = Math.max(0, p.money - lifeCost);
+      if(finance)finance.living+=p.money-before;
       if (before < lifeCost) {
         if (p.isPlayer) {
           p.needs.mood = clamp(p.needs.mood - 8);
@@ -804,6 +950,7 @@ export function yearTick(w: W): YearResult {
       if (!p.isPlayer && p.stats.suspicion >= 85 && rng.chance(0.08)) arrestNpc(w, rng, p);
     }
 
+    const preBank=p.bank;
     // банк: проценты по вкладу
     if (p.bank > 0) {
       const rate = eraOfYear(w.year).bankRate;
@@ -819,19 +966,19 @@ export function yearTick(w: W): YearResult {
       }
     }
 
-    // доход и эффекты имущества
-    if (p.properties.length) {
-      const era = eraOfYear(w.year);
-      for (const propId of p.properties) {
-        const def = PROPERTY_BY_ID.get(propId);
-        if (!def) continue;
-        if (def.income > 0) p.money += Math.round(def.income * era.tech);
-        if (def.effect) {
-          const key = def.effect.stat as keyof typeof p.stats;
-          p.stats[key] = clamp(p.stats[key] + def.effect.per, 0, 100);
-        }
-      }
-    }
+    // Состояние, доход и эффекты отдельных экземпляров имущества.
+    if(finance)finance.bankYield=p.bank-preBank;
+    const assetFlow=tickAssets(w,p);
+    if(finance){finance.assets=assetFlow.income;finance.upkeep=assetFlow.upkeep;if(assetFlow.waivedRent!==undefined)finance.waivedRent=assetFlow.waivedRent;}
+    const prePublicity=p.money;
+    tickPublicity(w,p);
+    if(finance)finance.publicity=p.money-prePublicity;
+    const prePet=p.money;
+    tickCompanions(w,p);
+    if(finance)finance.pets=p.money-prePet;
+    const preLoan=p.money;
+    tickLoan(w,p);
+    if(finance)finance.loan=p.money-preLoan;
   }
 
   // рождаемость в мире — общий потолок населения
@@ -840,18 +987,19 @@ export function yearTick(w: W): YearResult {
     const density = Math.min(1, 500 / Math.max(1, aliveNow));
     for (const p of aliveList) {
       const age = ageOf(w, p);
-      const chance = p.isPlayer ? 0.06 : 0.05 * density;
-      if (age >= 16 && age <= 45 && p.children.length < (p.isPlayer ? 6 : 4) && rng.chance(chance)) {
-        const spouse = p.spouseIds.map((id) => personAlive(w, id)).find((s): s is Person => !!s);
-        if (spouse && ageOf(w, spouse) >= 16 && ageOf(w, spouse) <= 45) {
-          const baby = spawnChild(w, rng, p, spouse);
-          w.flags['_alive'] = (w.flags['_alive'] as number) + 1;
-          if (p.isPlayer) {
-            bioLine(w, p, `Родился(ась) ребёнок: ${baby.name} ${baby.surname}.`);
-            recordHistory(w, 'Семья', `Рождение: ${baby.name} ${baby.surname}`, `${p.name} ${p.surname} и ${spouse.name} стали родителями.`, [baby.id, p.id, spouse.id]);
-          }
-        }
-      }
+      if(p.died!=null || age<16 || age>45 || (w.flags['_alive'] as number)>=POP_CAP)continue;
+      const spouse=p.spouseIds.map(id=>personAlive(w,id)).find((x):x is Person=>!!x);
+      if(!spouse || p.id>spouse.id || ageOf(w,spouse)<16 || ageOf(w,spouse)>45)continue;
+      const active=p.isPlayer||spouse.isPlayer;
+      if(p.children.length>=(active?6:5)||spouse.children.length>=(active?6:5))continue;
+      if(w.flags['act_'+p.id+'_trybaby']===w.year||w.flags['act_'+spouse.id+'_trybaby']===w.year)continue;
+      if(!rng.chance(active ? .11 : .14*density))continue;
+      const baby=spawnChild(w,rng,p,spouse);
+      w.flags['_alive']=(w.flags['_alive'] as number)+1;
+      const news=`В семье роди${baby.gender==='m'?'лся сын':'лась дочь'} · ${baby.name} ${baby.surname}.`;
+      bioLine(w,p,news);bioLine(w,spouse,news);
+      recordHistory(w,'Семья',news,`Родители — ${p.name} ${p.surname} и ${spouse.name} ${spouse.surname}.`,[baby.id,p.id,spouse.id]);
+      if(active)lines.push(news);
     }
   } else if (aliveNow > 750) {
     // перенаселение: естественный отбор среди взрослых
@@ -862,15 +1010,43 @@ export function yearTick(w: W): YearResult {
     }
   }
 
+  tickSigns(w,lines);
+  tickWitnesses(w,lines);
+  tickHearings(w,lines);
+  tickEchoes(w,lines);
+  tickFrost(w,lines);
+  tickFire(w,lines);
+  lines.push(...tickFamilyEvents(w, aliveList,undefined,(id,amount,kind)=>recordFamilyExpense(reports.get(id),amount,kind)));
+
   // династии и легенды
   updateDynasties(w);
   growLegends(w, rng);
 
   // война и мир фракций
+  tickInk(w,lines,endWar);
+  tickMargins(w,lines);
+  territories(w,lines);
   tickFactionWars(w, rng, lines);
+  tickChart(w,lines);
+  tickShoal(w,lines);
+  tickColonies(w,lines);
+  lines.push(...tickResidentFestivals(w, aliveList));
 
   // мировые события
   worldEvent(w, rng, lines);
+  tickFolios(w,lines);
+  tickBookmarks(w,lines);
+  tickMountains(w,lines);
+  tickVeins(w,lines);
+  tickBells(w,lines);
+  tickLanterns(w,lines);
+  tickDawns(w,lines);
+  tickEquinox(w,lines);
+  tickLandings(w,lines);
+  tickKeys(w,lines);
+  tickBenches(w,lines);
+  tickCircles(w,lines);
+  tickPledges(w,lines);
 
   // рост населения регионов
   for (const r of w.regions) {
@@ -878,9 +1054,27 @@ export function yearTick(w: W): YearResult {
   }
 
   const player = w.playerId != null ? w.people.get(w.playerId) : null;
-  if (player && player.died == null) checkSecretForm(w, player);
+  if (player && player.died == null) {
+    if(player.ventures?.length)lines.push('Прибыль предприятий · '+fmtMoney(player.ventures.reduce((sum,v)=>sum+v.profit,0)));
+    for(const form of unlockForms(w,player))lines.push('Открыта форма · '+form);
+    const family=relatives(w,player);
+    const news=w.history.slice(-100).filter(h=>h.year===w.year && ['Семья','Смерть','Переезд','Наследство','Род'].includes(h.type)
+      && !h.people.includes(player.id) && h.people.some(id=>family.has(id)));
+    for(const entry of news.slice(-3)){
+      const message='Семья · '+entry.title;
+      lines.push(message);
+      bioLine(w,player,message);
+    }
+  }
   const playerEvent = player && player.died == null ? pickPlayerEvent(w, rng, player) : null;
 
+  if(housed.size)for(const owner of w.people.values())for(const v of owner.ventures??[])
+   for(const e of v.detail?.staff??[])if(e.homeId)delete e.homeId;
+  if(player&&player.died==null){
+   const proposal=proposeHome(w,player);
+   if(proposal)lines.push(proposal);
+  }
+  closeAnnualFinance(w,reports);
   return { playerEvent, lines };
 }
 
@@ -995,27 +1189,7 @@ function growLegends(w: W, rng: Rng): void {
 
 // ─── Секретная форма ────────────────────────────────────────────────────────
 export function checkSecretForm(w: W, p: Person): boolean {
-  const form = SECRET_FORMS[p.race];
-  if (!form) return false;
-  const key = `secret_${p.race}`;
-  if (w.flags[key]) return false;
-  const ok = form.check({
-    rank: p.rank, money: p.money, age: ageOf(w, p), artifacts: p.artifacts.length,
-    gauges: p.gauges, stats: p.stats as unknown as Record<string, number>,
-    factionRank: p.factionRank, traits: p.traits, children: p.children.length,
-  });
-  if (!ok) return false;
-  w.flags[key] = true;
-  for (const [k, v] of Object.entries(form.effect)) {
-    const stats = p.stats as unknown as Record<string, number>;
-    if (k in stats) stats[k] = clamp((stats[k] ?? 0) + Number(v), 0, 100);
-  }
-  p.stats.level += 3;
-  p.bio.push({ year: w.year, text: `Секретная форма: ${form.name}.` });
-  recordHistory(w, 'Секрет', `Секретная форма: ${form.name}`, `${p.name} ${p.surname} — ${form.desc}`, [p.id]);
-  w.log.push(`${w.year}|СЕКРЕТНАЯ ФОРМА: ${form.name}! ${form.desc}`);
-  w.achievements['secret_form'] = (w.achievements['secret_form'] ?? 0) + 1;
-  return true;
+  return unlockForms(w,p).length>0;
 }
 
 // ─── Мировые события ────────────────────────────────────────────────────────
@@ -1102,6 +1276,8 @@ export function travelArrival(w: W, rng: Rng, p: Person, dest: { name: string; d
   const lines: string[] = [];
   const u = rng.next();
   if (u < dest.danger / (hasVehicle ? 400 : 200)) {
+    const warning = spendWarning(w,p,'road')??spendGlass(w,p,'road');
+    if(warning)return [warning];
     const dmg = rng.range(5, 15);
     p.stats.health = clamp(p.stats.health - dmg, 1, 100);
     const loss = rng.range(0, 500);
@@ -1128,7 +1304,9 @@ export function travelArrival(w: W, rng: Rng, p: Person, dest: { name: string; d
     for (const par of p.parents) for (const sib of (w.people.get(par)?.children ?? [])) kin.add(sib);
     const cand = [...w.people.values()].filter((o) =>
       o.id !== p.id && o.died == null && !kin.has(o.id) && o.spouseIds.length === 0 &&
-      ageOf(w, o) >= 16 && Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
+      ageOf(w,p)>=16&&ageOf(w,o)>=16&&
+      (ageOf(w,p)>=18?ageOf(w,o)>=18:ageOf(w,o)<18)&&!related(w,p,o)&&
+      Math.abs(o.born - p.born) <= 30 && orientationOk(p, o));
     if (cand.length) {
       const other = rng.pick(cand);
       addRel(p, other, w.year, { affection: 25, attraction: 35, trust: 10 });
@@ -1272,7 +1450,7 @@ export function factionDeclareWar(w: W, rng: Rng, f: Faction, byId: number): str
   if (f.atWarWith.length) return null;
   const cd = (w.flags[`war_${f.id}`] as number) ?? 0;
   if (w.year < cd) return null;
-  const enemies = [...w.factions.values()].filter((x) => x.id !== f.id && !x.atWarWith.includes(f.id));
+  const enemies = [...w.factions.values()].filter((x) => x.id !== f.id && !f.allies?.includes(x.id) && !x.atWarWith.includes(f.id) && !armistice(w,x.id,f.id));
   if (!enemies.length) return null;
   const enemy = rng.pick(enemies);
   f.atWarWith.push(enemy.id);
@@ -1292,11 +1470,10 @@ export function factionMakePeace(w: W, f: Faction, byId: number): number {
   for (const id of [...f.atWarWith]) {
     const other = w.factions.get(id);
     if (other) {
-      other.atWarWith = other.atWarWith.filter((x) => x !== f.id);
+      endWar(w,f,other);
       other.history.push(`${w.year}: мир с «${f.name}».`);
       ended++;
-    }
-    f.atWarWith = f.atWarWith.filter((x) => x !== id);
+    } else f.atWarWith = f.atWarWith.filter((x) => x !== id);
   }
   if (ended) {
     f.power = clamp(f.power - 3);
@@ -1310,28 +1487,36 @@ export function factionMakePeace(w: W, f: Faction, byId: number): number {
 
 /** Дань с членов (кроме лидера): доход лидеру, недовольство фракции. */
 export function factionTax(w: W, f: Faction, byId: number): number {
-  const others = Math.max(0, f.members.length - 1);
-  const take = others * 500;
-  if (!take) return 0;
+  if(w.flags['tribute_'+f.id]===w.year||byId!==f.leaderId)return 0;
   const leader = w.people.get(byId);
-  if (leader) leader.money += take;
+  if(!leader||leader.died!=null)return 0;
+  let take=0;
+  for(const id of new Set(f.members)){
+    const member=w.people.get(id);
+    if(!member||member.died!=null||member.id===byId)continue;
+    const contribution=Math.min(500,Math.max(0,member.money));
+    member.money-=contribution;take+=contribution;
+    if(contribution)bioLine(w,member,'Выплачена дань · '+fmtMoney(contribution));
+  }
+  if (!take) return 0;
+  w.flags['tribute_'+f.id]=w.year;
+  leader.money += take;
   f.power = clamp(f.power - 2);
   f.rep = clamp(f.rep - 3);
   f.history.push(`${w.year}: дань ${take} $ — члены ворчат.`);
-  recordHistory(w, 'Фракции', `Дань: ${f.name}`, `${take} $ в казну.`, [byId]);
+  recordHistory(w, 'Фракции', `Дань: ${f.name}`, `${take} $ передано лидеру.`, [byId]);
   return take;
 }
 
 /** Вербовка: нанять до 3 новых членов. Возвращает число завербованных. */
 export function factionRecruit(w: W, rng: Rng, f: Faction, byId: number): number {
   const pool = [...w.people.values()].filter((o) =>
-    o.died == null && o.id !== byId && !f.members.includes(o.id) && ageOf(w, o) >= 16);
+    o.died == null && o.factionId==null && o.id !== byId && !f.members.includes(o.id) && ageOf(w, o) >= 16);
   const take = Math.min(3, pool.length);
   for (let i = 0; i < take; i++) {
     const o = rng.pick(pool);
-    f.members.push(o.id);
+    join(w,o,f);
     pool.splice(pool.indexOf(o), 1);
-    o.factionId = f.id;
   }
   if (take) {
     f.power = clamp(f.power + take * 3);
@@ -1343,29 +1528,37 @@ export function factionRecruit(w: W, rng: Rng, f: Faction, byId: number): number
 // ─── События игрока ─────────────────────────────────────────────────────────
 import { PLAYER_EVENTS } from './events';
 
-export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
+export function pickPlayerEvent(w: W, rng: Rng, p: Person, resume?: string): GameEvent | null {
+  if (resume) {
+    const known = PLAYER_EVENTS.find(e => e.id === resume);
+    if (known) return known;
+    for (const story of RACE_STORIES.filter(st => st.race === p.race)) {
+      const ev = story.build(w,p);
+      if (ev.id === resume) return ev;
+    }
+  }
   const age = ageOf(w, p);
 
   // тяжёлая болезнь: лечение каждый год (вне очереди пула)
-  if (((w.flags[`sick_${p.id}`] as number) ?? -1) === w.year && p.illnesses.some((x) => x.sev >= 15)) {
+  if (!resume && ((w.flags[`sick_${p.id}`] as number) ?? -1) === w.year && p.illnesses.some((x) => x.sev >= 15)) {
     const sickEv = PLAYER_EVENTS.find((e) => e.id === 'sick_event');
     if (sickEv && (!sickEv.when || sickEv.when(w, p))) return sickEv;
   }
 
   // утрата супруга: скорбь не ждёт очереди в пуле
-  if (w.flags[`lost_${p.id}`] === w.year) {
+  if (!resume && w.flags[`lost_${p.id}`] === w.year) {
     const wid = PLAYER_EVENTS.find((e) => e.id === 'widow');
     if (wid && (!wid.when || wid.when(w, p))) return wid;
   }
 
   // свадьба: церемония в год после женитьбы
-  if (w.flags[`wedding_${p.id}`] === w.year) {
+  if (!resume && w.flags[`wedding_${p.id}`] === w.year) {
     const wed = PLAYER_EVENTS.find((e) => e.id === 'wedding');
     if (wed && (!wed.when || wed.when(w, p))) return wed;
   }
 
   // тюрьма: каждый год — выбор
-  if (p.jailedUntil != null && p.jailedUntil > w.year) {
+  if ((!resume || resume === 'jail_year') && p.jailedUntil != null && p.jailedUntil > w.year) {
     const remain = p.jailedUntil - w.year;
     return {
       id: 'jail_year', title: 'Тюрьма',
@@ -1383,7 +1576,7 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
               pl.jailedUntil = null;
               pl.stats.suspicion = clamp(pl.stats.suspicion + 12);
               const dest = rng2.pick(w2.regions);
-              pl.location = dest.id;
+              relocateWithWarning(pl,dest.id);
               if (!pl.visited.includes(dest.id)) pl.visited.push(dest.id);
               bioLine(w2, pl, 'Сбежал(а) из тюрьмы.');
               recordHistory(w2, 'Правосудие', `Побег: ${pl.name} ${pl.surname}`, `Свобода — ценой розыска, новый дом: ${dest.name}.`, [pl.id]);
@@ -1414,8 +1607,15 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
     };
   }
 
+  const notice=pursuit(w,p,resume);
+  if(notice)return notice;
+  const journey=journeyEvent(w,p,resume);
+  if(journey)return journey;
+  const chapter = crossroads(w,p,resume);
+  if (chapter) return chapter;
+
   // месть обиженного NPC
-  if (age >= 16 && rng.chance(0.08)) {
+  if (age >= 16 && (resume ? resume === 'revenge_event' : rng.chance(0.08))) {
     const vengeful = [...w.people.values()].find((o) => {
       if (o.id === p.id || o.died != null || ageOf(w, o) < 16) return false;
       const r = o.rels.find((x) => x.with === p.id);
@@ -1467,11 +1667,13 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
   }
 
   // инициатива NPC: кто-то с симпатией ≥85 признаётся первым
-  if (age >= 16 && p.spouseIds.length === 0 && rng.chance(0.3)) {
+  if (age >= 16 && p.spouseIds.length === 0 && (resume ? resume === 'npc_confession' : rng.chance(0.3))) {
     const admirer = [...w.people.values()].find((o) => {
-      if (o.id === p.id || o.died != null || o.spouseIds.length) return false;
+      if (o.id === p.id || o.died != null || o.spouseIds.length || ageOf(w,o) < 16 ||
+          (age < 18 || ageOf(w,o) < 18) && Math.abs(o.born-p.born)>1 ||
+          related(w,p,o)) return false;
       const r = o.rels.find((x) => x.with === p.id);
-      return !!r && r.met && r.affection >= 85 && r.type !== 'enemy';
+      return !!r && r.met && orientationOk(p,o) && r.affection+appeal(p,o,w.year)>=85 && r.type !== 'enemy';
     });
     if (admirer) {
       return {
@@ -1481,6 +1683,7 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
           { label: 'Ответить взаимностью', apply: (w2, rng2, pl) => {
               const rel = pl.rels.find((x) => x.with === admirer.id);
               if (rel) rel.type = 'lover';
+              const back=admirer.rels.find(x=>x.with===pl.id);if(back)back.type='lover';
               addRelSafe(pl, admirer, { affection: 25, trust: 15 });
               addRelSafe(admirer, pl, { affection: 25, trust: 15 });
               return [`Ты и ${admirer.name} ${admirer.surname} теперь вместе.`];
@@ -1500,7 +1703,7 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
   }
 
   // страх: встреча со своим страхом
-  if (age >= 10 && ((w.flags[`fear_${p.id}`] as number) ?? -1) < w.year && p.fears.length && rng.chance(0.1)) {
+  if ((resume === 'fear_event' && p.fears.length) || (!resume && age >= 10 && ((w.flags[`fear_${p.id}`] as number) ?? -1) < w.year && p.fears.length && rng.chance(0.1))) {
     w.flags[`fear_${p.id}`] = w.year;
     const fear = p.fears[0];
     const brave = p.traits.includes('brave');
@@ -1530,13 +1733,16 @@ export function pickPlayerEvent(w: W, rng: Rng, p: Person): GameEvent | null {
     };
   }
 
+  if (resume) return null;
   // расовые сюжетные цепочки
-  const story = RACE_STORIES.find((st) => st.race === p.race && p.rank >= st.minRank && !w.flags[st.flag]);
+  const story = RACE_STORIES.find((st) => st.race === p.race && p.rank >= st.minRank && !w.flags[st.flag+'_'+p.id]);
   if (story && rng.chance(0.5)) {
     w.flags[story.flag] = true;
+    w.flags[story.flag+'_'+p.id]=true;
     return story.build(w, p);
   }
   const pool = PLAYER_EVENTS.filter((e) => {
+    if (w.flags['lastEvent_'+p.id]===e.id) return false;
     if (e.minAge != null && age < e.minAge) return false;
     if (e.maxAge != null && age > e.maxAge) return false;
     if (e.race && e.race !== p.race) return false;

@@ -1,13 +1,17 @@
+import {passSilk} from './silk';
+import {nature,inherit} from './lineage';
+import { relatives } from './family';
 // ─── Модель мира: создание мира, персонажей, семей ──────────────────────────
-import { clamp, makeRng, type Rng } from './core';
+import { wingBalance, clamp, makeRng, type Rng } from './core';
 import { ARTIFACT_CATALOG, DESIRES, FACTION_DEFS, FEARS, PROPERTY_CATALOG, REGIONS, TRAIT_KEYS } from './data';
+import {generate} from './portrait';
 import { RACES, RACE_LIST, RACE_START, type RaceDef } from './races';
 import { makeFullName } from './names';
 import type { Faction, Gender, Person, Property, RaceId, Region, Stats, World } from './types';
 
 export type { Person, World, Faction, Region, Property } from './types';
 
-export const WORLD_VERSION = 3;
+export const WORLD_VERSION = 11;
 export const START_YEAR = 1200;
 export const HUMAN_LIFESPAN = [62, 92] as const;
 export const IMMORTAL_MAX_AGE = 900;
@@ -52,7 +56,7 @@ export function makeWorld(seed: number): World {
     regions,
     history: [],
     log: [],
-    flags: {},
+    flags: {worldStart: START_YEAR},
     achievements: {},
     nextId: 1,
     seed,
@@ -78,7 +82,7 @@ export function makeWorld(seed: number): World {
       founded: START_YEAR - rng.range(50, 400),
       history: [],
       ranks: [...f.ranks],
-      atWarWith: [],
+      treasury:2000,allies:[],atWarWith: [],
     });
   });
 
@@ -109,6 +113,9 @@ export function rebirth(w: World, rng: Rng, old: Person): Person {
     born: w.year, isPlayer: true,
   });
   const mem = Math.min(12, Math.floor(old.stats.level / 3) + Math.floor(Object.keys(w.achievements).length / 2));
+  if(old.race==='hybrid'){
+    nature(baby).origins=[...nature(old).origins];baby.secondRace=nature(old).origins[1];
+  }
   baby.stats.intelligence = clamp(baby.stats.intelligence + mem);
   baby.stats.magic = clamp(baby.stats.magic + Math.round(mem / 2));
   baby.secrets.push('память прошлой жизни');
@@ -124,7 +131,7 @@ export function lifeScore(w: World, p: Person): { score: number; label: string }
   const age = w.year - p.born;
   const raceStages = RACES[p.race].stages.length;
   let score = 0;
-  score += Math.min(20, Math.floor(p.money / 10000));
+  score += Math.min(20, Math.floor((p.estate?.total ?? p.money+p.bank) / 10000));
   score += Math.min(20, ach * 3);
   score += Math.min(12, p.children.length * 3);
   score += Math.min(15, Math.floor(p.stats.reputation / 7));
@@ -144,7 +151,7 @@ export function lifeScore(w: World, p: Person): { score: number; label: string }
 
 /** Известность для рейтинга мира. */
 export function fameOf(p: Person): number {
-  return Math.round(p.stats.reputation + p.stats.influence + p.stats.level * 2 + p.stats.xp / 50);
+  return Math.round(p.stats.reputation + p.stats.influence + p.stats.level * 2 + p.stats.xp / 50 + (p.publicity?.fame??0));
 }
 
 export interface PersonOpts {
@@ -163,7 +170,7 @@ export interface PersonOpts {
 export function makePerson(w: World, rng: Rng, opts: PersonOpts): Person {
   const raceDef: RaceDef = RACES[opts.race];
   const gender = opts.gender;
-  const full = makeFullName(rng, gender, opts.race);
+  const full = makeFullName(rng, gender, opts.isPlayer?opts.race:'human');
   const stats = emptyStats();
   for (const [k, v] of Object.entries(raceDef.startStats)) {
     (stats as unknown as Record<string, number>)[k] = clamp(v as number + rng.range(-5, 5), 1, 100);
@@ -202,7 +209,8 @@ export function makePerson(w: World, rng: Rng, opts: PersonOpts): Person {
     gauges,
     needs: { hunger: rng.range(10, 40), energy: rng.range(60, 100), mood: rng.range(50, 90) },
     traits,
-    abilities: [],
+    birthplace: region,
+    abilities: opts.race === 'hybrid' ? [] : raceDef.abilities.filter(a => a.unlockLevel === 0).map(a => a.id),
     rank: 0,
     job: null,
     careerLevel: 0,
@@ -242,9 +250,14 @@ export function makePerson(w: World, rng: Rng, opts: PersonOpts): Person {
   };
 
   if (opts.isPlayer) {
-    p.bio.push({ year: p.born, text: `${p.name} ${p.surname} родился(ась) в регионе ${regionNameOf(w, region)} (${raceDef.name}).` });
+    p.bio.push({ year: p.born, text: `${p.name} ${p.surname} ${gender === 'f' ? 'родилась' : 'родился'} в регионе ${regionNameOf(w, region)} (${raceDef.name}).` });
   }
 
+  p.face=generate(w.seed+'/'+p.id);p.baseStrength=p.stats.strength;
+  if(p.race==='fallen')p.gauges.balance=wingBalance(p.gauges);
+  if(p.race==='kitsune')p.gauges.tails=1;
+  if(p.race==='demon')p.gauges.pact=0;
+  if(p.race!=='human')nature(p);
   w.people.set(p.id, p);
   return p;
 }
@@ -305,47 +318,7 @@ export function canMeet(w: World, a: Person, b: Person): boolean {
 
 /** Точное родство: как b связан с a («Элизабет — твоя троюродная племянница»). */
 export function relationLabel(w: World, a: Person, b: Person): string {
-  if (a.id === b.id) return 'ты сам(а)';
-  const male = b.gender === 'm';
-  if (a.parents.includes(b.id)) return male ? 'отец' : 'мать';
-  if (b.parents.includes(a.id)) return male ? 'сын' : 'дочь';
-  if (a.children.includes(b.id)) return male ? 'сын' : 'дочь';
-  const aParents = a.parents.map((id) => w.people.get(id)).filter((x): x is Person => !!x);
-  const bParents = b.parents.map((id) => w.people.get(id)).filter((x): x is Person => !!x);
-  // сиблинги
-  if (aParents.some((ap) => bParents.some((bp) => ap.id === bp.id))) {
-    return male ? 'брат' : 'сестра';
-  }
-  // b — прародитель a
-  for (const ap of aParents) {
-    if (ap.parents.includes(b.id)) return male ? 'дедушка' : 'бабушка';
-  }
-  // b — потомок a через2 поколения
-  for (const bp of bParents) {
-    if (bp.parents.includes(a.id)) return male ? 'внук' : 'внучка';
-  }
-  // двоюродные: родители — сиблинги
-  for (const ap of aParents) {
-    for (const bp of bParents) {
-      if (ap.parents.some((x) => bp.parents.includes(x))) return male ? 'двоюродный брат' : 'двоюродная сестра';
-    }
-  }
-  // дядя/тётя: b — потомок дедушки a или сиблинг родителя a
-  for (const ap of aParents) {
-    for (const gpId of ap.parents) {
-      if (gpId === b.id) return male ? 'дедушка' : 'бабушка';
-      const gp = w.people.get(gpId);
-      if (gp && b.parents.includes(gp.id)) return male ? 'дядя' : 'тётя';
-    }
-  }
-  // b — племянник a: родитель b и a родные братья/сёстры
-  for (const bp of bParents) {
-    for (const gpId of bp.parents) {
-      const gp = w.people.get(gpId);
-      if (gp && a.parents.includes(gp.id)) return male ? 'племянник' : 'племянница';
-    }
-  }
-  return 'родственник';
+  return relatives(w,a).get(b.id)?.label ?? 'нет родства';
 }
 
 export function lifespanOf(rng: Rng, race: RaceId, bonus = 0): number {
@@ -358,20 +331,14 @@ export function lifespanOf(rng: Rng, race: RaceId, bonus = 0): number {
 export function spawnChild(w: World, rng: Rng, a: Person, b: Person | null, opts: { region?: string; forceRace?: RaceId; born?: number } = {}): Person {
   const gender: Gender = rng.chance(0.5) ? 'm' : 'f';
   const bornYear = opts.born ?? w.year;
-  // логическая цепочка возраста: каждый родитель минимум на 16 лет старше ребёнка,
-  // и так же — у его собственных родителей (рекурсивно вверх по дереву)
-  const ensureOlder = (person: Person, childBorn: number, depth: number): void => {
-    if (depth > 8) return;
-    if (childBorn - person.born < 16) person.born = childBorn - 16;
-    for (const pid of person.parents) {
-      const gp = w.people.get(pid);
-      if (gp) ensureOlder(gp, person.born, depth + 1);
-    }
-  };
-  ensureOlder(a, bornYear, 0);
-  if (b) ensureOlder(b, bornYear, 0);
+  if (bornYear>w.year || a===b || [a,b].some(x=>x && (bornYear-x.born<16 || (x.died!=null && x.died<bornYear))))
+    throw new Error('Годы жизни родителей не допускают такое рождение');
   let race: RaceId;
   if (opts.forceRace) race = opts.forceRace;
+  else if(a.race==='hybrid'||b?.race==='hybrid'){
+    const pool=[...new Set([...nature(a).origins,...(b?nature(b).origins:[])])];
+    race=pool.length>1&&rng.chance(.52)?'hybrid':rng.pick(pool);
+  }
   else if (b && a.race !== b.race) race = rng.chance(0.45) ? 'hybrid' : rng.chance(0.5) ? a.race : b.race;
   else race = a.race;
 
@@ -389,6 +356,12 @@ export function spawnChild(w: World, rng: Rng, a: Person, b: Person | null, opts
   // генетика: стартовые статы от родителей ± разброс
   const mix = (k: keyof Stats) => Math.round(((a.stats[k] as number) + (b ? (b.stats[k] as number) : (a.stats[k] as number))) / 2 + rng.range(-12, 12));
   child.stats.strength = clamp(mix('strength'), 5, 100);
+  child.baseStrength=child.stats.strength;
+  if(a.face&&b?.face&&child.face){
+    child.face.eyes=child.id%2?a.face.eyes:b.face.eyes;
+    child.face.hair=child.id%3?a.face.hair:b.face.hair;
+    child.face.skin=Math.round((a.face.skin+b.face.skin)/2);
+  }
   child.stats.intelligence = clamp(mix('intelligence'), 5, 100);
   child.stats.beauty = clamp(mix('beauty'), 5, 100);
   child.stats.health = clamp(rng.range(65, 95), 1, 100);
@@ -429,6 +402,17 @@ export function spawnChild(w: World, rng: Rng, a: Person, b: Person | null, opts
     if (!child.traits.includes(t) && rng.chance(0.6)) child.traits.push(t);
   }
 
+  const ancestors = [...new Set([a,b].flatMap(x=>x && x.origin!=='приёмная семья'?x.parents:[]))]
+    .map(id=>w.people.get(id)).filter((x):x is Person=>!!x);
+  if (ancestors.length && rng.chance(.4)) {
+    const ancestor=rng.pick(ancestors);
+    const stats=['strength','magic','intelligence','agility'] as const;
+    const stat=stats.reduce((best,k)=>ancestor.stats[k]>ancestor.stats[best]?k:best);
+    child.gift={from:ancestor.id,stat,active:false};
+  }
+  child.bio.push({year:bornYear,text:`Место рождения — ${regionNameOf(w,child.location)}.`});
+  if(a.race!=='human'||b?.race!=='human'||ancestors.length)inherit(w,child,a,b,rng);
+  passSilk(w,child);
   return child;
 }
 

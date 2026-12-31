@@ -1,7 +1,7 @@
 {
   "name": "otherlife-monsters",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.18.103",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -11,12 +11,16 @@
     "test": "npm run test:sim && npm run test:ui && npm run test:play",
     "test:sim": "esbuild test/sim.ts --bundle --platform=node --format=esm --outfile=test/.sim.mjs --log-level=error && node test/.sim.mjs",
     "test:ui": "esbuild test/ui.ts --bundle --platform=node --format=esm --outfile=test/.ui.mjs --log-level=error --external:jsdom && node test/.ui.mjs",
-    "test:play": "esbuild test/play.ts --bundle --platform=node --format=esm --outfile=test/.play.mjs --log-level=error --external:jsdom && node test/.play.mjs"
+    "test:play": "esbuild test/play.ts --bundle --platform=node --format=esm --outfile=test/.play.mjs --log-level=error --external:jsdom && node test/.play.mjs",
+    "test:stage": "node build.cjs && node test/sim.mjs && node --experimental-vm-modules test/stage.cjs && node test/long.mjs && node test/nature.mjs && node test/centuries.mjs && node test/world.mjs && node test/life.mjs && node test/society.mjs && node test/enterprise.mjs && node test/assets.mjs && node test/market.mjs && node test/everyday.mjs && node test/family-events.mjs && node test/festivals.mjs && node test/historical-jobs.mjs && node test/vampire-identity.mjs && node test/resident-festivals.mjs && node test/witch-mentoring.mjs && node test/siren-coast.mjs && node test/shrine-teaching.mjs && node test/lich-archive.mjs && node test/dragon-lair.mjs && node test/fairy-court.mjs && node test/ghost-memorial.mjs && node test/wolf-patrol.mjs && node test/banshee-warning.mjs && node test/winter-cache.mjs && node test/weave-order.mjs && node test/fallen-trial.mjs && node test/court-debt.mjs && node test/hybrid-council.mjs && node test/annual-finance.mjs && node test/transport-care.mjs && node test/property-care.mjs && node test/medicine.mjs && node test/shifts.mjs && node test/family-walk.mjs && node test/contracts.mjs && node test/reserve.mjs && node test/budget.mjs && node test/depot.mjs && node test/freight.mjs && node test/fleet.mjs && node test/foodgift.mjs && node test/pethelp.mjs && node test/familycost.mjs && node test/carriers.mjs && node test/batch.mjs && node test/refill.mjs && node test/logistics.mjs && node test/dispatches.mjs && node test/hiring.mjs && node test/transfer.mjs && node test/household.mjs && node test/passengers.mjs && node test/housing.mjs && node test/rentreport.mjs && node test/grant.mjs && node test/portrait.mjs && node test/settling.mjs && node test/movehelp.mjs && node test/schoolmate.mjs && node test/studyPair.mjs && node test/followStudy.mjs && node test/roster.mjs && node test/coverage.mjs && node test/audit.mjs && node test/receipts.mjs && node test/firstBatch.mjs && node test/firstShip.mjs && node test/ownFirst.mjs && node test/ownOrder.mjs && node test/freightRepair.mjs && node test/supplyCompare.mjs && node test/inbound.mjs && node test/dispatchSplit.mjs && node test/propertyForecast.mjs && node test/propertyPortfolio.mjs && node test/careCompare.mjs && node test/foodForecast.mjs && node test/foodPriority.mjs && node test/ownFood.mjs && node test/familyVet.mjs && node test/autoVet.mjs && node test/petFinance.mjs && node test/petSettling.mjs && node test/petWelcome.mjs && node test/petOwners.mjs && node test/networks.mjs && node test/careers.mjs && node test/team.mjs && node test/projects.mjs && node test/shiftPlan.mjs && node test/procurement.mjs && node test/twoYears.mjs && node test/temporary.mjs && node test/repairs.mjs && node test/familyRepair.mjs && node test/homeOffer.mjs && node test/aidBook.mjs && node test/petLedger.mjs && node test/purchaseRank.mjs && node test/cashGuard.mjs && node test/staffRisk.mjs && node test/retention.mjs && node test/coursePlan.mjs && node test/baseline.mjs && node test/orderShelf.mjs && node test/variance.mjs && node test/wholesale.mjs && node test/invoices.mjs && node test/lineageShop.mjs && node test/willShop.mjs && node test/willCash.mjs && node test/willPets.mjs && node test/willAssets.mjs && node test/assetLegacy.mjs && node test/resumeCare.mjs && node test/selectCare.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.21.0",
     "jsdom": "^24.0.0",
     "typescript": "^5.5.0",
-    "vite": "^5.3.0"
+    "vite": "^5.3.0",
+    "sax": "^1.4.1",
+    "@types/node": "^22.0.0",
+    "@types/jsdom": "^21.1.7"
   }
 }
