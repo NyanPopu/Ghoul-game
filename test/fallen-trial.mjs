@@ -84,6 +84,7 @@ import {killPerson} from '../src/sim.mjs';
   wingsAction(x,q,q.id,x.year,'evermore');
   assert.equal(q.needs.energy,cost-8);assert.equal(q.money,balance);
   assert.equal(q.location,'evermore');assert(q.visited.includes('evermore'));
+  const living=fresh(x);
   killPerson(x,worldRng(x),q,'Проверка');
   assert(switchHero(x,kid.id));
   const y=fresh(fresh(x)),heir=y.people.get(kid.id);
@@ -103,9 +104,34 @@ import {killPerson} from '../src/sim.mjs';
   wingsAction(y,heir,q.id,y.year,'forgotten');
   assert.equal(wings(y).flights.length,2);
   assert.equal(heir.location,'evermore');
+  for(const branch of ['memory','together','far','refused','lost']){
+    const z=fresh(branch==='memory'?y:living),a=owner(z),b=z.people.get(kid.id);
+    if(branch!=='memory'){
+      assert(switchHero(z,b.id));z.year++;
+      wingsAction(z,b,a.id,z.year,'evermore');
+      const rel=a.rels.find(r=>r.with===b.id);rel.trust=90;rel.grudge=branch==='refused'?80:0;
+      if(branch==='far')a.location='forgotten';
+    }
+    const original=structuredClone(wings(z).flights);
+    const site=z.regions.find(x=>x.id==='evermore');site.guard=98;
+    b.needs.energy=5;wingsAction(z,b,a.id,z.year,'sun');assert(!wings(z).flame);
+    b.needs.energy=60;b.stats.stability=40;
+    for(let i=0;i<2;i++)wingsAction(z,b,a.id,z.year,branch==='far'?'shade':'sun');
+    assert.equal(b.needs.energy,54);
+    if(branch==='lost')killPerson(z,worldRng(z),b,'Проверка');
+    z.year++;tickFlames(z);tickFlames(z);
+    assert.equal(wings(z).flame.answer,branch);
+    const v=fresh(fresh(z));v.year++;tickFlames(v);tickFlames(v);
+    assert.equal(wings(v).flame.result.gain,{memory:4,together:12,far:2,refused:0,lost:0}[branch]);
+    assert.deepEqual(wings(fresh(v)).flights,original);
+    assert.equal(v.history.filter(h=>h.title==='Два огня').length,3);
+    wings(v).flame.site='wrong';assert.throws(()=>fresh(v));
+  }
   for(const edit of [n=>n.keeper.person=9999,n=>n.streak=1,n=>n.flights[1].year--,n=>n.trials[0].side='dark']){
     const broken=fresh(y);edit(wings(broken));
     assert.throws(()=>fresh(broken),/парных перьях/);
   }
   console.log('Перья · точные шкалы, срыв и восстановление, общий лимит, утрата, смена героя и переезд OK');
 }
+
+import {tickFlames} from '../src/wings.mjs';

@@ -5,6 +5,8 @@ import {tickBenches} from './benches';
 import {tickKeys} from './landingKey';
 import {tickLandings} from './landing';
 import {tickEquinox} from './equinox';
+import {tickSupper} from './refrain';
+import {tickFlames} from './wings';
 import {tickDawns} from './dawn';
 import {tickLanterns} from './shrineLantern';
 import {tickBells} from './bell';
@@ -12,7 +14,7 @@ import {tickVeins} from './skyLegacy';
 import {tickMountains} from './mountain';
 import {tickBookmarks} from './bookmark';
 import {tickFolios} from './witchBook';
-import {tickMargins} from './inkMargin';
+import {tickMargins,tickGateDays} from './inkMargin';
 import {armistice,tickInk} from './inkCourt';
 import {tickColonies} from './colony';
 import {tickShoal} from './shoal';
@@ -1025,6 +1027,7 @@ export function yearTick(w: W): YearResult {
   // война и мир фракций
   tickInk(w,lines,endWar);
   tickMargins(w,lines);
+  tickGateDays(w,lines);
   territories(w,lines);
   tickFactionWars(w, rng, lines);
   tickChart(w,lines);
@@ -1041,6 +1044,8 @@ export function yearTick(w: W): YearResult {
   tickBells(w,lines);
   tickLanterns(w,lines);
   tickDawns(w,lines);
+  tickFlames(w,lines);
+  tickSupper(w,lines);
   tickEquinox(w,lines);
   tickLandings(w,lines);
   tickKeys(w,lines);

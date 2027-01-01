@@ -104,9 +104,32 @@ import {publicIdentityText} from '../src/journal.mjs';
     assert.equal(last.nature.inheritedYear,round.year);
     assert.equal(round.history.filter(h=>h.title==='Третья чашка').length,1);
     assert.deepEqual(song(fresh(round)),song(round));
+    for(const mode of ['table','post']){
+      const m=fresh(round),host=m.people.get(last.id),source=m.people.get(p.id);
+      const old=structuredClone(song(m));m.year++;
+      host.location=original.region;host.needs.energy=45;host.needs.mood=20;host.stats.stability=20;
+      const one=m.people.get(original.firstId),two=m.people.get(original.secondId);
+      for(const q of [one,two]){q.location=original.region;Object.assign(getRel(q,source.id),{trust:80,grudge:0});}
+      two.location='northwood';one.name=two.name='СтароеИмя';
+      for(let j=0;j<2;j++)passVerse(m,host,p.id,m.year,mode);
+      assert.equal(host.needs.energy,39);assert(switchHero(m,child.id));
+      const saved=fresh(fresh(m));
+      for(let i=0;i<4;i++){saved.year++;tickSupper(saved);tickSupper(saved);}
+      const {supper,...base}=song(saved);
+      assert.deepEqual(base,old);
+      assert.deepEqual(supper.answers,mode==='table'?['arrive','decline']:['letter','letter']);
+      assert.equal(supper.result.gain,mode==='table'?9:12);
+      assert.equal(saved.history.filter(e=>e.title==='Место для гостя').length,4);
+      const raw=serializeWorld(saved);assert.doesNotMatch(songPanel(saved,saved.people.get(child.id)),/СтароеИмя|вампир|оборотень/i);
+      assert.equal(serializeWorld(saved),raw);
+      killPerson(m,worldRng(m),one,'Проверка');m.year++;tickSupper(m);assert.equal(song(m).supper.answers[0],'gone');
+      song(saved).supper.result.gain=999;assert.throws(()=>fresh(saved));
+    }
     for(const edit of [n=>n.chain[1].holder=child.id,n=>n.played.year=1820,n=>n.source.firstId=9999,n=>n.second.index=first]){
       const broken=fresh(round);edit(song(broken));assert.throws(()=>fresh(broken),/песни|совете рода/);
     }
   }
   console.log('Две чашки · порядок партий, старый совет, скрытая передача через человека и единый дар OK');
 }
+
+import {tickSupper} from '../src/refrain.mjs';

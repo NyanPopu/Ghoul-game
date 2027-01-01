@@ -1,6 +1,9 @@
 import type {World,Person,Faction} from './types';
+import {getRel,addRel} from './model';
 import {clamp} from './core';
-import {seat,type InkCase} from './inkCourt';
+import {ancestors} from './family';
+import {esc} from './journal';
+import {armistice,seat,type InkCase} from './inkCourt';
 
 const title='На полях договора';
 type Manner='public'|'private';
@@ -106,9 +109,9 @@ export function marginPanel(w:World,p:Person){
       '<small>'+gate(w,p)+' Голосование в '+(w.year+1)+' г. Согласной стороне +4 к репутации. За две подписи Двору Бездны +6.</small></article>';
   }
   for(const r of (f.margins??[]).slice().reverse()){
-    if(!involved(p,r))continue;
+    if(!involved(p,r)&&!descendant(w,p,r))continue;
     body+='<article><b>Дело '+r.opened+' г. · №'+r.sides.join(' и №')+'</b><p>'+(r.manner==='public'?'Список для семей. ':'Письма под печатью. ')+
-      (r.end?story(r.end.marks)+' Голоса в '+r.end.year+' г. · '+r.end.marks.map(m=>m.score).join(' / '):'Ответ в '+(r.opened+3)+' г.')+'</p></article>';
+      (r.end?story(r.end.marks)+' Голоса в '+r.end.year+' г. · '+r.end.marks.map(m=>m.score).join(' / '):'Ответ в '+(r.opened+3)+' г.')+'</p></article>'+gatePanel(w,p,f,r);
   }
   return body?'<details id="ink-margin" class="box second-voice"><summary>'+title+'</summary>'+body+'</details>':'';
 }
@@ -116,7 +119,7 @@ export function validateMargins(w:World){
   const bad=()=>{throw Error('Повреждены письма при перемирии');};
   for(const f of w.factions.values()){
     const rows=f.margins;
-    if(rows===undefined)continue;
+    if(rows===undefined){if(f.gateDays!==undefined||f.gateLetters!==undefined)return bad();continue;}
     if(f.key!=='infernal'||!Array.isArray(rows))return bad();
     let previous=-Infinity;
     for(const r of rows){
@@ -139,5 +142,214 @@ export function validateMargins(w:World){
           (m.leader===null?m.score!==0:!person||person.born>e.year||(person.died??Infinity)<e.year))return bad();
       }
     }
+    validateDays(w,f,bad);checkLetters(w,f,bad);
   }
+}
+
+type Way='patrol'|'shelter';
+type Verdict='war'|'changed'|'empty'|'away'|'lost'|'no'|'yes';
+type Vote={year:number;chairs:(number|null)[];verdict:Verdict;gain:number};
+export type GateDay={opened:number;year:number;host:number;home:string;way:Way;resident:number;vote?:Vote};
+const day='День открытых ворот';
+const reasons:Record<Verdict,string>={
+ war:'На дороге снова идёт бой. Ворота закрыты.',changed:'Теперь здесь другая власть. Приглашение утратило силу.',
+ empty:'Один из дворов остался без главы.',away:'Представитель жителей не смог прийти.',lost:'Стул представителя остался пустым.',
+ no:'Жители не доверили ключи дворам.',yes:'Жители передали связку ключей обоим дворам.'
+};
+function descendant(w:World,p:Person,r:Margin){
+ const ids=ancestors(w,p);
+ return ids.has(r.author)||ids.has(r.broker);
+}
+function available(w:World,p:Person,r:Margin){
+ return r.end&&count(r.end.marks)===2&&w.year>r.end.year&&w.year-p.born>=18&&descendant(w,p,r);
+}
+function speaker(w:World,p:Person,r:Margin){
+ const heads=r.sides.map(id=>w.factions.get(id)?.leaderId);
+ return [...w.people.values()].filter(q=>q!==p&&!heads.includes(q.id)&&q.location===p.location&&q.died==null&&
+   q.race!=='ghost'&&w.year-q.born>=18&&(q.jailedUntil??0)<=w.year).sort((a,b)=>b.rep.people-a.rep.people||a.id-b.id)[0];
+}
+function fighting(w:World,r:Margin,site:string){
+ return !!w.regions.find(x=>x.id===site)?.claim||r.sides.some(id=>w.factions.get(id)!.atWarWith.length>0);
+}
+function owns(w:World,r:Margin,site:string){
+ const key=w.regions.find(x=>x.id===site)?.factionKey;
+ return r.sides.some(id=>w.factions.get(id)!.key===key);
+}
+function why(w:World,p:Person,r:Margin){
+ if(!owns(w,r,p.location))return 'Приезжай в один из регионов подписантов.';
+ if(fighting(w,r,p.location)||armistice(w,...r.sides))return 'Дождись мира и окончания защиты.';
+ if(!speaker(w,p,r))return 'Нужен взрослый местный житель помимо глав и организатора.';
+ return gate(w,p);
+}
+function gateEvent(w:World,f:Faction,t:GateDay,text:string){
+ w.history.push({year:w.year,type:'Дипломатия',title:day,text,people:[t.host],gateDay:{court:f.id,opened:t.opened,home:t.home}});
+ return text;
+}
+export function openGates(w:World,p:Person,id:number,opened:number,year:number,way:string){
+ const f=hall(w),r=f?.margins?.find(x=>x.opened===opened);
+ if(!f||f.id!==id||!r||w.playerId!==p.id||p!==w.people.get(p.id)||p.died!=null||year!==w.year||
+    !available(w,p,r)||f.gateDays?.some(t=>t.opened===opened)||(way!=='patrol'&&way!=='shelter'))return 'Приглашение недоступно.';
+ const stop=why(w,p,r);if(stop)return stop;
+ const q=speaker(w,p,r)!;
+ const t:GateDay={year,host:p.id,opened,way,home:p.location,resident:q.id};
+ (f.gateDays??=[]).push(t);p.needs.energy-=6;
+ q.memories.push(year+' · Соседи доверили мне ключи от ворот.');
+ return gateEvent(w,f,t,way==='patrol'?'Семья предложила проводить путников через заставу.':'Семья предложила укрепить убежище у ворот.');
+}
+function gateText(r:Margin,t:GateDay){
+ const v=t.vote!;
+ const changed=v.chairs.filter((id,i)=>id!==r.end!.marks[i].leader).length;
+ return reasons[v.verdict]+' Сменилось глав · '+changed+'. '+(t.way==='patrol'?'Опасность −':'Защита +')+Number(v.gain.toFixed(2))+'.';
+}
+export function tickGateDays(w:World,lines:string[]=[]){
+ const f=hall(w);if(!f)return;
+ for(const t of f.gateDays??[]){
+  if(t.vote){tickKeys(w,f,t,lines);continue;}
+  if(w.year!==t.year+1)continue;
+  const r=f.margins!.find(x=>x.opened===t.opened)!,q=w.people.get(t.resident)!;
+  const site=w.regions.find(x=>x.id===t.home)!;
+  const chairs=r.sides.map(id=>seat(w,w.factions.get(id)!,q,'open'));
+  const score=chairs.reduce((sum,c,i)=>sum+c.voice+(c.leader===r.end!.marks[i].leader?5:0),0);
+  const local=q.stats.stability+(t.way==='patrol'?q.needs.mood:site.danger);
+  const verdict:Verdict=fighting(w,r,t.home)?'war':!owns(w,r,t.home)?'changed':q.died!=null?'lost':
+    q.location!==t.home||(q.jailedUntil??0)>w.year?'away':chairs.some(c=>!c.leader)?'empty':local+score>=65?'yes':'no';
+  const power=verdict==='yes'?6+chairs.filter((c,i)=>c.leader===r.end!.marks[i].leader).length*2:0;
+  let gain=0;
+  if(power&&t.way==='patrol'){gain=Math.min(site.danger,power);site.danger-=gain;}
+  if(power&&t.way==='shelter'){gain=Math.min(100-(site.guard??0),power);site.guard=(site.guard??0)+gain;}
+  t.vote={year:w.year,chairs:chairs.map(c=>c.leader),verdict,gain};
+  const text=gateEvent(w,f,t,gateText(r,t));
+  if(q.died==null)q.memories.push(w.year+' · '+reasons[verdict]);
+  if(w.playerId===t.host||w.playerId===q.id||w.playerId===r.broker||w.playerId===r.author)lines.push(day+' · '+text);
+ }
+}
+export function gateDates(w:World,p:Person){
+ const f=hall(w);
+ return (f?.gateDays??[]).flatMap(t=>{
+  const r=f!.margins!.find(x=>x.opened===t.opened)!;
+  if(t.vote?.verdict==='yes'&&t.vote.year===w.year&&p.id===t.host){
+   const sent=letterFor(f!,t);
+   return [{title:keyTitle,date:w.year+Number(!!sent),detail:sent?'Ответ жителя':'Ключ под половицей',selector:'#gate-'+t.opened,tab:'activities' as const}];
+  }
+  return !t.vote&&(p.id===t.host||involved(p,r))?[{title:day,date:t.year+1,detail:'Решение жителей',selector:'#gate-'+t.opened,tab:'activities' as const}]:[];
+ });
+}
+function gatePanel(w:World,p:Person,f:Faction,r:Margin){
+ const t=f.gateDays?.find(x=>x.opened===r.opened);
+ if(!t&&!available(w,p,r))return '';
+ let html='<article id="gate-'+r.opened+'"><b>'+day+'</b>';
+ if(t){
+  const name=esc(w.regions.find(x=>x.id===t.home)!.name);
+  html+='<p>'+name+' · '+(t.way==='patrol'?'Проводники':'Убежище')+'</p>'+
+    (t.vote?'<small>'+t.vote.year+' г. · '+gateText(r,t)+'</small>':'<small>Ответ в '+(t.year+1)+' г.</small>')+keyPanel(w,p,f,t);
+ }else{
+  const stop=why(w,p,r);
+  const button=(way:Way,label:string)=>'<button data-gate-way="'+way+'" data-assembly="'+f.id+'" data-opened="'+r.opened+'" data-year="'+w.year+'">'+label+'</button>';
+  const sites=w.regions.filter(x=>owns(w,r,x.id)).map(x=>esc(x.name));
+  html+='<p>Где провести встречу · '+(sites.join(', ')||'у сторон пока нет земель')+'.</p><p>Одна встреча за 6 энергии. Через год местный представитель решит, доверять ли дворам. Учитываются его устойчивость и мнение глав. Война отменит встречу.</p>'+
+    (stop?'<small>'+stop+'</small>':button('patrol','Проводники · до −10 опасности')+button('shelter','Убежище · до +10 защиты')+'<small>Проводникам помогает хорошее настроение жителя. Убежище нужнее в опасном регионе.</small>');
+ }
+ return html+'</article>';
+}
+function validateDays(w:World,f:Faction,bad:()=>never){
+ if(f.gateDays===undefined)return;
+ if(f.key!=='infernal'||!Array.isArray(f.gateDays))return bad();
+ const seen=new Set<number>();
+ for(const t of f.gateDays){
+  const r=f.margins?.find(x=>x.opened===t?.opened),p=w.people.get(t?.host),q=w.people.get(t?.resident);
+  if(!t||!p||!q||p===q||!r?.end||count(r.end.marks)!==2||!descendant(w,p,r)||seen.has(t.opened)||
+     !Number.isSafeInteger(t.year)||t.year<=r.end.year||t.year>Math.min(w.year,p.died??Infinity,q.died??Infinity)||
+     t.year<Math.max(p.born,q.born)+18||!w.regions.some(x=>x.id===t.home)||!['patrol','shelter'].includes(t.way))return bad();
+  seen.add(t.opened);
+  const v=t.vote;
+  if(w.year===t.year?v!==undefined:!v||v.year!==t.year+1||!Object.keys(reasons).includes(v.verdict)||
+     !Array.isArray(v.chairs)||v.chairs.length!==2||v.chairs.some(id=>id!==null&&!w.people.has(id))||
+     !Number.isFinite(v.gain)||v.gain<0||v.gain>(v.verdict==='yes'?10:0))return bad();
+ }
+}
+
+type Reply='visit'|'note'|'silent';
+type Outcome='welcome'|'thanks'|'refused'|'apart'|'quiet'|'lost';
+export type GateLetter={opened:number;year:number;reply:Reply;auto:boolean;answer?:{year:number;result:Outcome;gain:number}};
+const keyTitle='Ключ от дома';
+const endings:Record<Outcome,string>={
+ welcome:'В доме за воротами накрыли стол. На стене висит детский рисунок моста.',
+ thanks:'В конверте с ответом лежит бумажный ключ. На обороте нарисован мост.',
+ refused:'Житель помнит старые обиды и вернул ключ.',
+ apart:'За этот год пути разошлись. Дом остался заперт.',
+ quiet:'Ключ так и остался у ворот.',lost:'В доме за воротами теперь горит свеча памяти.'
+};
+const letterFor=(f:Faction,t:GateDay)=>f.gateLetters?.find(x=>x.opened===t.opened);
+function together(w:World,t:GateDay,p:Person,q:Person){
+ return [p,q].every(x=>x.location===t.home&&(x.jailedUntil??0)<=w.year);
+}
+function readiness(a:Person,b:Person){
+ const rel=getRel(a,b.id);
+ return (rel?.trust??10)-(rel?.grudge??0)-(rel?.fear??0);
+}
+export function sendKey(w:World,p:Person,id:number,opened:number,year:number,reply:string){
+ const f=hall(w),t=f?.gateDays?.find(x=>x.opened===opened);
+ if(!f||f.id!==id||!t||t.host!==p.id||p.id!==w.playerId||w.people.get(p.id)!==p||p.died!=null||
+    year!==w.year||t.vote?.verdict!=='yes'||year!==t.vote.year||letterFor(f,t)||
+    (reply!=='visit'&&reply!=='note')||gate(w,p))return 'Сейчас ответить нельзя.';
+ const q=w.people.get(t.resident)!;
+ if(q.died!=null||reply==='visit'&&!together(w,t,p,q))return 'Встреча уже недоступна.';
+ (f.gateLetters??=[]).push({opened,year,reply,auto:false});
+ p.needs.energy-=6;
+ return 'Ответ отправлен. Решение в '+(year+1)+' г.';
+}
+function keyText(l:GateLetter){
+ const a=l.answer!;
+ return endings[a.result]+(a.gain?' Доверие жителя +'+a.gain+'.':'');
+}
+function tickKeys(w:World,f:Faction,t:GateDay,lines:string[]){
+ if(t.vote?.verdict!=='yes'||w.year!==t.vote.year+1)return;
+ let l=letterFor(f,t);if(l?.answer)return;
+ const p=w.people.get(t.host)!,q=w.people.get(t.resident)!;
+ if(!l){
+  const willing=p.id!==w.playerId&&p.died==null&&q.died==null&&(p.jailedUntil??0)<=w.year&&readiness(p,q)>=5;
+  const reply=willing?(together(w,t,p,q)&&p.traits.includes('kind')?'visit':'note'):'silent';
+  l={opened:t.opened,year:w.year,reply,auto:true};(f.gateLetters??=[]).push(l);
+ }
+ const result:Outcome=p.died!=null||q.died!=null?'lost':l.reply==='silent'?'quiet':
+    l.reply==='visit'&&!together(w,t,p,q)?'apart':readiness(q,p)<5?'refused':l.reply==='visit'?'welcome':'thanks';
+ const before=getRel(q,p.id)?.trust??10;
+ if(result==='welcome'||result==='thanks'){
+  addRel(q,p,w.year,{trust:result==='welcome'?10:5});addRel(p,q,w.year,{respect:4});
+ }
+ l.answer={year:w.year,result,gain:(getRel(q,p.id)?.trust??10)-before};
+ const text=keyText(l);
+ for(const x of [p,q])if(x.died==null)x.memories.push(w.year+' · '+endings[result]);
+ w.history.push({year:w.year,type:'Дипломатия',title:keyTitle,text,people:[p.id],gateKey:{court:f.id,opened:t.opened}});
+ if(p.id===w.playerId||q.id===w.playerId)lines.push(keyTitle+' · '+text);
+}
+function keyPanel(w:World,p:Person,f:Faction,t:GateDay){
+ if(t.vote?.verdict!=='yes')return '';
+ const l=letterFor(f,t),q=w.people.get(t.resident)!;
+ const start='<p><b>'+keyTitle+'</b></p>';
+ if(l)return start+(l.auto?'Без участия игрока · ':'')+(l.reply==='visit'?'Встреча':l.reply==='note'?'Письмо':'Молчание')+
+  '<p>'+(l.answer?l.answer.year+' г. · '+keyText(l):'Ответ в '+(l.year+1)+' г.')+'</p>';
+ if(w.year!==t.vote.year||p.id!==t.host||q.died!=null)return '';
+ const b=(reply:Reply,label:string)=>'<button data-key-reply="'+reply+'" data-assembly="'+f.id+'" data-opened="'+t.opened+'" data-year="'+w.year+'">'+label+'</button>';
+ return start+'Житель оставил ключ под половицей. Ответь в этом году за 6 энергии. Через год страх или обида могут перевесить доверие. Если промолчать, ключ останется у ворот.'+
+  (gate(w,p)||((together(w,t,p,q)?b('visit','Встретиться дома · до +10 доверия'):'')+b('note','Написать издалека · до +5 доверия')+'<small>Для встречи оба должны остаться в регионе. При смене героя организатор решит сам.</small>'));
+}
+
+function checkLetters(w:World,f:Faction,bad:()=>never){
+ if(f.gateLetters===undefined)return;
+ if(f.key!=='infernal'||!Array.isArray(f.gateLetters))return bad();
+ const seen=new Set<number>();
+ for(const l of f.gateLetters){
+  const t=f.gateDays?.find(x=>x.opened===l?.opened);
+  if(!l||t?.vote?.verdict!=='yes'||seen.has(l.opened)||typeof l.auto!=='boolean'||
+    l.year!==t.vote.year+Number(l.auto)||l.year>w.year||!['visit','note','silent'].includes(l.reply)||
+    (!l.auto&&l.reply==='silent'))return bad();
+  seen.add(l.opened);
+  const a=l.answer;
+  if(w.year===t.vote.year){if(a!==undefined)return bad();continue;}
+  if(!a||a.year!==t.vote.year+1||!Object.keys(endings).includes(a.result)||!Number.isFinite(a.gain)||a.gain<0||
+     a.gain>(a.result==='welcome'?10:a.result==='thanks'?5:0)||
+     (a.result==='welcome'||a.result==='apart')&&l.reply!=='visit'||a.result==='thanks'&&l.reply!=='note'||
+     a.result==='quiet'&&l.reply!=='silent')return bad();
+ }
 }
