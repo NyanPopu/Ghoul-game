@@ -2,7 +2,7 @@ import {divert,decoyOptions} from './decoy';
 import {printScale} from './skyLegacy';
 import {crossPass,passChoices} from './skyPass';
 import {findChest,readChest,shoalInbox} from './shoal';
-import {bookmarkInbox,receiveBookmark} from './bookmark';
+import {familyChoice,bookmarkInbox,receiveBookmark} from './bookmark';
 import {signMargin,marginPanel,openGates,sendKey} from './inkMargin';
 import {cupChoice,signChoice,fireChoice,firePanel} from './returnFire';
 import {answerSecond,secondPanel} from './secondVoice';
@@ -2058,6 +2058,14 @@ export class Game {
     this.root.querySelectorAll<HTMLButtonElement>('[data-hearing]').forEach(button=>button.addEventListener('click',()=>{
       const {factionKey,opened,hearing}=button.dataset;
       this.natureUpdate(respondHearing(w,p,Number(factionKey),Number(opened),hearing!));
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-folio-act]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected)return;
+      const {owner,sent,year,child,folioAct}=button.dataset;
+      const msg=familyChoice(w,p,Number(owner),Number(sent),Number(year),Number(child),folioAct!);
+      this.renderGame();
+      this.root.querySelector('#folio-note-'+Number(owner))?.setAttribute('open','');
+      this.toast(msg);
     }));
     this.root.querySelectorAll<HTMLButtonElement>('[data-bookmark-reply]').forEach(button=>button.addEventListener('click',()=>{
       if(!button.isConnected)return;

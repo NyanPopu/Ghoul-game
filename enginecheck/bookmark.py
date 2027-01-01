@@ -19,7 +19,7 @@ def previous(b):
       const w=makeWorld(75);w.year=2018;
       const r=worldRng(w),p=makePerson(w,r,{isPlayer:true,born:1970,race:'witch',region:'evermore'});
       w.playerId=p.id;p.rank=5;p.name='СтароеИмя';
-      const q=spawnChild(w,r,p,null,{born:2001,forceRace:'human',region:'northwood'});
+      const q=spawnChild(w,r,p,null,{born:1989,forceRace:'human',region:'northwood'});
       for(const i of [8,9]){
         p.needs.energy=80;p.gauges.mana=90;nature(p).school=schools[i];
         if(!cast(w,p,'spell',r).ok)throw Error('Заклинание');
@@ -97,6 +97,80 @@ def run():
         assert final['year']==2022 and mark(final)==mark(after) and events(final)==events(after)
         assert person(final,owner)['nature']['familiar']['bond']==37
         assert len(set(q['id'] for q in final['people']))==len(final['people'])
+        if expected=='keep':
+            if width==1280:
+                page.evaluate("d=>localStorage.otherlife_autosave_v1=d",switch(page,child))
+                page.reload();page.locator('#m-continue').click()
+            reader=page.evaluate("""async()=>{
+              const {deserializeWorld,serializeWorld}=await import('game/save.mjs');
+              const {spawnChild,getRel,worldRng}=await import('game/model.mjs');
+              const w=deserializeWorld(localStorage.otherlife_autosave_v1),p=w.people.get(w.playerId);
+              const k=spawnChild(w,worldRng(w),p,null,{born:2008,forceRace:'human',region:'oldtown'});
+              Object.assign(getRel(k,p.id),{trust:65,grudge:0});
+              localStorage.otherlife_autosave_v1=serializeWorld(w);return k.id
+            }""")
+            page.reload();page.locator('#m-continue').click()
+            box='#folio-note-'+str(owner)
+            go(page,'Поля семейной книги',box)
+            page.locator('[data-folio-act=write][data-child="'+str(reader)+'"]').click()
+            if width==320:
+                page.evaluate("d=>localStorage.otherlife_autosave_v1=d",switch(page,reader))
+                page.reload();page.locator('#m-continue').click()
+            data=export(page);saved=json.loads(data);page.context.close();page=load(b,width,data)
+            for _ in range(2):
+                page.reload();page.locator('#m-continue').click()
+                w=read(page)
+                assert w['history']==saved['history'] and w['year']==2022 and w['nextId']==saved['nextId']
+                assert book(w)['familyNote']==dict(owner=owner,sent=2020,parent=child,child=reader,year=2022)
+                assert person(w,reader)['parents']==[child] and person(w,child)['parents']==[owner]
+            advance(page)
+            go(page,'Поля семейной книги',box)
+            assert not any(token in page.locator(box).inner_text() for token in ['СтароеИмя','фамильяр','ведьм'])
+            if width==320:page.locator('[data-folio-act=seal]').click()
+            overflow(page)
+            closed=read(page)
+            note=book(closed)['familyNote']
+            assert note['end']['kind']==('seal' if width==320 else 'reply'),note
+            assert note['end']['auto']==(width==1280)
+            page.reload();page.locator('#m-continue').click();advance(page)
+            later=read(page)
+            assert later['year']==2024 and book(later)['familyNote']==note
+            assert mark(later)==mark(after) and events(later)==events(after)
+            assert later['history'][:len(saved['history'])]==saved['history']
+            assert sum('familyNote' in e for e in later['history'])==2
+            assert not knowledge(later)
+            if width==1280:
+                page.evaluate("d=>localStorage.otherlife_autosave_v1=d",switch(page,reader))
+                page.reload();page.locator('#m-continue').click()
+            go(page,'Второй почерк',box)
+            energy=person(read(page),reader)['needs']['energy']
+            if width==320:assert not page.locator('[data-folio-act=invite]').count()
+            page.locator('[data-folio-act='+('solo' if width==320 else 'invite')+']').click()
+            assert person(read(page),reader)['needs']['energy']==energy-6
+            if width==1280:
+                page.evaluate("d=>localStorage.otherlife_autosave_v1=d",switch(page,child))
+                page.reload();page.locator('#m-continue').click()
+                go(page,'Второй почерк',box)
+                page.locator('[data-folio-act=join]').click()
+                assert book(read(page))['secondHand']['consent']
+            data=export(page);saved=json.loads(data);page.context.close();page=load(b,width,data)
+            for _ in range(2):
+                page.reload();page.locator('#m-continue').click()
+                assert book(read(page))==book(saved) and read(page)['year']==2024
+                assert person(read(page),reader)['needs']['energy']==energy-6
+                go(page,'Второй почерк',box)
+            advance(page)
+            done=read(page)
+            project=book(done)['secondHand']
+            assert project['end']['kind']==('solo' if width==320 else 'apart'),project
+            assert project['end']['year']==2025 and project['end']['gain']<=4
+            page.reload();page.locator('#m-continue').click()
+            advance(page)
+            check=read(page)
+            assert book(check)['secondHand']==project and book(check)['familyNote']==note
+            assert mark(check)==mark(after) and events(check)==events(after)
+            assert sum(e['title']=='Второй почерк' for e in check['history'])==2
+            assert check['history'][:len(saved['history'])]==saved['history']
         print(width,expected,'одна отправка, год в пути, один ответ, возврат бонуса OK',flush=True)
         page.context.close()
     b.close()

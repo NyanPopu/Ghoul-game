@@ -20,6 +20,8 @@ export type Page={school:number;year:number};
 type Source={author:number;written:number;school:number};
 type Study=Source & {start:number;result?:'restored'|'lost'};
 export type Folio={
+  secondHand?:import('./bookmark').Hand;
+  familyNote?:import('./bookmark').FamilyNote;
   bookmark?:import('./bookmark').Bookmark;
   study?:Study;
   pages:Page[];
