@@ -320,6 +320,7 @@ export type LessonPhase='lesson'|'team'|'left'|'inherited'|'memory';
 export interface HistoryEvent {
   colony?:{home:string;owner:number;keeper:number;start:number;step:string;heir?:number};
   festivalAt?:string;
+  familyNote?:{owner:number;sent:number;step:string};
   bookmark?:{owner:number;target:number;sent:number;step:string};
   testimony?:{owner:number;witness:number;issued:number};
   gateKey?:{court:number;opened:number};

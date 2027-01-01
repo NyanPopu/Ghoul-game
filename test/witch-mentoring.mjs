@@ -247,10 +247,10 @@ import {killPerson,yearTick} from '../src/sim.mjs';
 console.log('Строки под пеплом · три поколения, два читателя, источник, гибель, единый год и цена обряда OK');
 
 import {sendBookmark,tickBookmarks,receiveBookmark,bookmarkInbox,bookmarkDates} from '../src/bookmark.mjs';
-function envelope(trait,cap=false){
+function envelope(trait,cap=false,older=false){
   const ctx=schoolWorld(false),{w,p,r}=ctx;
-  p.born=1960;p.rank=5;p.name='СтароеИмя';
-  const q=spawnChild(w,r,p,null,{born:1986,forceRace:'human',region:'evermore'});
+  p.born=older?1951:1960;p.rank=5;p.name='СтароеИмя';
+  const q=spawnChild(w,r,p,null,{born:older?1972:1986,forceRace:'human',region:'evermore'});
   for(const school of [8,9,0,1]){
     p.needs.energy=80;p.gauges.mana=90;nature(p).school=schools[school];
     assert(cast(w,p,'spell',r).ok);copySpell(w,p,w.year,school);w.year++;
@@ -326,3 +326,88 @@ for(const act of ['return','grudge','skip','lost','death','keep']){
   assert.equal(load(back).history.filter(h=>h.bookmark).length,2);
 }
 console.log('Тёплая закладка · три дара, реальный обряд, переезд, утрата, самостоятельный ответ и семейный архив OK');
+
+
+import {familyChoice} from '../src/bookmark.mjs';
+for(const path of ['reply','seal','move','owner','parent','loss','auto','grudge','pass']){
+ const {w,p,q,r}=envelope('Любопытный',false,true);
+ const k=spawnChild(w,r,q,null,{born:1992,forceRace:'human'}),young=spawnChild(w,r,q,null,{born:1993,forceRace:'human'});
+ k.stats.selfControl=62;Object.assign(getRel(k,q.id),{trust:62,grudge:path==='grudge'?55:0});
+ sendBookmark(w,p,2004,q.id);w.year++;tickBookmarks(w);
+ const source=structuredClone(p.nature.folio.bookmark);
+ assert.equal(source.end.kind,'keep');assert(switchHero(w,q.id));
+ const act=(x,c,a)=>familyChoice(w,x,p.id,2004,w.year,c.id,a);
+ act(q,k,'write');assert(!p.nature.folio.familyNote);
+ w.year++;tickBookmarks(w);act(q,young,'write');assert(!p.nature.folio.familyNote);
+ act(q,k,'write');const once=serializeWorld(w);act(q,k,'write');assert.equal(serializeWorld(w),once);
+ if(!['auto','grudge','loss'].includes(path))assert(switchHero(w,k.id));
+ if(path==='move')k.location='northwood';
+ if(path==='owner')killPerson(w,r,p,'Проверка');
+ if(path==='parent')killPerson(w,r,q,'Проверка');
+ if(path==='loss')killPerson(w,r,k,'Проверка');
+ const z=load(load(w)),a=z.people.get(k.id);
+ assert.doesNotMatch(bookmarkInbox(z,a),/Поля семейной книги/);
+ z.year++;tickBookmarks(z);tickBookmarks(z);
+ if(z.playerId===a.id){
+  const before=serializeWorld(z);
+  assert.match(bookmarkInbox(z,a),/data-folio-act/);
+  assert.doesNotMatch(bookmarkInbox(z,a),/СтароеИмя|фамильяр|ведьм/i);
+  assert.equal(serializeWorld(z),before);
+  if(path!=='pass'){
+   familyChoice(z,a,p.id,2004,z.year,k.id,path==='seal'?'seal':'reply');
+   const saved=serializeWorld(z);familyChoice(z,a,p.id,2004,z.year,k.id,'seal');assert.equal(serializeWorld(z),saved);
+  }
+ }
+ const x=load(z);x.year++;tickBookmarks(x);tickBookmarks(x);
+ const back=load(x),book=back.people.get(p.id).nature.folio;
+ assert.deepEqual(book.bookmark,source);
+ const kind=({grudge:'seal',loss:'lost',pass:'pass',seal:'seal'})[path]??'reply';
+ assert.equal(book.familyNote.end.kind,kind,path);
+ assert.equal(book.familyNote.end.gain,kind==='reply'?8:kind==='seal'?5:0);
+ assert.equal(back.history.filter(h=>h.familyNote).length,2);
+ assert.equal(back.history.filter(h=>h.bookmark).length,2);
+ const bad=JSON.parse(serializeWorld(back));bad.people.find(x=>x.id===p.id).nature.folio.familyNote.child=p.id;
+ assert.throws(()=>deserializeWorld(JSON.stringify(bad)));
+}
+console.log('Поля семейной книги · три поколения, утрата, переезд, тайна, одно чтение OK');
+
+
+for(const path of ['leaf','map','wind','parent','apart','decline','grudge','memory','loss','away']){
+ const {w,p,q,r}=envelope(path==='leaf'?'Заботливый':path==='wind'?'Неугомонный':'Любопытный',false,true);
+ const k=spawnChild(w,r,q,null,{born:1992,forceRace:'human',region:q.location});
+ const step=u=>{u.year++;tickBookmarks(u);tickBookmarks(u)};
+ const choice=(who,act)=>familyChoice(w,who,p.id,2004,w.year,k.id,act);
+ sendBookmark(w,p,2004,q.id);step(w);assert(switchHero(w,q.id));step(w);
+ choice(q,'write');assert(switchHero(w,k.id));step(w);
+ choice(k,path==='leaf'?'seal':'reply');step(w);
+ const source=structuredClone(p.nature.folio.familyNote);
+ k.stats.stability=60;k.needs.mood=60;k.needs.energy=5;
+ Object.assign(getRel(q,k.id),{trust:70,grudge:path==='grudge'?50:0});
+ w.regions.find(x=>x.id===k.location).danger=30;
+ choice(k,'solo');assert(!p.nature.folio.secondHand);
+ k.needs.energy=40;
+ const clean=serializeWorld(w);assert.match(bookmarkInbox(w,k),/Второй почерк/);assert.equal(serializeWorld(w),clean);
+ if(path==='leaf'){
+  choice(k,'invite');assert(!p.nature.folio.secondHand);
+  choice(k,'solo');assert.doesNotMatch(bookmarkInbox(w,q),/Второй почерк/);
+ }else choice(k,'invite');
+ choice(k,'solo');assert.equal(k.needs.energy,34);
+ if(['parent','decline','loss'].includes(path)){
+  assert(switchHero(w,q.id));choice(q,path==='decline'?'decline':'join');choice(q,'decline');
+ }
+ if(path==='apart')q.location='northwood';
+ if(path==='away')k.location='northwood';
+ if(path==='memory')killPerson(w,r,q,'Проверка');
+ if(path==='loss')killPerson(w,r,k,'Проверка');
+ const z=load(load(w));step(z);
+ const book=z.people.get(p.id).nature.folio,h=book.secondHand;
+ const expected=({leaf:'solo',apart:'apart',decline:'declined',grudge:'declined',away:'away',loss:'loss',memory:'memory'})[path]??'both';
+ assert.equal(h.end.kind,expected,path);
+ assert.equal(h.end.gain,path==='leaf'?6:path==='wind'?13:['away','loss'].includes(path)?0:expected==='both'?7:4);
+ assert.deepEqual(book.familyNote,source);
+ const final=load(z);step(final);assert.deepEqual(final.people.get(p.id).nature.folio.secondHand,h);
+ assert.equal(final.history.filter(e=>e.title==='Второй почерк').length,2);
+ const bad=JSON.parse(serializeWorld(final));bad.people.find(x=>x.id===p.id).nature.folio.secondHand.end.gain=100;
+ assert.throws(()=>deserializeWorld(JSON.stringify(bad)));
+}
+console.log('Второй почерк · три дара, личный выбор, решение родителя, отъезд и утрата OK');

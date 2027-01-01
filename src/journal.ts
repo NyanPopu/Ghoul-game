@@ -110,7 +110,7 @@ export function publicLines(w:World){
   return (s:string)=>mask(publicIdentityText(s));
 }
 function privateRecord(h:World['history'][number],w:World){
-  if(h.bookmark)return !h.people.includes(w.playerId??-1);
+  if(h.bookmark||h.familyNote)return !h.people.includes(w.playerId??-1);
   if(h.testimony||h.hearing||h.title==='Свидетель новой жизни'){
     const owner=h.testimony?.owner??h.hearing?.owner??h.people[0];
     const witness=h.testimony?.witness??h.people[1];
